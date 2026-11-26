@@ -203,6 +203,10 @@ def test_read_solve_from_chains():
         used = {s[e] for c in d["chains"] for s in c["segs"] for e in ("from", "to")}
         assert len(a["rooms"]) == len(b["rooms"])
         assert max(abs(a["lines"][k] - b["lines"][k]) for k in used) <= tol, run
+    # overlay on a synthetic work.jpg (the examples keep only the source image)
+    from PIL import Image
+    Image.new("RGB", (1400, 1100), "white").save(os.path.join(j, "work.jpg"))
+    assert os.path.getsize(read_plan.overlay(j)) > 0
 
 
 def test_read_check_catches_errors():

@@ -47,7 +47,7 @@ description: This skill should be used when the user starts or continues a plan2
 1. `python engine/read_plan.py prep <image> <job>` → `work.jpg`, `overview.jpg`.
 2. מעבר א — `prompts/read-overview.md` על `overview.jpg` → `overview.json` (כיוון, יחידות, מיקום שרשראות וחללים).
 3. מעבר ב — `prompts/read-chain.md`: חיתוך מוגדל לכל שרשרת (`read_plan.py crop`) → ערכים + קווי פני קיר → `chains.json`.
-4. הרכבה — `prompts/read-assemble.md`: חללים, קונטור → `read_plan.py check` → `read_plan.py solve` → `rooms.json`.
+4. הרכבה — `prompts/read-assemble.md`: חללים, קונטור → `read_plan.py check` → `read_plan.py solve` → `rooms.json` + `overlay.jpg` → **בדיקה חזותית** (עד 2 סבבים).
 5. `rooms.json` → `job.outline` (`chains`, `rooms`, `gaps`, `vertices`, `questions`, `maxres`, `warnings` → `note`) + `engine/outline_stage.py write` → `work.dxf` → דרייב.
 - **אסור** להעתיק מ-`examples/` — הן לבדיקות בלבד. תמונה שזהה לדוגמה (אותו sha256) — עדיין קוראים אותה.
 - בכל מעבר — עדכן `job.outlineEta.step/steps` (פס ההתקדמות).

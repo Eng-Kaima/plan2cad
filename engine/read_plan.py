@@ -8,6 +8,7 @@ usage:
   python read_plan.py crop  <job_dir> <name> <x0> <y0> <x1> <y1> [--k 3] -> job_dir/crops/<name>.png
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
   python read_plan.py solve <job_dir>                                 -> job_dir/corr.json, job_dir/rooms.json
+  python read_plan.py overlay <job_dir>                               -> job_dir/overlay.jpg (the solve drawn over work.jpg)
 """
 import json, os, sys, math
 import numpy as np
@@ -198,6 +199,46 @@ def solve(job, answers=None):
     return out
 
 
+def overlay(job):
+    """The solve drawn over the photo, for Claude's visual self-check: outline red, rooms green (id), wall lines that no
+    written dimension reaches dashed orange. Geometry goes cm -> px through corr.json, so what is drawn is the SOLUTION."""
+    import cv2
+    d = json.load(open(os.path.join(job, "chains.json"), encoding="utf-8"))
+    out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
+    pairs = json.load(open(os.path.join(job, "corr.json")))["pairs"]
+    H, _ = cv2.findHomography(np.array([p[0] for p in pairs], float), np.array([p[1] for p in pairs], float), 0)  # cm -> px
+    px = lambda P: [tuple(v) for v in cv2.perspectiveTransform(np.array([P], float), H)[0].tolist()]
+    im = Image.open(os.path.join(job, "work.jpg")).convert("RGB")
+    lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(lay)
+    f = _font(max(12, im.width // 90))
+    used = {s[e] for c in d["chains"] for s in c["segs"] for e in ("from", "to")}
+    Lx = {**d["lines"].get("x", {}), **(d.get("extra_lines") or {}).get("x", {})}
+    Ly = {**d["lines"].get("y", {}), **(d.get("extra_lines") or {}).get("y", {})}
+    for k, (p, at) in Lx.items():
+        if k not in used:
+            for y in range(0, im.height, 14):
+                dr.line([(p, y), (p, y + 7)], fill=(255, 140, 0, 200), width=2)
+            dr.text((p + 3, at), k, fill=(220, 110, 0, 255), font=f)
+    for k, (p, at) in Ly.items():
+        if k not in used:
+            for x in range(0, im.width, 14):
+                dr.line([(x, p), (x + 7, p)], fill=(255, 140, 0, 200), width=2)
+            dr.text((at, p + 3), k, fill=(220, 110, 0, 255), font=f)
+    for r in out["rooms"]:
+        P = px(r["poly"])
+        dr.polygon(P, fill=(0, 200, 80, 45), outline=(0, 160, 60, 255))
+        cx = sum(p[0] for p in P) / 4; cy = sum(p[1] for p in P) / 4
+        dr.text((cx - 10, cy - 8), r["id"], fill=(0, 110, 40, 255), font=f)
+    V = px(out["vertices"])
+    dr.line(V + [V[0]], fill=(230, 0, 0, 255), width=3)
+    for i, v in enumerate(V):
+        dr.ellipse([v[0] - 5, v[1] - 5, v[0] + 5, v[1] + 5], outline=(230, 0, 0, 255), width=2)
+        dr.text((v[0] + 6, v[1] + 2), str(i), fill=(200, 0, 0, 255), font=f)
+    p = os.path.join(job, "overlay.jpg")
+    Image.alpha_composite(im.convert("RGBA"), lay).convert("RGB").save(p, quality=90)
+    return p
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "prep":
@@ -215,3 +256,6 @@ if __name__ == "__main__":
         o = solve(a[1])
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
+        print(overlay(a[1]))
+    elif a[0] == "overlay":
+        print(overlay(a[1]))
