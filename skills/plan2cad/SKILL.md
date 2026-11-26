@@ -25,13 +25,21 @@ description: This skill should be used when the user starts or continues a plan2
 6. סיים את התור.
 
 ## בכל התעוררות
-1. קרא `plan2cad/job` + `plan2cad/job/stages` + `cmds` עם `status == "sent"` (ArtifactData).
-2. לכל פקודה: `update` → `local:{status:"working"}`; בצע; `update` → `local:{status:"done"|"error", result, t_done}`. כל כתיבה עם `if_version`.
-3. מה עושים — לפי `prompts/04-client-run.md` (טבלת "מה השתנה במסד"), עם השינויים:
-   - אין לולאה: עובדים רק כשמתעוררים.
-   - "ערכתי באוטוקד" (`self_fixed`): לא COM. `download_file_content` לגרסה האחרונה (`store.latest(job,"work")`) → `ezdxf.readfile` → עדכון המודל לפי handle (`engine/outline_stage.py read` וכו') → המשך כרגיל.
-4. אחרי כל שינוי במודל: `engine` → `work.dxf` בתיקיית ה-scratchpad → `store.plan_put(job,"work")` → `create_file` עם `store.gdrive.create_file_args` → `store.record_put` → שמור `job` במסד. בכלי מוצג `store.local_hint(job)` — הנתיב לפתוח באוטוקד.
-5. סיים את התור. אל תכתוב בצ'אט מעבר לשורה אחת.
+ההתעוררות היא תגובה ל-Claude מהכלי, בנוסח `plan2cad cmd <id>: <cmd>`. אל תענה בשרשור התגובות ואל תפתור אותו — התשובה היא במסד.
+1. קרא (ArtifactData) `plan2cad/job`, `plan2cad/job/stages`, ו-`cmds` שאין להן `local`.
+2. לכל פקודה: `update` → `local:{status:"working"}`; בצע; `update` → `local:{status:"done"|"error", result:"<שורה>", t_done:<ms>}`. כל כתיבה עם `if_version`. הכלי מציג רק את `local`.
+3. `cmd` הוא רמז; המצב האמיתי הוא במסד — פעל לפי טבלת "מה השתנה במסד" ב-`prompts/04-client-run.md`:
+   | cmd | משמעות |
+   |---|---|
+   | `source` | הועלתה תמונה (`job.source.assetId`) → שלב 0 |
+   | `outline:<status>` | פעולה בשלב 0 (`approve_requested` / `final` / `comments` / `self_fixed`) |
+   | `stage:<key>:<status>` | פעולה בקטגוריה (`approved` / `comments` / `self_fixed`) |
+   | `refresh` | רענון השרטוט הנוכחי |
+   | `layers:apply_requested` | החלת שכבות → `final.dxf` |
+   | `change:<cat>:<adopt\|restore>` | החלטה על שינוי שזוהה בקובץ |
+4. `self_fixed` ("ערכתי באוטוקד"): בלי COM. `download_file_content` לגרסה האחרונה (`store.latest(job,"work")["file_id"]`) → `ezdxf.readfile` → עדכון המודל לפי handle (`engine/outline_stage.py read` וכו') → המשך כרגיל.
+5. אחרי כל שינוי במודל: `engine` → `work.dxf` בתיקיית ה-scratchpad → `store.plan_put(job,"work")` → `create_file` עם `store.gdrive.create_file_args` → `store.record_put` → `job.localHint = store.local_hint(job)` → שמור `job` במסד. הכפתור "פתח באוטוקד" בכלי מעתיק את הנתיב הזה.
+6. סיים את התור. בצ'אט — שורה אחת לכל פקודה.
 
 ## כללי שרטוט
 כל הכללים ב-`prompts/04-client-run.md` (סעיפי "שלב 0", "כללים") בתוקף: המידה הכתובה היא המקור; קיר לא חורג מגבול יחידה; בלוקים בשכבה 0 + BYBLOCK והשכבה על ה-INSERT; שכבות AIA; לא ממציאים ריהוט; כל שינוי בשלב שאושר מוצג גם שם.
