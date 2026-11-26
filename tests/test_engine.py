@@ -191,7 +191,29 @@ def test_run3_rooms():
     assert [g["t"] for g in a["gaps"]] == [g["t"] for g in b["gaps"]]
 
 
+def test_read_solve_from_chains():
+    """read_plan.solve on the examples' chains alone (no approved corr): dimensioned lines land where the approved solve put them"""
+    import json, shutil, tempfile, read_plan
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples")
+    for run, tol in (("run3", 1.0), ("run2", 5.0)):  # run2 has an open question (a chain that does not close)
+        j = tempfile.mkdtemp(); shutil.copy(os.path.join(ex, run, "chains.json"), j)
+        d = json.load(open(os.path.join(j, "chains.json"), encoding="utf-8"))
+        assert read_plan.check(d)[0] == []
+        a = read_plan.solve(j); b = json.load(open(os.path.join(ex, run, "rooms.json"), encoding="utf-8"))
+        used = {s[e] for c in d["chains"] for s in c["segs"] for e in ("from", "to")}
+        assert len(a["rooms"]) == len(b["rooms"])
+        assert max(abs(a["lines"][k] - b["lines"][k]) for k in used) <= tol, run
+
+
+def test_read_check_catches_errors():
+    import read_plan
+    d = {"lines": {"x": {"a": [0, 0], "b": [10, 0]}, "y": {"c": [0, 0]}}, "chains": [{"id": "h", "axis": "x", "at_px": 5, "segs": [{"from": "a", "to": "c", "v": 10}]}],
+         "rooms": [], "outline": [["a", "c"]]}
+    E, _ = read_plan.check(d)
+    assert any("y line in an x chain" in e for e in E) and any("at least 4" in e for e in E)
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors]:
         t()
         print("ok", t.__name__)

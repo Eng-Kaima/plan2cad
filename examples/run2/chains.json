@@ -1,0 +1,751 @@
+{
+ "_doc": "Run 2 readings as a line model. lines: wall-face lines, px position on source.png (x for 'x' lines, y for 'y' lines), at = a px point on the other axis where the face was picked. chains: written dimension chains between lines (value cm, conf ok|likely|x, alt). Read by Claude on gridded crops x2.5-x5.",
+ "lines": {
+  "x": {
+   "bedL_o": [
+    100,
+    300
+   ],
+   "bedL_i": [
+    110,
+    300
+   ],
+   "bedR_i": [
+    252,
+    300
+   ],
+   "bedR_o": [
+    262,
+    300
+   ],
+   "exL_o": [
+    148,
+    600
+   ],
+   "exL_i": [
+    158,
+    600
+   ],
+   "smL_o": [
+    300,
+    370
+   ],
+   "smL_i": [
+    305,
+    370
+   ],
+   "smR_i": [
+    392,
+    370
+   ],
+   "smR_o": [
+    400,
+    370
+   ],
+   "stL_i": [
+    410,
+    420
+   ],
+   "stR_i": [
+    452,
+    420
+   ],
+   "stR_o": [
+    462,
+    420
+   ],
+   "aR": [
+    308,
+    650
+   ],
+   "bL": [
+    313,
+    650
+   ],
+   "wingL_o": [
+    522,
+    600
+   ],
+   "wingL_i": [
+    530,
+    600
+   ],
+   "wingR_i": [
+    710,
+    600
+   ],
+   "wingR_o": [
+    717,
+    600
+   ],
+   "vesR": [
+    600,
+    300
+   ]
+  },
+  "y": {
+   "bot_o": [
+    714,
+    600
+   ],
+   "bot_i": [
+    706,
+    600
+   ],
+   "rlow_t": [
+    551,
+    600
+   ],
+   "rmid_b": [
+    545,
+    600
+   ],
+   "rmid_t": [
+    428,
+    600
+   ],
+   "rup_b": [
+    420,
+    600
+   ],
+   "rup_t": [
+    355,
+    600
+   ],
+   "top_o": [
+    340,
+    650
+   ],
+   "exT_i": [
+    418,
+    200
+   ],
+   "exT_o": [
+    408,
+    200
+   ],
+   "bedB_i": [
+    400,
+    200
+   ],
+   "bedT_i": [
+    210,
+    200
+   ],
+   "bedT_o": [
+    200,
+    200
+   ],
+   "smB_i": [
+    400,
+    350
+   ],
+   "smT_i": [
+    348,
+    350
+   ],
+   "abT_i": [
+    518,
+    400
+   ],
+   "abT_o": [
+    512,
+    400
+   ],
+   "vesT_i": [
+    275,
+    500
+   ],
+   "vesT_o": [
+    265,
+    500
+   ],
+   "stB": [
+    470,
+    430
+   ]
+  }
+ },
+ "chains": [
+  {
+   "id": "H_top",
+   "axis": "x",
+   "at_px": 160,
+   "segs": [
+    {
+     "from": "bedL_o",
+     "to": "bedR_o",
+     "v": 320,
+     "conf": "ok",
+     "px": 180
+    },
+    {
+     "from": "bedR_o",
+     "to": "smR_o",
+     "v": 280,
+     "conf": "ok",
+     "px": 330
+    },
+    {
+     "from": "smR_o",
+     "to": "pergR",
+     "v": 485,
+     "conf": "ok",
+     "px": 518,
+     "pergola": true
+    },
+    {
+     "from": "pergR",
+     "to": "wingR_o",
+     "v": 145,
+     "conf": "ok",
+     "px": 676
+    }
+   ]
+  },
+  {
+   "id": "H_mid",
+   "axis": "x",
+   "at_px": 375,
+   "segs": [
+    {
+     "from": "bedL_o",
+     "to": "bedL_i",
+     "v": 20,
+     "conf": "ok",
+     "px": 108
+    },
+    {
+     "from": "bedL_i",
+     "to": "bedR_i",
+     "v": 280,
+     "conf": "ok",
+     "px": 180
+    },
+    {
+     "from": "bedR_i",
+     "to": "bedR_o",
+     "v": 20,
+     "conf": "ok",
+     "px": 228
+    },
+    {
+     "from": "bedR_o",
+     "to": "smL_o",
+     "v": 80,
+     "conf": "ok",
+     "px": 280
+    },
+    {
+     "from": "smL_o",
+     "to": "smL_i",
+     "v": 10,
+     "conf": "ok",
+     "px": 306
+    },
+    {
+     "from": "smL_i",
+     "to": "smR_i",
+     "v": 170,
+     "conf": "ok",
+     "px": 340
+    },
+    {
+     "from": "smR_i",
+     "to": "smR_o",
+     "v": 20,
+     "conf": "ok",
+     "px": 384
+    },
+    {
+     "from": "smR_o",
+     "to": "stR_o",
+     "v": 115,
+     "conf": "likely",
+     "alt": [
+      118
+     ],
+     "px": 412,
+     "note": "כולל שני קירות חדר המדרגות"
+    },
+    {
+     "from": "stR_o",
+     "to": "wingL_o",
+     "v": 130,
+     "conf": "ok",
+     "px": 495
+    },
+    {
+     "from": "wingL_o",
+     "to": "wingL_i",
+     "v": 20,
+     "conf": "ok",
+     "px": 538
+    },
+    {
+     "from": "wingL_i",
+     "to": "wingR_i",
+     "v": 350,
+     "conf": "ok",
+     "px": 645
+    }
+   ]
+  },
+  {
+   "id": "H_95",
+   "axis": "x",
+   "at_px": 450,
+   "segs": [
+    {
+     "from": "bedL_o",
+     "to": "exL_o",
+     "v": 95,
+     "conf": "ok",
+     "px": 125
+    }
+   ]
+  },
+  {
+   "id": "H_low",
+   "axis": "x",
+   "at_px": 625,
+   "segs": [
+    {
+     "from": "exL_i",
+     "to": "aR",
+     "v": 300,
+     "conf": "ok",
+     "px": 232
+    },
+    {
+     "from": "aR",
+     "to": "bL",
+     "v": 10,
+     "conf": "ok",
+     "px": 315
+    },
+    {
+     "from": "bL",
+     "to": "stR_i",
+     "v": 270,
+     "conf": "ok",
+     "px": 380
+    },
+    {
+     "from": "stR_i",
+     "to": "stR_o",
+     "v": 15,
+     "conf": "ok",
+     "px": 470
+    }
+   ]
+  },
+  {
+   "id": "H_500",
+   "axis": "x",
+   "at_px": 630,
+   "segs": [
+    {
+     "from": "wingL_i",
+     "to": "wingR_i",
+     "v": 500,
+     "conf": "x",
+     "alt": [
+      350
+     ],
+     "px": 650,
+     "excluded": true,
+     "note": "\"500\" באמצע החדר הימני — לא מתיישב עם 350 (שורה עליונה) ועם התמונה (≈360)"
+    }
+   ]
+  },
+  {
+   "id": "H_rw",
+   "axis": "x",
+   "at_px": 625,
+   "segs": [
+    {
+     "from": "wingR_i",
+     "to": "wingR_o",
+     "v": 20,
+     "conf": "ok",
+     "px": 735
+    }
+   ]
+  },
+  {
+   "id": "V_left",
+   "axis": "y",
+   "at_px": 45,
+   "segs": [
+    {
+     "from": "bot_o",
+     "to": "exT_o",
+     "v": 600,
+     "conf": "ok",
+     "px": 560
+    },
+    {
+     "from": "exT_o",
+     "to": "bedT_o",
+     "v": 420,
+     "conf": "ok",
+     "px": 305
+    }
+   ]
+  },
+  {
+   "id": "V_bed",
+   "axis": "y",
+   "at_px": 222,
+   "segs": [
+    {
+     "from": "exT_o",
+     "to": "bedB_i",
+     "v": 20,
+     "conf": "ok",
+     "px": 390
+    },
+    {
+     "from": "bedB_i",
+     "to": "bedT_i",
+     "v": 380,
+     "conf": "ok",
+     "px": 300
+    },
+    {
+     "from": "bedT_i",
+     "to": "bedT_o",
+     "v": 20,
+     "conf": "ok",
+     "px": 225
+    }
+   ]
+  },
+  {
+   "id": "V_right",
+   "axis": "y",
+   "at_px": 758,
+   "total": true,
+   "segs": [
+    {
+     "from": "bot_o",
+     "to": "top_o",
+     "v": 750,
+     "conf": "ok",
+     "px": 540,
+     "alt": [
+      730
+     ]
+    }
+   ]
+  },
+  {
+   "id": "V_wing",
+   "axis": "y",
+   "at_px": 600,
+   "segs": [
+    {
+     "from": "bot_o",
+     "to": "bot_i",
+     "v": 20,
+     "conf": "ok",
+     "px": 700
+    },
+    {
+     "from": "bot_i",
+     "to": "rlow_t",
+     "v": 300,
+     "conf": "likely",
+     "alt": [
+      320
+     ],
+     "px": 610
+    },
+    {
+     "from": "rlow_t",
+     "to": "rmid_b",
+     "v": 10,
+     "conf": "ok",
+     "px": 555
+    },
+    {
+     "from": "rmid_b",
+     "to": "rmid_t",
+     "v": 230,
+     "conf": "likely",
+     "alt": [
+      250
+     ],
+     "px": 470
+    },
+    {
+     "from": "rmid_t",
+     "to": "rup_b",
+     "v": 20,
+     "conf": "ok",
+     "px": 435
+    },
+    {
+     "from": "rup_b",
+     "to": "rup_t",
+     "v": 130,
+     "conf": "ok",
+     "px": 390
+    },
+    {
+     "from": "rup_t",
+     "to": "top_o",
+     "v": 20,
+     "conf": "ok",
+     "px": 350
+    }
+   ]
+  },
+  {
+   "id": "V_ves",
+   "axis": "y",
+   "at_px": 600,
+   "segs": [
+    {
+     "from": "top_o",
+     "to": "vesT_i",
+     "v": 130,
+     "conf": "ok",
+     "px": 305,
+     "note": "פתח הכניסה המזרחי של המבואה"
+    }
+   ]
+  },
+  {
+   "id": "V_perg",
+   "axis": "y",
+   "at_px": 603,
+   "segs": [
+    {
+     "from": "vesT_o",
+     "to": "pergT",
+     "v": 420,
+     "conf": "ok",
+     "px": 200,
+     "pergola": true
+    }
+   ]
+  }
+ ],
+ "extra_lines": {
+  "x": {
+   "pergR": [
+    634,
+    160
+   ]
+  },
+  "y": {
+   "pergT": [
+    62,
+    603
+   ]
+  }
+ },
+ "rooms": [
+  {
+   "id": "R1",
+   "name": "חדר (חדש)",
+   "x": [
+    "bedL_i",
+    "bedR_i"
+   ],
+   "y": [
+    "bedB_i",
+    "bedT_i"
+   ]
+  },
+  {
+   "id": "R2",
+   "name": "חדר קטן (חדש)",
+   "x": [
+    "smL_i",
+    "smR_i"
+   ],
+   "y": [
+    "smB_i",
+    "smT_i"
+   ]
+  },
+  {
+   "id": "R3",
+   "name": "מדרגות",
+   "x": [
+    "stL_i",
+    "stR_i"
+   ],
+   "y": [
+    "stB",
+    "smT_i"
+   ]
+  },
+  {
+   "id": "R4",
+   "name": "מבואה (חדש)",
+   "x": [
+    "stR_o",
+    "vesR"
+   ],
+   "y": [
+    "top_o",
+    "vesT_i"
+   ],
+   "open": [
+    "E"
+   ]
+  },
+  {
+   "id": "R5",
+   "name": "כניסה",
+   "x": [
+    "stR_o",
+    "wingL_o"
+   ],
+   "y": [
+    "bot_i",
+    "top_o"
+   ],
+   "open": [
+    "N"
+   ]
+  },
+  {
+   "id": "R6",
+   "name": "חדר ימני עליון",
+   "x": [
+    "wingL_i",
+    "wingR_i"
+   ],
+   "y": [
+    "rup_b",
+    "rup_t"
+   ]
+  },
+  {
+   "id": "R7",
+   "name": "חדר ימני אמצעי",
+   "x": [
+    "wingL_i",
+    "wingR_i"
+   ],
+   "y": [
+    "rmid_b",
+    "rmid_t"
+   ]
+  },
+  {
+   "id": "R8",
+   "name": "חדר ימני תחתון",
+   "x": [
+    "wingL_i",
+    "wingR_i"
+   ],
+   "y": [
+    "bot_i",
+    "rlow_t"
+   ]
+  },
+  {
+   "id": "R9",
+   "name": "חדר שמאלי",
+   "x": [
+    "exL_i",
+    "aR"
+   ],
+   "y": [
+    "bot_i",
+    "abT_o"
+   ]
+  },
+  {
+   "id": "R10",
+   "name": "חדר אמצעי",
+   "x": [
+    "bL",
+    "stR_i"
+   ],
+   "y": [
+    "bot_i",
+    "abT_o"
+   ]
+  }
+ ],
+ "outline": [
+  [
+   "bedL_o",
+   "bedT_o"
+  ],
+  [
+   "bedR_o",
+   "bedT_o"
+  ],
+  [
+   "bedR_o",
+   "exT_o"
+  ],
+  [
+   "smL_o",
+   "exT_o"
+  ],
+  [
+   "smL_o",
+   "top_o"
+  ],
+  [
+   "stR_i",
+   "top_o"
+  ],
+  [
+   "stR_i",
+   "vesT_o"
+  ],
+  [
+   "vesR",
+   "vesT_o"
+  ],
+  [
+   "vesR",
+   "top_o"
+  ],
+  [
+   "wingR_o",
+   "top_o"
+  ],
+  [
+   "wingR_o",
+   "bot_o"
+  ],
+  [
+   "exL_o",
+   "bot_o"
+  ],
+  [
+   "exL_o",
+   "exT_o"
+  ],
+  [
+   "bedL_o",
+   "exT_o"
+  ]
+ ],
+ "residual": {
+  "name": "מסדרון / שירותים (שארית — בלי מידות)"
+ },
+ "anchors": [
+  [
+   "x",
+   "bedL_o",
+   0
+  ],
+  [
+   "y",
+   "bot_o",
+   0
+  ]
+ ]
+}

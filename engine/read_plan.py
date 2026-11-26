@@ -1,0 +1,217 @@
+"""Stage 0 reading helpers: the session (Claude) reads, this module prepares images, checks and solves.
+
+The reading itself is done by Claude on the images this module makes, following prompts/read-overview.md and
+prompts/read-chain.md; the result is a chains.json (schema: CHAINS_DOC below). Everything numeric after that is here.
+
+usage:
+  python read_plan.py prep  <image> <job_dir> [--rot 0|90|180|270]   -> job_dir/work.jpg, job_dir/overview.jpg
+  python read_plan.py crop  <job_dir> <name> <x0> <y0> <x1> <y1> [--k 3] -> job_dir/crops/<name>.png
+  python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
+  python read_plan.py solve <job_dir>                                 -> job_dir/corr.json, job_dir/rooms.json
+"""
+import json, os, sys, math
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rooms  # noqa: E402
+
+CHAINS_DOC = ("lines: {x:{name:[px_x, at_px_y]}, y:{name:[px_y, at_px_x]}} wall-face lines in work.jpg pixels; "
+              "chains: [{id, axis:x|y, at_px, segs:[{from, to, v (cm), conf ok|likely|x, alt:[cm], note}]}] written dimension chains between lines; "
+              "rooms: [{id, name, x:[l,l], y:[l,l]}]; outline: [[xline, yline], ...] building corners in order; "
+              "anchors: [[axis, line, cm]] (default: first outline x line = 0, last outline y line = 0); open: [notes]")
+
+GRID_FONT = None
+
+
+def _font(size):
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf"):
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+def prep(image, job, rot=0, max_side=2400):
+    """Rotate (counter-clockwise degrees, so text reads upright), cap the size, write work.jpg and a labelled overview."""
+    os.makedirs(job, exist_ok=True)
+    im = ImageOps.exif_transpose(Image.open(image)).convert("RGB")
+    if rot:
+        im = im.rotate(rot, expand=True)
+    s = min(1.0, max_side / max(im.size))
+    if s < 1:
+        im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+    im.save(os.path.join(job, "work.jpg"), quality=92)
+    ov = grid(im, step=50, label_every=100, scale=1.0)
+    ov.save(os.path.join(job, "overview.jpg"), quality=88)
+    return {"w": im.width, "h": im.height, "rot": rot, "scale": round(s, 4)}
+
+
+def grid(im, step, label_every, scale, x0=0, y0=0):
+    """Faint grid in SOURCE pixel coordinates (so the reader reports work.jpg pixels), labels on the edges."""
+    out = im.copy()
+    d = ImageDraw.Draw(out, "RGBA")
+    f = _font(max(10, int(11 * max(1.0, scale / 2))))
+    W, H = out.size
+    gx = (x0 // step + 1) * step
+    while (gx - x0) * scale < W:
+        X = (gx - x0) * scale
+        major = gx % label_every == 0
+        d.line([(X, 0), (X, H)], fill=(0, 110, 255, 90 if major else 45), width=1)
+        if major:
+            d.text((X + 2, 2), str(gx), fill=(0, 70, 200, 255), font=f)
+        gx += step
+    gy = (y0 // step + 1) * step
+    while (gy - y0) * scale < H:
+        Y = (gy - y0) * scale
+        major = gy % label_every == 0
+        d.line([(0, Y), (W, Y)], fill=(0, 110, 255, 90 if major else 45), width=1)
+        if major:
+            d.text((2, Y + 2), str(gy), fill=(0, 70, 200, 255), font=f)
+        gy += step
+    return out
+
+
+def crop(job, name, x0, y0, x1, y1, k=3):
+    """Enlarged crop of work.jpg with a 10 px grid labelled every 50 px (labels = work.jpg pixels)."""
+    im = Image.open(os.path.join(job, "work.jpg"))
+    x0, y0 = max(0, int(x0)), max(0, int(y0)); x1, y1 = min(im.width, int(x1)), min(im.height, int(y1))
+    c = im.crop((x0, y0, x1, y1)).resize(((x1 - x0) * k, (y1 - y0) * k), Image.LANCZOS)
+    c = grid(c, step=10, label_every=50, scale=k, x0=x0, y0=y0)
+    os.makedirs(os.path.join(job, "crops"), exist_ok=True)
+    p = os.path.join(job, "crops", name + ".png")
+    c.save(p)
+    return p
+
+
+def check(d):
+    """-> (errors, warnings). Errors make the solve meaningless; warnings become questions or notes."""
+    E, Wn = [], []
+    L = {ax: d.get("lines", {}).get(ax, {}) for ax in ("x", "y")}
+    for ax in ("x", "y"):
+        for ex in (d.get("extra_lines") or {}).get(ax, {}) or {}:
+            L[ax][ex] = d["extra_lines"][ax][ex]
+    allL = {k: ax for ax in L for k in L[ax]}
+    for ax in ("x", "y"):
+        for k, v in L[ax].items():
+            if not (isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(t, (int, float)) for t in v)):
+                E.append(f"line {k}: expected [px, at_px]")
+    ids = set()
+    for c in d.get("chains", []):
+        cid = c.get("id", "?")
+        if cid in ids:
+            E.append(f"chain {cid}: duplicate id")
+        ids.add(cid)
+        if c.get("axis") not in ("x", "y"):
+            E.append(f"chain {cid}: axis must be x or y")
+            continue
+        if not isinstance(c.get("at_px"), (int, float)):
+            E.append(f"chain {cid}: at_px missing")
+        for i, s in enumerate(c.get("segs", [])):
+            for end in ("from", "to"):
+                ln = s.get(end)
+                if ln not in allL:
+                    E.append(f"chain {cid}:{i}: line {ln!r} not in lines")
+                elif allL[ln] != c["axis"]:
+                    E.append(f"chain {cid}:{i}: line {ln} is a {allL[ln]} line in an {c['axis']} chain")
+            if not isinstance(s.get("v"), (int, float)) or s.get("v", 0) <= 0:
+                E.append(f"chain {cid}:{i}: value must be a positive number (cm)")
+            if s.get("conf", "ok") not in ("ok", "likely", "x"):
+                E.append(f"chain {cid}:{i}: conf must be ok|likely|x")
+            if s.get("from") in allL and s.get("to") in allL and allL[s["from"]] == c["axis"]:
+                a, b = L[c["axis"]][s["from"]][0], L[c["axis"]][s["to"]][0]
+                if (b - a) * (1 if c["axis"] == "x" else -1) <= 0:
+                    Wn.append(f"chain {cid}:{i}: 'to' line is not after 'from' (x: left→right, y: bottom→top)")
+    for r in d.get("rooms", []):
+        for ax in ("x", "y"):
+            for ln in r.get(ax, []):
+                if allL.get(ln) != ax:
+                    E.append(f"room {r.get('id')}: {ax} line {ln!r} missing or wrong axis")
+    for i, (a, b) in enumerate(d.get("outline", [])):
+        if allL.get(a) != "x" or allL.get(b) != "y":
+            E.append(f"outline vertex {i}: needs [x line, y line], got [{a}, {b}]")
+    if len(d.get("outline", [])) < 4:
+        E.append("outline: at least 4 vertices")
+    # every line should be reached by some chain (else only its pixel prior places it)
+    used = {s[e] for c in d.get("chains", []) for s in c.get("segs", []) for e in ("from", "to")}
+    loose = sorted(k for k in allL if k not in used)
+    if loose:
+        Wn.append("lines with no written dimension (placed from the image only): " + ", ".join(loose))
+    return E, Wn
+
+
+def _scale_cm_per_px(d):
+    """Median cm/px over all segments, from line pixel positions: the bootstrap scale."""
+    L = {**d["lines"].get("x", {}), **d["lines"].get("y", {})}
+    r = []
+    for c in d["chains"]:
+        for s in c["segs"]:
+            if s.get("conf", "ok") == "x":
+                continue
+            px = abs(L[s["to"]][0] - L[s["from"]][0])
+            if px >= 8:
+                r.append(s["v"] / px)
+    if not r:
+        raise ValueError("no usable segment to estimate the scale")
+    return float(np.median(r))
+
+
+def corr0(d):
+    """Bootstrap px<->cm pairs (similarity: y up in cm, down in px) from the median scale and the outline extent."""
+    s = _scale_cm_per_px(d)
+    L = {**d["lines"]["x"], **d["lines"]["y"]}
+    xs = [L[a][0] for a, _ in d["outline"]]; ys = [L[b][0] for _, b in d["outline"]]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    pts = [(x0, y1), (x1, y1), (x1, y0), (x0, y0)]
+    return {"_doc": f"bootstrap: similarity, {s:.4f} cm/px from the median segment", "pairs": [[[(px - x0) * s, (y1 - py) * s], [px, py]] for px, py in pts]}
+
+
+def corr_from_solution(d, out):
+    """Refined pairs: every outline vertex and room corner, solved cm <-> picked px."""
+    L = {**d["lines"]["x"], **d["lines"]["y"], **(d.get("extra_lines") or {}).get("x", {}), **(d.get("extra_lines") or {}).get("y", {})}
+    pos = out["lines"]
+    pairs, seen = [], set()
+    corners = [tuple(v) for v in d["outline"]] + [(r["x"][i], r["y"][j]) for r in d["rooms"] for i in (0, 1) for j in (0, 1)]
+    for a, b in corners:
+        if (a, b) in seen:
+            continue
+        seen.add((a, b))
+        pairs.append([[pos[a], pos[b]], [L[a][0], L[b][0]]])
+    return {"_doc": "solved line positions (cm) <-> picked px, outline + room corners", "pairs": pairs}
+
+
+def solve(job, answers=None):
+    """chains.json -> corr.json + rooms.json in two rounds (bootstrap similarity, then a homography from the solution)."""
+    cp = os.path.join(job, "chains.json")
+    d = json.load(open(cp, encoding="utf-8"))
+    E, Wn = check(d)
+    if E:
+        raise ValueError("chains.json: " + "; ".join(E))
+    k0 = os.path.join(job, "corr0.json")
+    json.dump(corr0(d), open(k0, "w"), indent=1)
+    out = rooms.run(cp, k0, answers)
+    for _ in range(2):
+        k = os.path.join(job, "corr.json")
+        json.dump(corr_from_solution(d, out), open(k, "w"), indent=1)
+        out = rooms.run(cp, k, answers)
+    out["warnings"] = Wn
+    json.dump(out, open(os.path.join(job, "rooms.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return out
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[0] == "prep":
+        rot = int(a[a.index("--rot") + 1]) if "--rot" in a else 0
+        print(json.dumps(prep(a[1], a[2], rot)))
+    elif a[0] == "crop":
+        k = int(a[a.index("--k") + 1]) if "--k" in a else 3
+        print(crop(a[1], a[2], *map(float, a[3:7]), k=k))
+    elif a[0] == "check":
+        E, Wn = check(json.load(open(a[1], encoding="utf-8")))
+        for e in E: print("ERROR", e)
+        for w in Wn: print("WARN", w)
+        sys.exit(1 if E else 0)
+    elif a[0] == "solve":
+        o = solve(a[1])
+        print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
+        for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])

@@ -32,7 +32,7 @@ description: This skill should be used when the user starts or continues a plan2
 3. `cmd` הוא רמז; המצב האמיתי הוא במסד — פעל לפי טבלת "מה השתנה במסד" ב-`prompts/04-client-run.md`:
    | cmd | משמעות |
    |---|---|
-   | `source` | הועלתה תמונה (`job.source.assetId`) → שלב 0. בתחילתו כתוב `job.outlineEta = {startedAt, estSec}` (פס ההתקדמות בכלי) |
+   | `source` | הועלתה תמונה (`job.source.assetId`) → **קריאה** (ר' למטה) → שלב 0. בתחילתו כתוב `job.outlineEta = {startedAt, estSec:720}` |
    | `outline:<status>` | פעולה בשלב 0 (`approve_requested` / `final` / `comments` / `self_fixed`) |
    | `stage:<key>:<status>` | פעולה בקטגוריה (`approved` / `comments` / `self_fixed`) |
    | `refresh` | רענון השרטוט הנוכחי |
@@ -41,6 +41,16 @@ description: This skill should be used when the user starts or continues a plan2
 4. `self_fixed` ("ערכתי באוטוקד"): בלי COM. `download_file_content` לגרסה האחרונה (`store.latest(job,"work")["file_id"]`) → `ezdxf.readfile` → עדכון המודל לפי handle (`engine/outline_stage.py read` וכו') → המשך כרגיל.
 5. אחרי כל שינוי במודל: `engine` → `work.dxf` בתיקיית ה-scratchpad → `store.plan_put(job,"work")` → `create_file` עם `store.gdrive.create_file_args` → `store.record_put` → `job.localHint = store.local_hint(job)` → שמור `job` במסד. הכפתור "פתח באוטוקד" בכלי מעתיק את הנתיב הזה.
 6. סיים את התור. בצ'אט — שורה אחת לכל פקודה.
+
+## קריאת התמונה (שלב 0) — Claude קורא, הקוד בודק
+`<job>` = תיקייה ב-scratchpad. התמונה: `Artifact read` עם `path` = `job.source.assetId` → קובץ מקומי.
+1. `python engine/read_plan.py prep <image> <job>` → `work.jpg`, `overview.jpg`.
+2. מעבר א — `prompts/read-overview.md` על `overview.jpg` → `overview.json` (כיוון, יחידות, מיקום שרשראות וחללים).
+3. מעבר ב — `prompts/read-chain.md`: חיתוך מוגדל לכל שרשרת (`read_plan.py crop`) → ערכים + קווי פני קיר → `chains.json`.
+4. הרכבה — `prompts/read-assemble.md`: חללים, קונטור → `read_plan.py check` → `read_plan.py solve` → `rooms.json`.
+5. `rooms.json` → `job.outline` (`chains`, `rooms`, `gaps`, `vertices`, `questions`, `maxres`, `warnings` → `note`) + `engine/outline_stage.py write` → `work.dxf` → דרייב.
+- **אסור** להעתיק מ-`examples/` — הן לבדיקות בלבד. תמונה שזהה לדוגמה (אותו sha256) — עדיין קוראים אותה.
+- בכל מעבר — עדכן `job.outlineEta.step/steps` (פס ההתקדמות).
 
 ## כללי שרטוט
 כל הכללים ב-`prompts/04-client-run.md` (סעיפי "שלב 0", "כללים") בתוקף: המידה הכתובה היא המקור; קיר לא חורג מגבול יחידה; בלוקים בשכבה 0 + BYBLOCK והשכבה על ה-INSERT; שכבות AIA; לא ממציאים ריהוט; כל שינוי בשלב שאושר מוצג גם שם.
