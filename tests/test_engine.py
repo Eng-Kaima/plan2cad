@@ -217,7 +217,25 @@ def test_read_check_catches_errors():
     assert any("y line in an x chain" in e for e in E) and any("at least 4" in e for e in E)
 
 
+def test_skeleton_run3_run2():
+    """phase A: walls stay inside the outline, never overlap a room; unmarked space is reported, not drawn as wall"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples")
+    for run in ("run3", "run2"):
+        out = json.load(open(os.path.join(ex, run, "rooms.json"), encoding="utf-8"))
+        E, I, issues, U = K.walls(out)
+        V = Polygon(out["vertices"]).buffer(0.5); R = unary_union([Polygon(r["poly"]) for r in out["rooms"]])
+        for p in E + I:
+            assert p.difference(V).area < 1 and p.intersection(R).area < 1, run
+        if run == "run3":
+            assert U and any("לא סומן כחלל" in i for i in issues)  # the two halls the pilot did not mark
+        m = K.run(out, tempfile.mkdtemp(), run)
+        assert m["counts"]["dims"] == sum(1 for c in out["chains"] for sg in c["segs"] if not sg.get("excluded"))
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2]:
         t()
         print("ok", t.__name__)
