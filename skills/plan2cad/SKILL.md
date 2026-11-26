@@ -59,7 +59,8 @@ description: This skill should be used when the user starts or continues a plan2
 - **חלונות ודלתות חוץ** (`window`, `door_ext`): `prompts/read-openings.md` (חיתוך לכל קיר חוץ → `openings.json` → `read_plan.py openings` → `skeleton_stage --openings`). רוחב כתוב קובע; רוחב נמדד מסומן ללקוח. דלת ממלאת את הפתח בדיוק (כנף מלחי אחד, קשת עד הלחי השני).
 - שאר קטגוריות שלב B (עמודים, מדרגות, דלתות פנים, כלים, ריהוט, מרפסות) — עדיין לא כלליות: `status:"ready"` עם `note:"בפיתוח — ריק בגרסה זו"`, בלי לשרטט.
 - **ממחשבים את התוכנית — לא יותר.** ב-DXF רק מה שבתוכנית המקורית (שמות חדרים, כותרת כפי שכתובים). לא מוסיפים מידות חדר, שטחים, הערות או תוספות משלך, ולא מציעים אותן ללקוח.
-- `work.dxf` → דרייב (`work_vN.dxf`) אחרי כל קטגוריה שאושרה.
+- **תצוגה בכלי (חובה, אחרי כל שרטוט):** `job.frame` → `frame.json`; `python engine/previews.py <job>/draw/work.dxf <job>/pv frame.json` → `preview_<key>.png` לכל קטגוריה (מצטבר עד הקטגוריה, היא בצבע, רקע שקוף, במסגרת של תמונת הרקע). העלה (`Artifact` עם `asset:true`, `file_paths`) → `stages/<key>.previewAssetId`. אל תכתוב renderer משלך.
+- `work.dxf` → דרייב (`work_vN.dxf`) אחרי כל קטגוריה שאושרה. הקובץ לא השתנה מאז הגרסה הקודמת → לא מעלים גרסה חדשה (רק `result` שאומר זאת).
 - **עברית בקובץ:** `job.hebFont` = `unicode` (ברירת מחדל, Arial) או `miryl` (אוטוקד ישן, SHX) → `--heb=` ל-`skeleton_stage`. הלקוח צירף DXF דוגמה → `heb.detect` על טבלת הסגנונות שלו; אחרת שאלה אחת בשלב השכבות. כל טקסט במנוע עובר דרך `heb.encode`.
 
 ## כללי שרטוט

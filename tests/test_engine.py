@@ -272,7 +272,24 @@ def test_openings_run3_reference():
         assert math.dist((arc.dxf.center.x, arc.dxf.center.y), dr["hinge"]) < 2 and abs(arc.dxf.radius - dr["width"]) < 1.5
 
 
+def test_previews_cumulative_transparent():
+    """every category gets a transparent preview in job.frame; later categories never appear in earlier previews"""
+    import json, tempfile, numpy as np, skeleton_stage as K, previews
+    from PIL import Image
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples")
+    out = json.load(open(os.path.join(ex, "run3", "rooms.json"), encoding="utf-8"))
+    d = tempfile.mkdtemp(); K.run(out, d, "t")
+    fr = os.path.join(d, "frame.json")
+    json.dump({"H": 1947, "W": 2200, "mn": [-120, -770], "mx": [1782.3, 896.9], "pad": 80, "sc": 1.0723860589812333}, open(fr, "w"))
+    res = previews.main(os.path.join(d, "work.dxf"), os.path.join(d, "pv"), fr)
+    assert set(res) == {k for k, _ in previews.CATS}
+    ink = {k: (np.asarray(Image.open(f))[..., 3] > 0).sum() for k, f in res.items()}
+    im = Image.open(res["wall_ext"]); assert im.mode == "RGBA" and im.size == (2200, 1947)
+    assert np.asarray(im)[0, 0, 3] == 0  # transparent background
+    assert ink["wall_ext"] <= ink["wall_int"] < ink["dims"] < ink["text"]  # cumulative
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent]:
         t()
         print("ok", t.__name__)

@@ -40,8 +40,13 @@ def background(path, report, source, out, W=2200, pad=80):
     Image.fromarray(a).save(out, quality=85)
 
 
-def render(path, out, current, W=2200, pad=80):
+def render(path, out, current, W=2200, pad=80, layers=None):
+    """layers: the layers to show (None = all) — previews are cumulative up to the current category."""
     doc = ezdxf.readfile(path); msp = doc.modelspace()
+    if layers is not None:
+        for e in list(msp):
+            if e.dxf.layer not in layers:
+                msp.delete_entity(e)
     polys = [(e.dxf.layer, np.array([p[:2] for p in e.get_points()])) for e in msp.query("LWPOLYLINE")]
     mn, mx, sc, H = frame(doc, W, pad)
     S = lambda P: [(pad + (x - mn[0]) * sc, pad + (mx[1] - y) * sc) for x, y in P]
@@ -133,4 +138,5 @@ if __name__ == "__main__":
     if sys.argv[1] == "--bg":
         background(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     else:
-        render(sys.argv[1], sys.argv[2], sys.argv[3])
+        lay = next((a.split("=", 1)[1].split(",") for a in sys.argv[4:] if a.startswith("--layers=")), None)
+        render(sys.argv[1], sys.argv[2], sys.argv[3], layers=lay)
