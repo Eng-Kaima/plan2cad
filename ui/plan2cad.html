@@ -482,17 +482,20 @@ const toast = m => { const t=$("toast"); t.textContent=m; t.classList.add("show"
 let db=null, assets=null, comments=null, live=false, sess="unknown";
 // every action that needs the engine: write cmds/<id>, then send a comment to Claude, which wakes the session that published this tool.
 // The result the page trusts is cmds/<id>.local (written by that session); a second session opened by a phone may also react — ignored.
+async function wakeLog(id, step, e, extra){ try{ await db.doc("wakelog/"+id).set({cmd:extra?.cmd||"", step, code:String(e?.code||""), message:String(e?.message||e||""), sess, ua:navigator.userAgent.slice(0,160), at:new Date().toISOString(), ...(extra||{})}); }catch(_){} }
 async function wake(cmd, el){
   if(!live) return;
-  if(!comments){ toast("אין חיבור ל-Claude בתצוגה הזו"); return; }
+  if(!comments){ wakeLog(String(Date.now()),"no-comments",{code:"null"},{cmd}); toast("אין חיבור ל-Claude בתצוגה הזו"); return; }
   let can=sess; if(can!=="available"){ try{ can=await comments.canSendToClaude(); }catch(e){ can="off"; } sess=can; }
-  if(can!=="available"){ render(); toast(can==="no_session" ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "לא ניתן להעיר את Claude מכאן ("+can+")"); return; }
+  if(can!=="available"){ render(); wakeLog(String(Date.now()),"can",{code:can},{cmd}); toast(can==="no_session" ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "לא ניתן להעיר את Claude מכאן ("+can+")"); return; }
   const id=String(Date.now()), ref=db.doc("cmds/"+id);
   try{
     // the comment must leave while the click is still "recent": send first, record the command after
-    const target=(el && el.offsetParent) ? el : $("act");
-    const anchor=await comments.anchorFor(target);
+    const target=(el && el.offsetParent) ? el : $("act"); let step="anchor";
+    try{
+    const anchor=await comments.anchorFor(target); step="send";
     await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
+    }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName}); throw e; }
     await ref.set({cmd, t0:Number(id), status:"sent"});
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
       if(l.status==="error") toast("שגיאה: "+(l.result||"")); if(l.status!=="working") un(); }, ()=>{});
