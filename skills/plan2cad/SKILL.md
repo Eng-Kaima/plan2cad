@@ -27,11 +27,12 @@ description: This skill should be used when the user starts or continues a plan2
 ## בכל התעוררות
 ההתעוררות היא תגובה ל-Claude מהכלי, בנוסח `plan2cad cmd <id>: <cmd>`. אל תענה בשרשור התגובות ואל תפתור אותו — התשובה היא במסד.
 1. קרא (ArtifactData) `plan2cad/job`, `plan2cad/job/stages`, ו-`cmds` שאין להן `local`.
+   הכלי שולח את התגובה **לפני** שהוא כותב את הפקודה ולפני שההעלאה מסתיימת: אם `cmds` עדיין ריק או `job.source` עוד לא קיים — בדוק שוב כל 10 שניות, עד 2 דקות (זו ההמתנה היחידה המותרת).
 2. לכל פקודה: `update` → `local:{status:"working"}`; בצע; `update` → `local:{status:"done"|"error", result:"<שורה>", t_done:<ms>}`. כל כתיבה עם `if_version`. הכלי מציג רק את `local`.
 3. `cmd` הוא רמז; המצב האמיתי הוא במסד — פעל לפי טבלת "מה השתנה במסד" ב-`prompts/04-client-run.md`:
    | cmd | משמעות |
    |---|---|
-   | `source` | הועלתה תמונה (`job.source.assetId`) → שלב 0 |
+   | `source` | הועלתה תמונה (`job.source.assetId`) → שלב 0. בתחילתו כתוב `job.outlineEta = {startedAt, estSec}` (פס ההתקדמות בכלי) |
    | `outline:<status>` | פעולה בשלב 0 (`approve_requested` / `final` / `comments` / `self_fixed`) |
    | `stage:<key>:<status>` | פעולה בקטגוריה (`approved` / `comments` / `self_fixed`) |
    | `refresh` | רענון השרטוט הנוכחי |

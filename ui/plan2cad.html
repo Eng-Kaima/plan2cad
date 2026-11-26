@@ -485,14 +485,15 @@ let db=null, assets=null, comments=null, live=false, sess="unknown";
 async function wake(cmd, el){
   if(!live) return;
   if(!comments){ toast("אין חיבור ל-Claude בתצוגה הזו"); return; }
-  let can="off"; try{ can=await comments.canSendToClaude(); }catch(e){}
-  sess=can; render();
-  if(can!=="available"){ toast(can==="no_session" ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "לא ניתן להעיר את Claude מכאן ("+can+")"); return; }
+  let can=sess; if(can!=="available"){ try{ can=await comments.canSendToClaude(); }catch(e){ can="off"; } sess=can; }
+  if(can!=="available"){ render(); toast(can==="no_session" ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "לא ניתן להעיר את Claude מכאן ("+can+")"); return; }
   const id=String(Date.now()), ref=db.doc("cmds/"+id);
   try{
-    await ref.set({cmd, t0:Number(id), status:"sent"});
-    const anchor=await comments.anchorFor(el||$("act"));
+    // the comment must leave while the click is still "recent": send first, record the command after
+    const target=(el && el.offsetParent) ? el : $("act");
+    const anchor=await comments.anchorFor(target);
     await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
+    await ref.set({cmd, t0:Number(id), status:"sent"});
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
       if(l.status==="error") toast("שגיאה: "+(l.result||"")); if(l.status!=="working") un(); }, ()=>{});
     setTimeout(()=>{ if(!seen){ un(); toast("הסשן לא הגיב — בדוק שסשן plan2cad פתוח"); } },90000);
@@ -755,7 +756,8 @@ $("upSrc").onchange=async e=>{
   const f=e.target.files[0]; if(!f) return; e.target.value="";
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
   srcLocal={name:f.name,type:f.type,url:URL.createObjectURL(f)};
-  if(assets){ try{ const a=await assets.upload(f); srcLocal=null; await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, outline:null, frame:null, bgAssetId:null, step:"trace"}); wake("source", $("upWrap"));
+  if(assets && live) wake("source", $("act"));
+  if(assets){ try{ const a=await assets.upload(f); srcLocal=null; await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, outline:null, frame:null, bgAssetId:null, step:"trace"});
       for(const k of Object.keys(stages)){ try{ await stRef(k).delete(); }catch(e){} } stages=freshStages(); toast("הקובץ הועלה — מנתח"); }
     catch(err){ toast("ההעלאה נכשלה: "+(err.message||err.code)); } }
   else { if(!live) job.outline={...DEMO_OUTLINE}; render(); toast("הדגמה: הקובץ לא נשמר"); }
@@ -882,6 +884,8 @@ function renderDraw(){
     $("oApprove").disabled = !ready || !!why; $("oComments").disabled=!ready; $("oSelf").disabled=!ready || !comOpen();
     $("oSelf").querySelector("span").textContent = comOpen() ? "תיקנתי ושמרתי באוטוקד — אקרא את הקובץ ואמשיך" : SELF_OFF;
     $("cm").hidden=!(ready&&draft.open); $("oComments").setAttribute("aria-expanded",String(ready&&draft.open)); $("oComments").classList.toggle("on",ready&&draft.open);
+    const busy0 = ["analyzing","update_requested","comments","approve_requested","self_fixed"].includes(ost) && !viewKey;
+    paintBar(busy0 ? {status:"working", eta: job.outlineEta || {startedAt: o?.request?.at || o?.feedback?.at || job.source?.at || new Date().toISOString(), estSec: ost==="analyzing"?720:180}} : null);
     $("actNote").hidden=true; renderTrace(); return;
   }
   const key = viewKey || cur?.key || ROLES[ROLES.length-1].key; const r=ROLE[key], st=stages[key];
