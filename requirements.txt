@@ -1,0 +1,6 @@
+numpy
+scipy
+shapely
+opencv-python-headless
+ezdxf
+pillow

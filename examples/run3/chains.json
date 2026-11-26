@@ -1,0 +1,542 @@
+{
+ "_doc": "Run 3 readings (plan 'תכנית קומה א׳ 1:100', two mirrored apartments, dimensions in m → cm). px on source_rot.jpg (image rotated 90° cw so text reads upright). Bottom row closes: 20+236+7+271+7+280+10 = 831 per apartment.",
+ "lines": {
+  "x": {
+   "oL": [
+    210,
+    700
+   ],
+   "iL": [
+    222,
+    700
+   ],
+   "bathR": [
+    290,
+    560
+   ],
+   "w1R": [
+    298,
+    560
+   ],
+   "stWl": [
+    370,
+    720
+   ],
+   "stWr": [
+    378,
+    720
+   ],
+   "hallWl": [
+    455,
+    555
+   ],
+   "hallWr": [
+    462,
+    555
+   ],
+   "r1R": [
+    527,
+    720
+   ],
+   "r2L": [
+    535,
+    720
+   ],
+   "pL": [
+    700,
+    720
+   ],
+   "pR": [
+    712,
+    720
+   ],
+   "r2Rp": [
+    870,
+    720
+   ],
+   "r1Lp": [
+    878,
+    720
+   ],
+   "hallWlp": [
+    950,
+    555
+   ],
+   "hallWrp": [
+    957,
+    555
+   ],
+   "stWlp": [
+    1030,
+    720
+   ],
+   "stWrp": [
+    1037,
+    720
+   ],
+   "w1Lp": [
+    1065,
+    560
+   ],
+   "bathLp": [
+    1073,
+    560
+   ],
+   "iR": [
+    1168,
+    700
+   ],
+   "oR": [
+    1182,
+    640
+   ],
+   "chX": [
+    1130,
+    790
+   ]
+  },
+  "y": {
+   "top_o": [
+    522,
+    600
+   ],
+   "top_i": [
+    540,
+    600
+   ],
+   "bathB": [
+    632,
+    260
+   ],
+   "stT": [
+    640,
+    260
+   ],
+   "cl_t": [
+    580,
+    500
+   ],
+   "bot_i": [
+    778,
+    600
+   ],
+   "bot_o": [
+    790,
+    600
+   ],
+   "chB": [
+    725,
+    1182
+   ],
+   "terT": [
+    262,
+    140
+   ],
+   "chY": [
+    725,
+    1182
+   ]
+  }
+ },
+ "chains": [
+  {
+   "id": "H_bot_L",
+   "axis": "x",
+   "at_px": 735,
+   "segs": [
+    {
+     "from": "oL",
+     "to": "iL",
+     "v": 20,
+     "conf": "likely",
+     "note": "לא כתוב בשורה — 20 כמו בצד ימין"
+    },
+    {
+     "from": "iL",
+     "to": "stWl",
+     "v": 236,
+     "conf": "ok"
+    },
+    {
+     "from": "stWl",
+     "to": "stWr",
+     "v": 7,
+     "conf": "ok"
+    },
+    {
+     "from": "stWr",
+     "to": "r1R",
+     "v": 271,
+     "conf": "ok"
+    },
+    {
+     "from": "r1R",
+     "to": "r2L",
+     "v": 7,
+     "conf": "ok"
+    },
+    {
+     "from": "r2L",
+     "to": "pL",
+     "v": 280,
+     "conf": "ok"
+    },
+    {
+     "from": "pL",
+     "to": "pR",
+     "v": 20,
+     "conf": "ok"
+    }
+   ]
+  },
+  {
+   "id": "H_bot_R",
+   "axis": "x",
+   "at_px": 735,
+   "segs": [
+    {
+     "from": "pR",
+     "to": "r2Rp",
+     "v": 280,
+     "conf": "ok"
+    },
+    {
+     "from": "r2Rp",
+     "to": "r1Lp",
+     "v": 7,
+     "conf": "ok"
+    },
+    {
+     "from": "r1Lp",
+     "to": "stWlp",
+     "v": 271,
+     "conf": "ok"
+    },
+    {
+     "from": "stWlp",
+     "to": "stWrp",
+     "v": 7,
+     "conf": "ok"
+    },
+    {
+     "from": "stWrp",
+     "to": "iR",
+     "v": 236,
+     "conf": "ok"
+    },
+    {
+     "from": "iR",
+     "to": "oR",
+     "v": 20,
+     "conf": "likely"
+    }
+   ]
+  },
+  {
+   "id": "H_top_L",
+   "axis": "x",
+   "at_px": 555,
+   "segs": [
+    {
+     "from": "iL",
+     "to": "bathR",
+     "v": 149,
+     "conf": "ok"
+    },
+    {
+     "from": "bathR",
+     "to": "w1R",
+     "v": 7,
+     "conf": "ok"
+    },
+    {
+     "from": "w1R",
+     "to": "hallWl",
+     "v": 244,
+     "conf": "ok"
+    },
+    {
+     "from": "hallWl",
+     "to": "hallWr",
+     "v": 7,
+     "conf": "likely",
+     "alt": [
+      117
+     ],
+     "note": "נכתב \"1|7\" — קראתי 7 (קו + 7); \"1.17\" לא מתיישב עם 8.31"
+    },
+    {
+     "from": "hallWr",
+     "to": "pL",
+     "v": 394,
+     "conf": "ok"
+    }
+   ]
+  },
+  {
+   "id": "H_top_R",
+   "axis": "x",
+   "at_px": 555,
+   "segs": [
+    {
+     "from": "pR",
+     "to": "hallWlp",
+     "v": 394,
+     "conf": "ok"
+    },
+    {
+     "from": "hallWlp",
+     "to": "hallWrp",
+     "v": 7,
+     "conf": "likely",
+     "alt": [
+      117
+     ],
+     "note": "כמו בצד שמאל"
+    },
+    {
+     "from": "hallWrp",
+     "to": "w1Lp",
+     "v": 244,
+     "conf": "ok"
+    },
+    {
+     "from": "w1Lp",
+     "to": "bathLp",
+     "v": 7,
+     "conf": "ok"
+    },
+    {
+     "from": "bathLp",
+     "to": "iR",
+     "v": 149,
+     "conf": "ok"
+    },
+    {
+     "from": "iR",
+     "to": "oR",
+     "v": 20,
+     "conf": "ok"
+    }
+   ]
+  },
+  {
+   "id": "H_831",
+   "axis": "x",
+   "at_px": 845,
+   "segs": [
+    {
+     "from": "oL",
+     "to": "pL",
+     "v": 821,
+     "conf": "ok",
+     "note": "8.31 עד ציר קיר ההפרדה (פחות 10)"
+    },
+    {
+     "from": "pR",
+     "to": "oR",
+     "v": 821,
+     "conf": "ok",
+     "note": "8.31 מציר קיר ההפרדה (פחות 10)"
+    }
+   ]
+  },
+  {
+   "id": "V_L",
+   "axis": "y",
+   "at_px": 95,
+   "segs": [
+    {
+     "from": "bot_o",
+     "to": "top_o",
+     "v": 477,
+     "conf": "ok"
+    },
+    {
+     "from": "top_o",
+     "to": "terT",
+     "v": 483,
+     "conf": "ok",
+     "note": "עומק מרפסת הגג"
+    }
+   ]
+  },
+  {
+   "id": "V_rm2",
+   "axis": "y",
+   "at_px": 595,
+   "segs": [
+    {
+     "from": "bot_o",
+     "to": "bot_i",
+     "v": 20,
+     "conf": "ok"
+    },
+    {
+     "from": "bot_i",
+     "to": "top_i",
+     "v": 437,
+     "conf": "ok"
+    },
+    {
+     "from": "top_i",
+     "to": "top_o",
+     "v": 20,
+     "conf": "ok"
+    }
+   ]
+  },
+  {
+   "id": "V_rm1",
+   "axis": "y",
+   "at_px": 640,
+   "segs": [
+    {
+     "from": "bot_i",
+     "to": "cl_t",
+     "v": 340,
+     "conf": "ok",
+     "note": "חדר כולל הארון"
+    }
+   ]
+  }
+ ],
+ "rooms": [
+  {
+   "id": "L1",
+   "name": "רחצה",
+   "x": [
+    "iL",
+    "bathR"
+   ],
+   "y": [
+    "bathB",
+    "top_i"
+   ]
+  },
+  {
+   "id": "L2",
+   "name": "מדרגות",
+   "x": [
+    "iL",
+    "stWl"
+   ],
+   "y": [
+    "bot_i",
+    "stT"
+   ]
+  },
+  {
+   "id": "L3",
+   "name": "חדר",
+   "x": [
+    "stWr",
+    "r1R"
+   ],
+   "y": [
+    "bot_i",
+    "cl_t"
+   ]
+  },
+  {
+   "id": "L4",
+   "name": "חדר",
+   "x": [
+    "r2L",
+    "pL"
+   ],
+   "y": [
+    "bot_i",
+    "top_i"
+   ]
+  },
+  {
+   "id": "R4",
+   "name": "חדר",
+   "x": [
+    "pR",
+    "r2Rp"
+   ],
+   "y": [
+    "bot_i",
+    "top_i"
+   ]
+  },
+  {
+   "id": "R3",
+   "name": "חדר",
+   "x": [
+    "r1Lp",
+    "stWlp"
+   ],
+   "y": [
+    "bot_i",
+    "cl_t"
+   ]
+  },
+  {
+   "id": "R2",
+   "name": "מדרגות",
+   "x": [
+    "stWrp",
+    "iR"
+   ],
+   "y": [
+    "bot_i",
+    "stT"
+   ]
+  },
+  {
+   "id": "R1",
+   "name": "רחצה",
+   "x": [
+    "bathLp",
+    "iR"
+   ],
+   "y": [
+    "bathB",
+    "top_i"
+   ]
+  }
+ ],
+ "outline": [
+  [
+   "oL",
+   "top_o"
+  ],
+  [
+   "oR",
+   "top_o"
+  ],
+  [
+   "oR",
+   "chY"
+  ],
+  [
+   "chX",
+   "bot_o"
+  ],
+  [
+   "oL",
+   "bot_o"
+  ]
+ ],
+ "anchors": [
+  [
+   "x",
+   "oL",
+   0
+  ],
+  [
+   "y",
+   "bot_o",
+   0
+  ]
+ ],
+ "open": [
+  "פינה משופעת בפינה ימנית-תחתונה (\"70\") — לא במודל הקווים; משוערת מהתמונה"
+ ],
+ "residual": {
+  "name": "הול / מסדרון (שארית)"
+ }
+}

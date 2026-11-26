@@ -1,0 +1,197 @@
+"""Synthetic tests with known answers. run: python test_engine.py"""
+import math, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
+import numpy as np
+import geom, closure, angle, assemble
+from outline import run
+
+TRUE = {"Ytop": 1490.0, "Yk": 1235.0, "dB": -120.0}
+MOD = {"id": "T", "vertices": [{"xy": [x, y]} for x, y in [
+    ("-843", "0"), ("843", "0"), ("512", "Yk"), ("365", "Yk"), ("365", "Ytop"),
+    ("-365", "Ytop"), ("-365", "Yk"), ("-512", "Yk")]],
+       "edges": [{"src": "written", "conf": "ok"}] * 8}
+
+
+def warp():
+    # plan cm -> px: scale, rotate, perspective (synthetic camera)
+    Hp = np.array([[0.33, 0.02, 800], [0.01, -0.30, 830], [0.0, 0.00012, 1.0]])
+    return Hp
+
+
+def px_of(Hp, xy):
+    return geom.apply_h(Hp, [xy])[0].tolist()
+
+
+def test_closure():
+    segs = [{"v": 53, "conf": "ok"}, {"v": 20, "conf": "likely", "alt": [30]}, {"v": 87, "conf": "likely", "alt": [82]}]
+    r = closure.close_chain(segs, 165)
+    assert r["status"] == "proposal" and r["values"] == [53, 30, 82], r
+    r = closure.close_chain([{"v": 100, "conf": "ok"}, {"v": 52, "conf": "likely"}], 150)
+    assert r["status"] == "adjusted" and abs(sum(r["values"]) - 150) < 0.2, r
+    r = closure.close_chain([{"v": 100, "conf": "ok"}, {"v": 40, "conf": "ok"}], 150)
+    assert r["status"] == "gap", r
+
+
+def test_angle():
+    t, s = angle.derived_fan(331, 1235.3)
+    assert abs(t - 30) < 0.01, t
+    assert angle.snap(29.2) == 30 and angle.snap(27) is None
+    d = angle.decide(derived=(30.4, 0.6), measured=(29.5, 0.8))
+    assert d["deg"] == 30 and d["status"] == "ok", d
+    d = angle.decide(derived=(30.4, 0.3), measured=(24.0, 0.5))
+    assert d["status"] == "ask", d
+
+
+def test_rectangle_and_L():
+    rect = np.array([[0, 0], [1000, 0], [1000, 600], [0, 600]], float)
+    V, m, h = assemble.outline([{"id": "a", "P": rect, "edges": [{}] * 4}])
+    assert len(V) == 4 and h == 0
+    sq = np.array([[1000, 0], [1400, 0], [1400, 300], [1000, 300]], float)
+    V, m, h = assemble.outline([{"id": "a", "P": rect, "edges": [{}] * 4}, {"id": "b", "P": sq, "edges": [{}] * 4}])
+    assert len(V) == 6, V
+
+
+def test_fan_end_to_end():
+    theta = 2 * math.degrees(math.atan2(331, TRUE["Yk"]))
+    Hp = warp()
+    # plan points (centre frame), incl. dimension line at dB and wing lines
+    pts = []
+    for x in [-843, -790, -678, -497, 0, 497, 678, 790, 843]:
+        pts.append({"id": f"B{x}", "px": px_of(Hp, (x, TRUE["dB"])), "plan": [x, "dB"]})
+    for x in [-843, 843]:
+        pts.append({"id": f"F{x}", "px": px_of(Hp, (x, 0)), "plan": [x, 0]})
+    for x in [-512, -365, 365, 512]:
+        pts.append({"id": f"K{x}", "px": px_of(Hp, (x, TRUE["Yk"])), "plan": [x, "Yk"]})
+    for x in [-365, 0, 365]:
+        pts.append({"id": f"T{x}", "px": px_of(Hp, (x, TRUE["Ytop"])), "plan": [x, "Ytop"]})
+    for off in [35, 485, 575, 595, 841]:
+        pts.append({"id": f"V{off}", "px": px_of(Hp, (120, TRUE["Ytop"] - off)), "plan": ["xV", f"Ytop-{off}"]})
+    # wing bottom facade in plan
+    wing = assemble.place(np.array([[-843, 0], [843, 0]], float), -theta, (843, 0), (-843, 0))
+    spec = {
+        "unknowns": {"Ytop": 1400, "Yk": 1100, "dB": -100, "xV": 100},
+        "points": pts,
+        "measure": [{"name": "L-bottom", "ref_px": [px_of(Hp, (-843, 0)), px_of(Hp, (843, 0))],
+                     "px": [px_of(Hp, wing[0]), px_of(Hp, wing[1])], "sign": -1}],
+        "derive": {"dx": 331, "y": "Yk"},
+        "modules": [MOD],
+        "instances": [{"id": "M", "module": "T"},
+                      {"id": "L", "module": "T", "rot": "-theta", "pivot_from": [843, 0], "pivot_to": [-843, 0]},
+                      {"id": "R", "module": "T", "rot": "theta", "pivot_from": [-843, 0], "pivot_to": [843, 0]}],
+        "sections": [{"label": "A", "px": [px_of(Hp, (0, 1700)), px_of(Hp, (0, -300))]}],
+    }
+    out, rep = run(spec, {"chains": []})
+    U = rep["fit"]["unknowns"]
+    assert abs(U["Yk"] - TRUE["Yk"]) < 1 and abs(U["Ytop"] - TRUE["Ytop"]) < 1, U
+    assert rep["angle"]["deg"] == 30 and rep["angle"]["status"] == "ok", rep["angle"]
+    assert rep["holes"] == 0
+    ys = [v[1] for v in out["vertices"]]
+    assert out["sections"][0]["pts"] == [[0, round(max(ys) + 140)], [0, round(min(ys) - 140)]], out["sections"]
+    # outer contour: 3 trapezoids sharing walls -> no internal edges
+    # 4 bottom corners + 6 top vertices per module - 2 shared kitchen corners
+    assert len(out["vertices"]) == 4 + 3 * 6 - 2, len(out["vertices"])
+
+
+def test_walls_inner_face_and_dxf():
+    import walls, cad, ezdxf, tempfile, os
+    V = np.array([[0, 0], [1000, 0], [1000, 600], [0, 600]], float)  # CCW
+    inner = walls.inner_face(V, [25, 35, 20, 30])
+    exp = np.array([[30, 25], [965, 25], [965, 580], [30, 580]], float)
+    assert np.allclose(inner, exp), inner
+    assert walls.snap_t(26.5) == 25 and walls.snap_t(27.6) is None and walls.snap_t(22) == 20
+    doc = cad.new_doc("t")
+    cad.add_closed(doc.modelspace(), V, "A-WALL-EXTR"); cad.add_closed(doc.modelspace(), inner, "A-WALL-EXTR")
+    p = os.path.join(tempfile.mkdtemp(), "w.dxf"); doc.saveas(p)
+    d2 = ezdxf.readfile(p); aud = d2.audit()
+    assert not aud.has_errors and d2.encoding == "cp1255" and d2.header["$INSUNITS"] == 5
+    assert "KAIMA" in d2.rootdict and len(d2.modelspace().query("LWPOLYLINE[layer=='A-WALL-EXTR']")) == 2
+
+
+
+def test_work_dxf_wall_corners_clean():
+    """every wall piece: no edge shorter than 3 cm (slivers / unfilleted corners) and no overlap between pieces"""
+    import ezdxf, os
+    from shapely.geometry import Polygon
+    p = os.path.join(os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job")), "work.dxf")
+    if not os.path.exists(p):
+        return
+    polys = []
+    for e in ezdxf.readfile(p).modelspace().query('LWPOLYLINE[layer=="A-WALL-EXTR"]'):
+        P = np.array([q[:2] for q in e.get_points()]); n = len(P)
+        assert min(np.linalg.norm(P[(i + 1) % n] - P[i]) for i in range(n)) >= 3, e.dxf.handle
+        polys.append(Polygon(P))
+    for i in range(len(polys)):
+        for j in range(i + 1, len(polys)):
+            assert polys[i].intersection(polys[j]).area < 1, (i, j)
+
+
+
+def test_no_dangling_partitions():
+    import json, os
+    p = os.path.join(os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job")), "model.json")
+    if os.path.exists(p):
+        assert json.load(open(p, encoding="utf-8")).get("dangling_wall_int", []) == []
+
+
+
+def test_layers_suggest_and_apply():
+    """synthetic client layer table: mapping by name, apply keeps every entity, block contents stay on 0"""
+    import os, tempfile, ezdxf, layers_stage as L
+    client = [{"name": n, "aci": c, "linetype": "Continuous", "lineweight": -3} for n, c in
+              [("0", 7), ("WALL-EXT", 1), ("WALL-INT", 8), ("DOOR", 3), ("קירות חוץ ישן", 2), ("DIM", 2), ("Defpoints", 7)]]
+    m = L.suggest(client)
+    assert m["A-WALL-EXTR"] == "WALL-EXT" and m["A-WALL-INTR"] == "WALL-INT" and m["A-DOOR-EXTR"] == "DOOR"
+    assert m["A-ANNO-DIMS"] == "DIM" and m["A-FURN"] is None
+    p = os.path.join(os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job")), "work.dxf")
+    if not os.path.exists(p):
+        return
+    out = os.path.join(tempfile.mkdtemp(), "final.dxf")
+    b, a = L.apply(p, client, m, out)
+    assert sum(b.values()) == sum(a.values())
+    d = ezdxf.readfile(out)
+    assert all(e.dxf.layer == "0" for e in d.blocks["WC"])
+    assert "A-WALL-EXTR" not in d.layers and "WALL-EXT" in d.layers
+
+
+def test_rooms_solver():
+    """two rooms 300|10|270 inside 20-walls, total 620 written; one chain misread (290) -> question offers the alt that closes"""
+    import json, os, tempfile, rooms
+    tmp = tempfile.mkdtemp()
+    corr = {"pairs": [[[0, 0], [0, 100]], [[100, 0], [50, 100]], [[100, 100], [50, 50]], [[0, 100], [0, 50]]]}  # 2 cm / px, y up
+    px = lambda x: x / 2; py = lambda y: 100 - y / 2
+    X = {"o0": 0, "i0": 20, "a": 320, "b": 330, "i1": 600, "o1": 620}
+    Y = {"bot_o": 0, "bot_i": 20, "top_i": 380, "top_o": 400}
+    d = {"lines": {"x": {k: [px(v), 50] for k, v in X.items()}, "y": {k: [py(v), 50] for k, v in Y.items()}},
+         "chains": [{"id": "H", "axis": "x", "at_px": 0, "segs": [
+             {"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "a", "v": 290, "conf": "likely", "alt": [300]},
+             {"from": "a", "to": "b", "v": 10}, {"from": "b", "to": "i1", "v": 270}, {"from": "i1", "to": "o1", "v": 20}]},
+             {"id": "T", "axis": "x", "at_px": 0, "segs": [{"from": "o0", "to": "o1", "v": 620}]},
+             {"id": "V", "axis": "y", "at_px": 0, "segs": [{"from": "bot_o", "to": "top_o", "v": 400}]}],
+         "rooms": [{"id": "A", "name": "a", "x": ["i0", "a"], "y": ["bot_i", "top_i"]}, {"id": "B", "name": "b", "x": ["b", "i1"], "y": ["bot_i", "top_i"]}],
+         "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
+    cp, kp = os.path.join(tmp, "c.json"), os.path.join(tmp, "k.json")
+    json.dump(d, open(cp, "w")); json.dump(corr, open(kp, "w"))
+    out = rooms.run(cp, kp)
+    assert out["questions"] and out["questions"][0]["options"][0]["v"] == "H:1=300"
+    ok = rooms.run(cp, kp, {"vals": {"H:1": 300}})
+    assert ok["maxres"] < 0.5 and not ok["questions"]
+    r = {x["id"]: x for x in ok["rooms"]}
+    assert r["A"]["w"] == 300 and r["B"]["w"] == 270 and ok["gaps"][0]["t"] == 10 and ok["gaps"][0]["status"] == "ok"
+    assert abs(ok["vertices"][1][0] - 620) < 0.5
+
+
+def test_run3_rooms():
+    """acceptance: run3 chains -> rooms identical to the approved result (examples/run3/rooms.json)"""
+    import json, rooms
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    a = rooms.run(os.path.join(ex, "chains.json"), os.path.join(ex, "corr.json"), {})
+    b = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8"))
+    assert len(a["rooms"]) == len(b["rooms"]) == 8
+    assert max(abs(a["lines"][k] - b["lines"][k]) for k in b["lines"]) <= 1
+    assert [g["t"] for g in a["gaps"]] == [g["t"] for g in b["gaps"]]
+
+
+if __name__ == "__main__":
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms]:
+        t()
+        print("ok", t.__name__)

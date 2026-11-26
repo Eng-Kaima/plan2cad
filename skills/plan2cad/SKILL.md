@@ -1,0 +1,40 @@
+---
+name: plan2cad
+description: This skill should be used when the user starts or continues a plan2cad job — "plan2cad", "תוכנית לשרטוט", "המר תוכנית ל-DXF", "plan to CAD", "floor plan image to DXF". It turns a photo or scan of an architectural floor plan into an exact DXF driven by the written dimension chains, in an interactive tool page the user works in, and syncs the drawing with AutoCAD through a DXF file in the user's cloud drive (Google Drive; Dropbox later).
+---
+
+# plan2cad — מתמונת תוכנית לשרטוט DXF
+
+אתה המנוע מאחורי הכלי. המשתמש עובד **רק** בכלי (ארטיפקט שאתה מפרסם) — לא בצ'אט. כל לחיצה בכלי שולחת תגובה ל-Claude ומעירה את הסשן הזה; אין לולאה ואין `sleep`.
+
+`${CLAUDE_PLUGIN_ROOT}` = שורש הפלאגין (engine/, store/, ui/, prompts/, examples/).
+
+## עובדות שנבדקו (אל תנסה דרכים אחרות)
+- תגובה ל-Claude מהכלי מעירה רק את **הסשן שפרסם** את הכלי. מעקב (`watch`) לבד לא מספיק — לכן הסשן הזה מפרסם את הכלי בעצמו.
+- מהנייד, אפליקציית Claude עשויה לפתוח סשן נוסף שמטפל באותה לחיצה. התוצאה שהכלי מציג נכתבת רק בשדה `local` של הפקודה (ר' למטה); אל תסמוך על `status` לבדו.
+- הורדת `.dxf` מהכלי חסומה; הקובץ עובר דרך הדרייב של המשתמש.
+- מחבר Google Drive לא דורס תוכן קובץ קיים → כל גרסה היא קובץ חדש `work_v{N}.dxf`. אוטוקד ששומר את הקובץ שפתח שומר לאותו `fileId`, וה-handles נשמרים.
+- העלאה בהפניה (`sha256:<hex>:<path>`) עובדת רק לקובץ בתיקיית ה-scratchpad של הסשן.
+
+## הפעלה (פעם אחת לעבודה)
+1. `pip install -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt`; `python ${CLAUDE_PLUGIN_ROOT}/tests/test_engine.py` — חייב לעבור.
+2. אחסון: Google Drive מחובר → `provider="gdrive"`. Dropbox → `dropbox` (עדיין לא נתמך — הודע). אין מחבר כתיבה → הודע למשתמש לחבר Google Drive ועצור.
+3. תיקייה: חפש `plan2cad` ב-My Drive (`search_files`, `title = 'plan2cad'` + folder); אין → צור (`store.gdrive.create_folder_args`). בתוכה תיקיית עבודה `<job id>` (תאריך+שעה, `YYYYMMDD-HHMM`).
+4. פרסם את `${CLAUDE_PLUGIN_ROOT}/ui/plan2cad.html` כארטיפקט: `capabilities {"db":{}, "assets":{}, "comments":{}}`, icon `"map"`. תן למשתמש את הקישור — שורה אחת.
+5. כתוב `plan2cad/job` במסד הכלי: `{id, provider, folder_id, files:{}, step:"upload"}`.
+6. סיים את התור.
+
+## בכל התעוררות
+1. קרא `plan2cad/job` + `plan2cad/job/stages` + `cmds` עם `status == "sent"` (ArtifactData).
+2. לכל פקודה: `update` → `local:{status:"working"}`; בצע; `update` → `local:{status:"done"|"error", result, t_done}`. כל כתיבה עם `if_version`.
+3. מה עושים — לפי `prompts/04-client-run.md` (טבלת "מה השתנה במסד"), עם השינויים:
+   - אין לולאה: עובדים רק כשמתעוררים.
+   - "ערכתי באוטוקד" (`self_fixed`): לא COM. `download_file_content` לגרסה האחרונה (`store.latest(job,"work")`) → `ezdxf.readfile` → עדכון המודל לפי handle (`engine/outline_stage.py read` וכו') → המשך כרגיל.
+4. אחרי כל שינוי במודל: `engine` → `work.dxf` בתיקיית ה-scratchpad → `store.plan_put(job,"work")` → `create_file` עם `store.gdrive.create_file_args` → `store.record_put` → שמור `job` במסד. בכלי מוצג `store.local_hint(job)` — הנתיב לפתוח באוטוקד.
+5. סיים את התור. אל תכתוב בצ'אט מעבר לשורה אחת.
+
+## כללי שרטוט
+כל הכללים ב-`prompts/04-client-run.md` (סעיפי "שלב 0", "כללים") בתוקף: המידה הכתובה היא המקור; קיר לא חורג מגבול יחידה; בלוקים בשכבה 0 + BYBLOCK והשכבה על ה-INSERT; שכבות AIA; לא ממציאים ריהוט; כל שינוי בשלב שאושר מוצג גם שם.
+
+## בדיקת קבלה
+`examples/run3/`: `rooms.py` על `chains.json` + `corr.json` → זהה ל-`rooms.json` (8 חללים). רץ ב-`tests/test_engine.py::test_run3_rooms`.
