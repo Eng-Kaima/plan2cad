@@ -117,7 +117,7 @@ def check(d):
                 E.append(f"chain {cid}:{i}: value must be a positive number (cm)")
             if s.get("conf", "ok") not in ("ok", "likely", "x"):
                 E.append(f"chain {cid}:{i}: conf must be ok|likely|x")
-            if s.get("from") in allL and s.get("to") in allL and allL[s["from"]] == c["axis"]:
+            if allL.get(s.get("from")) == c["axis"] and allL.get(s.get("to")) == c["axis"]:
                 a, b = L[c["axis"]][s["from"]][0], L[c["axis"]][s["to"]][0]
                 if (b - a) * (1 if c["axis"] == "x" else -1) <= 0:
                     Wn.append(f"chain {cid}:{i}: 'to' line is not after 'from' (x: left→right, y: bottom→top)")
