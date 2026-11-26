@@ -235,7 +235,22 @@ def test_skeleton_run3_run2():
         assert m["counts"]["dims"] == sum(1 for c in out["chains"] for sg in c["segs"] if not sg.get("excluded"))
 
 
+def test_heb_miryl():
+    """MIRYL: keyboard keys of SI-1452, normal order (pilot: ס=x ל=k ו=u ן=i); every letter maps and round-trips"""
+    import heb, json, tempfile, ezdxf, skeleton_stage as K
+    assert heb.encode("סלון", "miryl") == "xkui"
+    abc = "אבגדהוזחטיךכלםמןנסעףפץצקרשת"
+    assert heb.decode_miryl(heb.encode(abc, "miryl")) == abc and len(set(heb.encode(abc, "miryl"))) == len(abc)
+    assert heb.encode("280×437  12.24 מ״ר", "miryl") == '280*437  12.24 n"r'
+    assert heb.encode("חדר", "unicode") == "חדר"
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3", "rooms.json")
+    d = tempfile.mkdtemp(); K.run(json.load(open(ex, encoding="utf-8")), d, "t", hebmode="miryl")
+    doc = ezdxf.readfile(os.path.join(d, "work.dxf"))
+    assert doc.styles.get("KAIMA-HEB").dxf.font == "miryl.shx" and heb.detect(doc) == "miryl"
+    assert all(not any("\u0590" <= ch <= "\u05ff" for ch in t.dxf.text) for t in doc.modelspace().query("TEXT"))
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl]:
         t()
         print("ok", t.__name__)

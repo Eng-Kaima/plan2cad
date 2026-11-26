@@ -5,7 +5,7 @@ as thick as the written chain says; lines no chain reaches are reported (warning
 
 Walls:  outline − rooms = wall mass. Rooms closed over gaps <= GAP_MAX form the "core"; wall mass outside the core touches
         the outline -> exterior walls (A-WALL-EXTR); wall mass inside the core -> partitions (A-WALL-INTR).
-usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json]
+usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl]
 """
 import json, os, sys
 import ezdxf
@@ -14,7 +14,7 @@ from shapely.geometry import Polygon, MultiPolygon, box
 from shapely.ops import unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cad  # noqa: E402
+import cad, heb  # noqa: E402
 
 GAP_MAX = 40      # cm: gaps between rooms up to this are partitions
 THICK_MAX = 60    # cm: wall mass wider than this is a space nobody marked as a room — reported, not drawn as wall
@@ -55,9 +55,8 @@ def walls(out):
     return [p for p in _polys(ext) if p.area > 1], [p for p in _polys(inn) if p.area > 1], issues, U
 
 
-def setup(doc):
-    if "KAIMA-HEB" not in doc.styles:
-        doc.styles.new("KAIMA-HEB", dxfattribs={"font": "arial.ttf"})
+def setup(doc, hebmode="unicode"):
+    heb.style(doc, hebmode)
     if "DASHDOT" not in doc.linetypes:
         doc.linetypes.add("DASHDOT", pattern=[40.0, 25.0, -6.0, 3.0, -6.0], description="Dash dot __ . __ .")
     if "KAIMA-100" not in doc.dimstyles:
@@ -93,9 +92,9 @@ def auto_sections(V):
     return [{"label": "A", "pts": [[x0 - m, my], [x1 + m, my]]}, {"label": "B", "pts": [[mx, y0 - m], [mx, y1 + m]]}]
 
 
-def run(out, od, job_id="plan2cad", sections=None):
+def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
     os.makedirs(od, exist_ok=True)
-    doc = cad.new_doc(job_id); setup(doc); msp = doc.modelspace()
+    doc = cad.new_doc(job_id); setup(doc, hebmode); msp = doc.modelspace()
     cat = {}
     E, I, issues, U = walls(out)
     if "P2C-CHECK" not in doc.layers:
@@ -127,14 +126,14 @@ def run(out, od, job_id="plan2cad", sections=None):
     for r in out["rooms"]:
         P = Polygon(r["poly"]); c = P.representative_point().coords[0]
         for txt, h, dy in ((r["name"], TXT_H * 1.3, 10), (f"{r['w']}×{r['h']}  {r['area']} מ״ר", TXT_H, -14)):
-            t = msp.add_text(txt, height=h, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
+            t = msp.add_text(heb.encode(txt, hebmode), height=h, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
             t.set_placement((c[0], c[1] + dy), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
     cat["text"] = texts
     secs = sections or auto_sections(out["vertices"]); sh = []
     for s in secs:
         pl = msp.add_lwpolyline([tuple(map(float, p)) for p in s["pts"]], dxfattribs={"layer": "A-ANNO-SYMB", "linetype": "DASHDOT"})
         for p in (s["pts"][0], s["pts"][-1]):
-            t = msp.add_text(s["label"], height=30, dxfattribs={"layer": "A-ANNO-SYMB", "style": "KAIMA-HEB"})
+            t = msp.add_text(s["label"], height=30, dxfattribs={"layer": "A-ANNO-SYMB", "style": "Standard"})  # Latin: never the Hebrew style
             t.set_placement(tuple(map(float, p)), align=TextEntityAlignment.MIDDLE_CENTER)
         sh.append({"label": s["label"], "handle": pl.dxf.handle})
     cat["sections"] = sh
@@ -147,6 +146,7 @@ def run(out, od, job_id="plan2cad", sections=None):
 
 if __name__ == "__main__":
     out = json.load(open(sys.argv[1], encoding="utf-8"))
-    secs = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 else None
-    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs)
+    secs = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 and not sys.argv[4].startswith("--") else None
+    hm = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--heb=")), "unicode")
+    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm)
     print(json.dumps(m["counts"], ensure_ascii=False)); [print("!", i) for i in m["issues"]]
