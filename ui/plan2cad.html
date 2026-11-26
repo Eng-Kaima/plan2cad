@@ -124,7 +124,7 @@ tr.off .newtag{border-color:var(--muted);color:var(--muted)}
 .otags{position:absolute;inset:0;pointer-events:none}
 .otags > *{position:absolute;transform:translate(-50%,-50%);pointer-events:auto}
 .oempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);padding:24px}
-.dimtag{width:66px;font:500 .82rem var(--f-mono);text-align:center;direction:ltr;unicode-bidi:isolate;padding:3px 4px;border:1px solid var(--accent);border-radius:4px;background:var(--sheet);color:var(--accent);-moz-appearance:textfield}
+.dimtag{width:46px;font:500 .72rem var(--f-mono);text-align:center;direction:ltr;unicode-bidi:isolate;padding:1px 2px;border:1px solid var(--accent);border-radius:4px;background:var(--sheet);color:var(--accent);-moz-appearance:textfield}
 .dimtag::-webkit-inner-spin-button,.dimtag::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .dimtag:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .dimtag.edited{background:var(--accent);color:var(--accent-ink)}
@@ -144,7 +144,7 @@ tr.off .newtag{border-color:var(--muted);color:var(--muted)}
 .pbar{height:3px;background:transparent;overflow:hidden} .pbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .8s linear}
 .o-room{fill:color-mix(in srgb,var(--ok) 10%,transparent);stroke:var(--ok);stroke-width:1;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
 .o-rtx{fill:var(--ink);text-anchor:middle;font-family:var(--f-body);opacity:.75} .o-rsub{fill:var(--muted);text-anchor:middle;font-family:var(--f-mono);opacity:.75}
-.o-dim{stroke:var(--accent);stroke-width:1.2;vector-effect:non-scaling-stroke} .o-dim.x{stroke:var(--muted);stroke-dasharray:4 4}
+.o-dim{stroke:var(--accent);stroke-width:1.2;vector-effect:non-scaling-stroke} .o-ext{stroke:var(--accent);stroke-width:.6;opacity:.45;stroke-dasharray:2 3;vector-effect:non-scaling-stroke} .o-dim.x{stroke:var(--muted);stroke-dasharray:4 4}
 .dimtag.c-bad{box-shadow:0 0 0 2px var(--redline)} .dimtag.c-off{text-decoration:line-through;opacity:.6}
 .gaptag{font:600 .7rem var(--f-mono);padding:0 5px;border-radius:8px;background:var(--redline);color:#fff;direction:ltr;white-space:nowrap}
 .vtog{display:flex;gap:6px;flex-wrap:wrap}
@@ -643,9 +643,11 @@ function renderTrace(){
   const SP=g.P.slice(0,g.n).map(S);
   el("polygon",{points:SP.map(p=>p.join(",")).join(" "),class:"o-fill"});
   if(oview.rooms) (o.rooms||[]).forEach(r=>{ const P=r.poly.map(S); el("polygon",{points:P.map(p=>p.join(",")).join(" "),class:"o-room"});
-    const c=[P.reduce((a,p)=>a+p[0],0)/P.length, P[2][1]+18*K]; // label near the top of the room, away from the chains that cross its middle
-    const t=el("text",{x:c[0],y:c[1]-4*K,class:"o-rtx",style:`font-size:${13*K}px`}); t.textContent=r.name;
-    const u=el("text",{x:c[0],y:c[1]+12*K,class:"o-rsub",style:`font-size:${11*K}px`}); u.textContent=`${r.w}×${r.h} · ${r.area} מ״ר`; });
+    const c=[P.reduce((a,p)=>a+p[0],0)/P.length, P.reduce((a,p)=>a+p[1],0)/P.length]; // centre: the chains are drawn outside the outline
+    const rw=Math.abs(P[1][0]-P[0][0]), sub=`${r.w}×${r.h} · ${r.area} מ״ר`; // shrink to the room's width (narrow rooms: no spill into the next one)
+    const f1=Math.min(11*K, rw*0.9/Math.max(3,r.name.length*0.62)), f2=Math.min(9*K, rw*0.9/(sub.length*0.6));
+    const t=el("text",{x:c[0],y:c[1]-f2*0.3,class:"o-rtx",style:`font-size:${f1}px`}); t.textContent=r.name;
+    const u=el("text",{x:c[0],y:c[1]+f2*1.1,class:"o-rsub",style:`font-size:${f2}px;direction:ltr;unicode-bidi:isolate`}); u.textContent=sub; });
   el("polyline",{points:[...g.P.map(S)].map(p=>p.join(",")).join(" "),class:"o-line"});
   const gl=Math.hypot(g.gap[0],g.gap[1]);
   if(gl>=0.5){ const a=S(g.P[g.n]), b=S(g.P[0]); el("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:"o-gap"}); }
@@ -705,9 +707,19 @@ function renderTrace(){
     tagAt(pos,70,22,t);
   }
   // dimension chains as read (editable): the input of the solve
+  const vx=o.vertices.map(v=>v[0]), vy=o.vertices.map(v=>v[1]);
+  const box={x0:Math.min(...vx),x1:Math.max(...vx),y0:Math.min(...vy),y1:Math.max(...vy)}, gapCm=26*K/sc;
+  const tiers={}; // side -> chains, nearest to the wall first
+  (o.chains||[]).forEach(c=>{ const side = c.axis==="x" ? (c.at < (box.y0+box.y1)/2 ? "b" : "t") : (c.at < (box.x0+box.x1)/2 ? "l" : "r");
+    const edge = {b:box.y0,t:box.y1,l:box.x0,r:box.x1}[side]; (tiers[side]=tiers[side]||[]).push({c, d:Math.abs(c.at-edge)}); });
+  const placeAt={}; Object.entries(tiers).forEach(([side,arr])=>{ arr.sort((p,q)=>p.d-q.d).forEach((x,i)=>{
+    const off=(side==="l"||side==="r" ? gapCm*2.1 : gapCm)*(i+1); placeAt[x.c.id] = side==="b" ? box.y0-off : side==="t" ? box.y1+off : side==="l" ? box.x0-off : box.x1+off; }); });
+  let ext=[0,0,W,H];
   if(oview.dims) (o.chains||[]).forEach(c=>{
-    const P=(u,w)=>S(c.axis==="x"?[u,w]:[w,u]);
-    c.segs.forEach((sg,i)=>{ const key=c.id+":"+i, a=P(sg.a,c.at), b=P(sg.b,c.at);
+    const P=(u,w)=>S(c.axis==="x"?[u,w]:[w,u]), at=placeAt[c.id] ?? c.at;
+    c.segs.forEach((sg,i)=>{ const key=c.id+":"+i, a=P(sg.a,at), b=P(sg.b,at);
+      [[sg.a,a],[sg.b,b]].forEach(([u,q])=>{ const r0=P(u,c.at); el("line",{x1:r0[0],y1:r0[1],x2:q[0],y2:q[1],class:"o-ext"}); });
+      ext=[Math.min(ext[0],a[0]-30*K,b[0]-30*K),Math.min(ext[1],a[1]-20*K,b[1]-20*K),Math.max(ext[2],a[0]+30*K,b[0]+30*K),Math.max(ext[3],a[1]+20*K,b[1]+20*K)];
       el("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:"o-dim"+(sg.excluded?" x":"")});
       [a,b].forEach(q=>el("line",{x1:q[0]-5*K,y1:q[1]+5*K,x2:q[0]+5*K,y2:q[1]-5*K,class:"o-dim"}));
       const ed=(o.chainEdits||{})[key], v=ed??sg.v;
@@ -718,7 +730,8 @@ function renderTrace(){
       inp.setAttribute("aria-label",`מידה ${v} בשרשרת ${c.id}`);
       inp.onchange=()=>{ const nv=Math.round(Number(inp.value)); if(!(nv>0)){ inp.value=v; return; }
         const ce={...(o.chainEdits||{})}; if(nv===sg.v) delete ce[key]; else ce[key]=nv; saveJob({outline:{...o, chainEdits:ce, status:"updated", dirty:true}}); };
-      const len=Math.hypot(b[0]-a[0],b[1]-a[1]); tagAt([(a[0]+b[0])/2,(a[1]+b[1])/2],60,24,inp,Math.min(K,len*0.92/60)); }); }); // never wider than its segment — zoom in for the short ones
+      const len=Math.hypot(b[0]-a[0],b[1]-a[1]); tagAt([(a[0]+b[0])/2,(a[1]+b[1])/2],48,20,inp,Math.min(K,len*0.92/48)); }); }); // never wider than its segment — zoom in for the short ones
+  if(ext[0]<0||ext[1]<0||ext[2]>W||ext[3]>H){ fitBox=[ext[0],ext[1],ext[2]-ext[0],ext[3]-ext[1]]; if(!vb||lastDrawn===sig) fit(); }
   if(oview.rooms) (o.gaps||[]).filter(x=>x.status==="bad").forEach(x=>{ const t=document.createElement("span"); t.className="gaptag"; t.textContent=x.t; t.title=`מרווח ${x.t} ס״מ בין שני חללים — קיר כפול או מידה שגויה?`; tagAt(S(x.at),40,18,t); });
   const cc=$("chkClose"); cc.className="chk "+(gl<0.5?"ok":"bad");
   cc.textContent = gl<0.5 ? "הפוליגון נסגר" : `פער סגירה ${Math.round(gl)} ס״מ (Δx ${Math.round(g.gap[0])}, Δy ${Math.round(g.gap[1])}) — המידות לא מתיישבות`;
