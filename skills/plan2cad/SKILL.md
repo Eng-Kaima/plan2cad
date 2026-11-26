@@ -19,9 +19,9 @@ description: This skill should be used when the user starts or continues a plan2
 ## הפעלה (פעם אחת לעבודה)
 1. `pip install -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt`; `python ${CLAUDE_PLUGIN_ROOT}/tests/test_engine.py` — חייב לעבור.
 2. אחסון: Google Drive מחובר → `provider="gdrive"`. Dropbox → `dropbox` (עדיין לא נתמך — הודע). אין מחבר כתיבה → הודע למשתמש לחבר Google Drive ועצור.
-3. תיקייה: חפש `plan2cad` ב-My Drive (`search_files`, `title = 'plan2cad'` + folder); אין → צור (`store.gdrive.create_folder_args`). בתוכה תיקיית עבודה `<job id>` (תאריך+שעה, `YYYYMMDD-HHMM`).
+3. תיקייה: חפש `plan2cad` (`search_files`, `title contains 'plan2cad' and mimeType = 'application/vnd.google-apps.folder'` — חיפוש עם `title =` או `parentId = 'root'` מחזיר ריק); אין → צור (`store.gdrive.create_folder_args`). בתוכה תיקיית עבודה `<job id>` (תאריך+שעה, `YYYYMMDD-HHMM`).
 4. פרסם את `${CLAUDE_PLUGIN_ROOT}/ui/plan2cad.html` כארטיפקט: `capabilities {"db":{}, "assets":{}, "comments":{}}`, icon `"map"`. תן למשתמש את הקישור — שורה אחת.
-5. כתוב `plan2cad/job` במסד הכלי: `{id, provider, folder_id, files:{}, step:"upload"}`.
+5. כתוב `plan2cad/job` במסד הכלי: `{id, jobName:id, provider, folder_id, root_folder_id, files:{}, step:"trace"}` (`step` חייב להיות ערך שהכלי מכיר: `trace` / `draw` / `layers`).
 6. סיים את התור.
 
 ## בכל התעוררות
