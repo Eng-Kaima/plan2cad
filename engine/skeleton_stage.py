@@ -1,4 +1,4 @@
-"""Phase A: the drawing skeleton from stage 0 alone (any plan) — exterior walls, partitions, slab, dimensions, room texts, sections.
+"""Phase A: the drawing skeleton from stage 0 alone (any plan) — exterior walls, partitions, slab, dimensions, room names, sections.
 
 Rule: the written dimension is the source. Every wall face comes from the solved lines (rooms.json), so a wall is exactly
 as thick as the written chain says; lines no chain reaches are reported (warnings), not hidden.
@@ -126,15 +126,8 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
     for r in out["rooms"]:
         P = Polygon(r["poly"]); c = P.representative_point().coords[0]
         t = msp.add_text(heb.encode(r["name"], hebmode), height=TXT_H * 1.3, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
-        t.set_placement((c[0], c[1] + 10), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
-        # sizes: digits in Standard, the unit (Hebrew) as its own text. No width guessing: both are anchored at one
-        # point with a fixed gap — the numbers start right of it (left-aligned), the unit ends left of it (right-aligned),
-        # so it reads right-to-left as "271x340  9.22 מ״ר" whatever the fonts' widths.
-        gap = TXT_H * 0.5; y = c[1] - 14
-        t = msp.add_text(f"{r['w']}x{r['h']}  {r['area']}", height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "Standard"})
-        t.set_placement((c[0] - TXT_H * 2 + gap, y), align=TextEntityAlignment.MIDDLE_LEFT); texts.append(t.dxf.handle)
-        t = msp.add_text(heb.encode("מ״ר", hebmode), height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
-        t.set_placement((c[0] - TXT_H * 2 - gap, y), align=TextEntityAlignment.MIDDLE_RIGHT); texts.append(t.dxf.handle)
+        t.set_placement(c, align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
+        # room names only, as written in the plan — no sizes / areas (nothing the source does not show)
     cat["text"] = texts
     secs = sections or auto_sections(out["vertices"]); sh = []
     for s in secs:
