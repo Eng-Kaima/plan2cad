@@ -62,7 +62,7 @@ def setup(doc, hebmode="unicode"):
     if "KAIMA-100" not in doc.dimstyles:
         doc.dimstyles.new("KAIMA-100", dxfattribs={
             "dimtxt": DIM_TXT, "dimtsz": 6, "dimasz": 6, "dimexo": 8, "dimexe": 6, "dimgap": 4, "dimdec": 0,
-            "dimlunit": 2, "dimtad": 1, "dimtih": 0, "dimtoh": 0, "dimrnd": 1, "dimtxsty": "KAIMA-HEB", "dimscale": 1})
+            "dimlunit": 2, "dimtad": 1, "dimtih": 0, "dimtoh": 0, "dimrnd": 1, "dimtxsty": "Standard", "dimscale": 1})  # numbers: never the Hebrew (SHX) style
 
 
 def dim_places(out):
@@ -125,9 +125,15 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
     texts = []
     for r in out["rooms"]:
         P = Polygon(r["poly"]); c = P.representative_point().coords[0]
-        for txt, h, dy in ((r["name"], TXT_H * 1.3, 10), (f"{r['w']}×{r['h']}  {r['area']} מ״ר", TXT_H, -14)):
-            t = msp.add_text(heb.encode(txt, hebmode), height=h, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
-            t.set_placement((c[0], c[1] + dy), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
+        t = msp.add_text(heb.encode(r["name"], hebmode), height=TXT_H * 1.3, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
+        t.set_placement((c[0], c[1] + 10), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
+        # sizes: digits in Standard, the unit (Hebrew) as its own text to their left (reads right-to-left: "12.24 מ״ר")
+        num = f"{r['w']}x{r['h']}  {r['area']}"
+        t = msp.add_text(num, height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "Standard"})
+        t.set_placement((c[0] + TXT_H * 1.2, c[1] - 14), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
+        w = len(num) * TXT_H * 0.6
+        t = msp.add_text(heb.encode("מ״ר", hebmode), height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
+        t.set_placement((c[0] + TXT_H * 1.2 - w / 2 - TXT_H * 0.4, c[1] - 14), align=TextEntityAlignment.MIDDLE_RIGHT); texts.append(t.dxf.handle)
     cat["text"] = texts
     secs = sections or auto_sections(out["vertices"]); sh = []
     for s in secs:

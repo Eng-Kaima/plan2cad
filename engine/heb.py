@@ -2,7 +2,8 @@
 
 MIRYL (verified in the pilot): each Hebrew letter is written as the Latin key it sits on in the Israeli keyboard
 (SI-1452: ס=x, ל=k, ו=u, ן=i ...), in normal (logical) order. Latin letters cannot be shown in this font, so they are
-avoided in generated text; digits stay; symbols the font lacks are replaced.
+avoided in generated text; symbols the font lacks are replaced. Digits do NOT render in MIRYL: numbers always go in a
+separate text with the Standard style (and dimension text uses Standard).
 """
 
 MODES = ("unicode", "miryl")

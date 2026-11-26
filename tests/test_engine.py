@@ -248,6 +248,9 @@ def test_heb_miryl():
     doc = ezdxf.readfile(os.path.join(d, "work.dxf"))
     assert doc.styles.get("KAIMA-HEB").dxf.font == "miryl.shx" and heb.detect(doc) == "miryl"
     assert all(not any("\u0590" <= ch <= "\u05ff" for ch in t.dxf.text) for t in doc.modelspace().query("TEXT"))
+    for t in doc.modelspace().query("TEXT"):  # digits never in the Hebrew (SHX) style
+        assert not (t.dxf.style == "KAIMA-HEB" and any(ch.isdigit() for ch in t.dxf.text)), t.dxf.text
+    assert doc.dimstyles.get("KAIMA-100").dxf.dimtxsty == "Standard"
 
 
 if __name__ == "__main__":
