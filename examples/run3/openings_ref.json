@@ -1,0 +1,81 @@
+{
+ "_doc": "run3 exterior openings as approved in the pilot (stage3/work.dxf): windows = glazing rectangles across the wall, doors = leaf line + arc; cm, model coordinates",
+ "windows": [
+  {
+   "x": [
+    287,
+    423
+   ],
+   "y": [
+    0,
+    20
+   ]
+  },
+  {
+   "x": [
+    614,
+    754
+   ],
+   "y": [
+    0,
+    20
+   ]
+  },
+  {
+   "x": [
+    917,
+    1061
+   ],
+   "y": [
+    0,
+    20
+   ]
+  },
+  {
+   "x": [
+    1247,
+    1397
+   ],
+   "y": [
+    0,
+    20
+   ]
+  },
+  {
+   "x": [
+    0,
+    19
+   ],
+   "y": [
+    360,
+    444
+   ]
+  },
+  {
+   "x": [
+    1642,
+    1662
+   ],
+   "y": [
+    131,
+    241
+   ]
+  }
+ ],
+ "doors": [
+  {
+   "hinge": [
+    255,
+    457
+   ],
+   "width": 87
+  },
+  {
+   "hinge": [
+    1384,
+    457
+   ],
+   "width": 74
+  }
+ ]
+}

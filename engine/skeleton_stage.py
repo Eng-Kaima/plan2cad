@@ -5,7 +5,7 @@ as thick as the written chain says; lines no chain reaches are reported (warning
 
 Walls:  outline − rooms = wall mass. Rooms closed over gaps <= GAP_MAX form the "core"; wall mass outside the core touches
         the outline -> exterior walls (A-WALL-EXTR); wall mass inside the core -> partitions (A-WALL-INTR).
-usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl]
+usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json]
 """
 import json, os, sys
 import ezdxf
@@ -35,7 +35,13 @@ def walls(out):
     V = Polygon(out["vertices"]).buffer(0)
     R = unary_union([Polygon(r["poly"]).buffer(0) for r in out["rooms"]])
     mass = V.difference(R)
-    unassigned = mass.buffer(-THICK_MAX / 2, **MITRE).buffer(THICK_MAX / 2, **MITRE).intersection(mass)
+    # typical exterior thickness = median distance from the outline to the rooms (written chains set both faces)
+    import statistics
+    L = V.exterior.length
+    ds = [R.distance(V.exterior.interpolate(i * 10)) for i in range(int(L // 10))]
+    t_ext = min(50.0, max(10.0, statistics.median([d for d in ds if d < 60] or [20.0])))
+    band = V.difference(V.buffer(-t_ext, **MITRE))  # the exterior wall strip is wall even beside an unmarked space
+    unassigned = mass.buffer(-THICK_MAX / 2, **MITRE).buffer(THICK_MAX / 2, **MITRE).intersection(mass).difference(band)
     mass = mass.difference(unassigned)
     core = R.buffer(GAP_MAX / 2, **MITRE).buffer(-GAP_MAX / 2, **MITRE).intersection(V)
     ext = mass.difference(core)
@@ -53,6 +59,60 @@ def walls(out):
     if thin > 20:
         issues.append(f"לאורך ~{thin} ס״מ מהקונטור אין קיר חוץ (חלל צמוד לקו החוץ) — קו פני חוץ חסר או קו חלל שגוי")
     return [p for p in _polys(ext) if p.area > 1], [p for p in _polys(inn) if p.area > 1], issues, U
+
+
+def cut_openings(E, out, openings):
+    """Openings (cm along an outline edge, from read_plan.openings_cm) cut out of the exterior walls.
+    -> (walls after the cuts, [(opening, cut polygon, p0, p1, inward normal, depth)])"""
+    import math
+    from shapely.geometry import Polygon as Pg
+    V = out["vertices"]; W = unary_union(E); res = []
+    for o in openings:
+        a = V[o["edge"]]; b = V[(o["edge"] + 1) % len(V)]
+        L = math.hypot(b[0] - a[0], b[1] - a[1]); u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        n = (-u[1], u[0])
+        if not Pg(V).contains(Pg([(a[0] + u[0] * L / 2 + n[0] * 3 - 1, a[1] + u[1] * L / 2 + n[1] * 3 - 1),
+                                   (a[0] + u[0] * L / 2 + n[0] * 3 + 1, a[1] + u[1] * L / 2 + n[1] * 3 - 1),
+                                   (a[0] + u[0] * L / 2 + n[0] * 3, a[1] + u[1] * L / 2 + n[1] * 3 + 1)])):
+            n = (u[1], -u[0])
+        p0 = (a[0] + u[0] * o["s"], a[1] + u[1] * o["s"]); p1 = (a[0] + u[0] * o["e"], a[1] + u[1] * o["e"])
+        probe = Pg([p0, p1, (p1[0] + n[0] * 90, p1[1] + n[1] * 90), (p0[0] + n[0] * 90, p0[1] + n[1] * 90)])
+        chunk = probe.intersection(W)
+        if chunk.is_empty:
+            res.append((o, None, p0, p1, n, 0))  # nothing to cut: reported by run()
+            continue
+        # depth = the wall's thickness here: farthest point of the chunk along the inward normal
+        pts = [c for g in _polys(chunk) for c in g.exterior.coords]
+        t = max((x - p0[0]) * n[0] + (y - p0[1]) * n[1] for x, y in pts)
+        cut = Pg([p0, p1, (p1[0] + n[0] * t, p1[1] + n[1] * t), (p0[0] + n[0] * t, p0[1] + n[1] * t)])
+        W = W.difference(cut.buffer(0.01, join_style=2))
+        res.append((o, cut, p0, p1, n, t))
+    return [p for p in _polys(W) if p.area > 1], res
+
+
+def draw_opening(msp, o, p0, p1, n, t):
+    """window: frame rectangle across the wall + glass line (A-GLAZ). door: leaf + swing arc that fills the opening
+    exactly — the leaf starts at a jamb on the inner face, the arc ends on the other jamb (A-DOOR-EXTR)."""
+    import math
+    h = []
+    if o["type"] == "window":
+        q = [p0, p1, (p1[0] + n[0] * t, p1[1] + n[1] * t), (p0[0] + n[0] * t, p0[1] + n[1] * t)]
+        h.append(cad.add_closed(msp, q, "A-GLAZ").dxf.handle)
+        m0 = (p0[0] + n[0] * t / 2, p0[1] + n[1] * t / 2); m1 = (p1[0] + n[0] * t / 2, p1[1] + n[1] * t / 2)
+        h.append(msp.add_line(m0, m1, dxfattribs={"layer": "A-GLAZ"}).dxf.handle)
+        return h
+    w = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    hinge, other = (p0, p1) if o.get("hinge", "start") == "start" else (p1, p0)
+    sw = -1 if o.get("swing") == "out" else 1               # inward by default; outward = from the outer face
+    base = t if sw == 1 else 0
+    hp = (hinge[0] + n[0] * base, hinge[1] + n[1] * base); op = (other[0] + n[0] * base, other[1] + n[1] * base)
+    leaf = (hp[0] + n[0] * sw * w, hp[1] + n[1] * sw * w)
+    h.append(msp.add_line(hp, leaf, dxfattribs={"layer": "A-DOOR-EXTR"}).dxf.handle)
+    a1 = math.degrees(math.atan2(leaf[1] - hp[1], leaf[0] - hp[0])); a2 = math.degrees(math.atan2(op[1] - hp[1], op[0] - hp[0]))
+    cross = (leaf[0] - hp[0]) * (op[1] - hp[1]) - (leaf[1] - hp[1]) * (op[0] - hp[0])
+    st, en = (a1, a2) if cross > 0 else (a2, a1)
+    h.append(msp.add_arc(hp, w, st % 360, en % 360, dxfattribs={"layer": "A-DOOR-EXTR"}).dxf.handle)
+    return h
 
 
 def setup(doc, hebmode="unicode"):
@@ -92,11 +152,14 @@ def auto_sections(V):
     return [{"label": "A", "pts": [[x0 - m, my], [x1 + m, my]]}, {"label": "B", "pts": [[mx, y0 - m], [mx, y1 + m]]}]
 
 
-def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
+def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None):
     os.makedirs(od, exist_ok=True)
     doc = cad.new_doc(job_id); setup(doc, hebmode); msp = doc.modelspace()
     cat = {}
     E, I, issues, U = walls(out)
+    cuts = []
+    if openings:
+        E, cuts = cut_openings(E, out, openings)
     if "P2C-CHECK" not in doc.layers:
         doc.layers.add("P2C-CHECK", color=1)
     cat["check"] = [cad.add_closed(msp, list(p.exterior.coords)[:-1], "P2C-CHECK").dxf.handle for p in U]
@@ -104,6 +167,15 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
     for p in E:  # the inner face of the exterior ring (and any courtyard) as its own closed polyline
         for h in p.interiors:
             cat["wall_ext"].append(cad.add_closed(msp, list(h.coords)[:-1], "A-WALL-EXTR").dxf.handle)
+    cat["window"], cat["door_ext"] = [], []
+    for o, cut, p0, p1, n, t in cuts:
+        if cut is None:
+            issues.append(f"{'חלון' if o['type'] == 'window' else 'דלת'} בקיר {o['edge']} ({o['s']:.0f}–{o['e']:.0f}) לא שורטט — אין שם קיר חוץ (חלל חסר או קונטור שגוי)")
+            continue
+        cat["window" if o["type"] == "window" else "door_ext"] += draw_opening(msp, o, p0, p1, n, t)
+        if o.get("conf", "ok") != "ok" or (o.get("written") is None and o["type"] == "window"):
+            issues.append(f"{'חלון' if o['type'] == 'window' else 'דלת'} בקיר {o['edge']} ({o['s']:.0f}–{o['e']:.0f}): "
+                          + ("רוחב לא כתוב — נמדד מהתמונה" if o.get("written") is None else "קריאה לא ודאית"))
     cat["wall_int"] = [cad.add_closed(msp, list(p.exterior.coords)[:-1], "A-WALL-INTR").dxf.handle for p in I]
     cat["slab"] = [cad.add_closed(msp, out["vertices"], "A-FLOR-OTLN").dxf.handle]
     place = dim_places(out); dims = []
@@ -139,7 +211,8 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
     cat["sections"] = sh
     issues += [f"קו בלי מידה כתובה (מהתמונה בלבד): {w.split(': ', 1)[-1]}" for w in out.get("warnings", []) if "no written dimension" in w]
     model = {"units": "cm", "categories": cat, "issues": issues,
-             "counts": {"wall_ext": len(E), "wall_int": len(I), "dims": len(dims), "rooms": len(out["rooms"]), "unassigned": len(U)}}
+             "counts": {"wall_ext": len(E), "wall_int": len(I), "dims": len(dims), "rooms": len(out["rooms"]), "unassigned": len(U),
+                        "windows": sum(1 for c in cuts if c[1] is not None and c[0]["type"] == "window"), "doors_ext": sum(1 for c in cuts if c[1] is not None and c[0]["type"] != "window")}}
     cad.save(doc, os.path.join(od, "work.dxf"), model, os.path.join(od, "model.json"))
     return model
 
@@ -148,5 +221,6 @@ if __name__ == "__main__":
     out = json.load(open(sys.argv[1], encoding="utf-8"))
     secs = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 and not sys.argv[4].startswith("--") else None
     hm = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--heb=")), "unicode")
-    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm)
+    op = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--openings=")), None)
+    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm, op)
     print(json.dumps(m["counts"], ensure_ascii=False)); [print("!", i) for i in m["issues"]]

@@ -253,7 +253,26 @@ def test_heb_miryl():
     assert doc.dimstyles.get("KAIMA-100").dxf.dimtxsty == "Standard"
 
 
+def test_openings_run3_reference():
+    """the pilot's approved run3 openings (examples/run3/openings_ref.json), given along the edges: 6 windows + 2 doors
+    cut and drawn; every door leaf starts on a jamb and its arc ends on the other jamb (fills the opening exactly)"""
+    import json, math, tempfile, ezdxf, skeleton_stage as K
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8"))
+    ops = [{"edge": 3, "type": "window", "s": 1150.6, "e": 1286.6}, {"edge": 3, "type": "window", "s": 819.6, "e": 959.6},
+           {"edge": 3, "type": "window", "s": 512.6, "e": 656.6}, {"edge": 3, "type": "window", "s": 176.6, "e": 326.6},
+           {"edge": 4, "type": "window", "s": 360, "e": 444}, {"edge": 1, "type": "window", "s": 235.9, "e": 345.9},
+           {"edge": 0, "type": "door", "s": 255, "e": 342, "hinge": "start"}, {"edge": 0, "type": "door", "s": 1310, "e": 1384, "hinge": "end"}]
+    d = tempfile.mkdtemp(); m = K.run(out, d, "t", openings=ops)
+    assert m["counts"]["windows"] == 6 and m["counts"]["doors_ext"] == 2
+    msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
+    ref = json.load(open(os.path.join(ex, "openings_ref.json")))
+    for dr in ref["doors"]:
+        arc = min(msp.query('ARC[layer=="A-DOOR-EXTR"]'), key=lambda a: math.dist((a.dxf.center.x, a.dxf.center.y), dr["hinge"]))
+        assert math.dist((arc.dxf.center.x, arc.dxf.center.y), dr["hinge"]) < 2 and abs(arc.dxf.radius - dr["width"]) < 1.5
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference]:
         t()
         print("ok", t.__name__)

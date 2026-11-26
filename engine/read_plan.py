@@ -9,6 +9,8 @@ usage:
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
   python read_plan.py solve <job_dir>                                 -> job_dir/corr.json, job_dir/rooms.json
   python read_plan.py overlay <job_dir>                               -> job_dir/overlay.jpg (the solve drawn over work.jpg)
+  python read_plan.py edges <job_dir>                                 -> job_dir/edges.json + crops/edge_<i>.png (one per exterior wall)
+  python read_plan.py openings <job_dir>                              -> job_dir/openings_cm.json from openings.json (px) + edges.json
 """
 import json, os, sys, math
 import numpy as np
@@ -239,6 +241,61 @@ def overlay(job):
     return p
 
 
+def _H(job):
+    import cv2
+    pairs = json.load(open(os.path.join(job, "corr.json")))["pairs"]
+    H, _ = cv2.findHomography(np.array([p[0] for p in pairs], float), np.array([p[1] for p in pairs], float), 0)  # cm -> px
+    return H
+
+
+def _tf(H, pts):
+    import cv2
+    return cv2.perspectiveTransform(np.array([pts], float), H)[0].tolist()
+
+
+def edges(job, pad_px=45, k=3):
+    """One gridded crop per exterior wall (outline edge), for reading its openings (prompts/read-openings.md)."""
+    from shapely.geometry import Polygon, Point
+    out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
+    V = out["vertices"]; P = Polygon(V); H = _H(job); E = []
+    for i in range(len(V)):
+        a, b = V[i], V[(i + 1) % len(V)]
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L < 40:
+            continue
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L); n = (-u[1], u[0])
+        mid = ((a[0] + b[0]) / 2 + n[0] * 5, (a[1] + b[1]) / 2 + n[1] * 5)
+        if not P.contains(Point(mid)):
+            n = (u[1], -u[0])  # inward normal
+        pa, pb = _tf(H, [a, b])
+        x0, x1 = sorted((pa[0], pb[0])); y0, y1 = sorted((pa[1], pb[1]))
+        crop(job, f"edge_{i}", x0 - pad_px, y0 - pad_px, x1 + pad_px, y1 + pad_px, k=k)
+        E.append({"edge": i, "a": a, "b": b, "len": round(L, 1), "inward": [round(n[0], 4), round(n[1], 4)], "a_px": [round(v) for v in pa], "b_px": [round(v) for v in pb]})
+    json.dump(E, open(os.path.join(job, "edges.json"), "w"), indent=1)
+    return E
+
+
+def openings_cm(job):
+    """openings.json (read in px: jambs) -> positions along each edge in cm. The written width wins: the measured jambs
+    give the centre, a written width (if any) sets the size."""
+    import cv2
+    E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json")))}
+    O = json.load(open(os.path.join(job, "openings.json"), encoding="utf-8"))
+    Hi = np.linalg.inv(_H(job)); res = []
+    for o in O:
+        e = E[o["edge"]]; a = np.array(e["a"]); b = np.array(e["b"]); u = (b - a) / e["len"]
+        j = [np.array(p) for p in _tf(Hi, [o["a_px"], o["b_px"]])]
+        s = sorted(float(np.dot(p - a, u)) for p in j)
+        w_meas = s[1] - s[0]; c = (s[0] + s[1]) / 2
+        w = float(o.get("width_cm") or w_meas)
+        s0 = max(0.0, c - w / 2); s1 = min(e["len"], s0 + w)
+        res.append({"edge": o["edge"], "type": o["type"], "s": round(s0, 1), "e": round(s1, 1), "width": round(s1 - s0, 1),
+                    "measured": round(w_meas, 1), "written": o.get("width_cm"), "hinge": o.get("hinge", "start"),
+                    "conf": o.get("conf", "ok"), "note": o.get("note", "")})
+    json.dump(res, open(os.path.join(job, "openings_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return res
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "prep":
@@ -259,3 +316,7 @@ if __name__ == "__main__":
         print(overlay(a[1]))
     elif a[0] == "overlay":
         print(overlay(a[1]))
+    elif a[0] == "edges":
+        for e in edges(a[1]): print("edge", e["edge"], e["len"], "cm", e["a_px"], "->", e["b_px"])
+    elif a[0] == "openings":
+        for o in openings_cm(a[1]): print(o)
