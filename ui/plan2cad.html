@@ -496,6 +496,7 @@ async function wake(cmd, el){
     const anchor=await comments.anchorFor(target); step="send";
     await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
     }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName}); throw e; }
+    try{ localStorage.setItem("p2c_wake_ok","1"); }catch(e){}
     await ref.set({cmd, t0:Number(id), status:"sent"});
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
       if(l.status==="error") toast("שגיאה: "+(l.result||"")); if(l.status!=="working") un(); }, ()=>{});
@@ -971,7 +972,8 @@ async function decideChange(cat, action){
 }
 $("openDwg").onclick=()=>{ const p=job.localHint; if(!p) return;
   navigator.clipboard?.writeText(p).then(()=>toast("הנתיב הועתק — פתח אותו באוטוקד, ערוך, שמור כ-DXF ולחץ \"ערכתי באוטוקד\""), ()=>toast(p)); };
-function sessInd(){ const t = !live ? "הדגמה" : sess==="available" ? "Claude מחובר" : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
+function sessInd(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_ok")==="1"; }catch(e){}
+  const t = !live ? "הדגמה" : sess==="available" ? (asked ? "Claude מחובר" : "Claude מחובר · בלחיצה הראשונה אשר \"שליחה ל-Claude\"") : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
   $("connDot").className="dot "+(!live?"":sess==="available"?"ok":sess==="unknown"?"":"bad"); $("connTxt").textContent=t; }
 // progress: engine writes stages/<role>.eta {startedAt, estSec, steps, step}; bar = max(time share, step share), held below 95% until "ready"
 let barSt=null;
