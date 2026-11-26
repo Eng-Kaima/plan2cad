@@ -1,0 +1,122 @@
+[
+ {
+  "edge": 0,
+  "type": "window",
+  "s": 261.5,
+  "e": 341.8,
+  "width": 80.3,
+  "measured": 80.3,
+  "written": null,
+  "hinge": "start",
+  "conf": "x",
+  "note": "קיר נקטע, קו חוץ דק יחיד, אין קשת/כנף — סוג לא ודאי (חלון?), אין רוחב כתוב"
+ },
+ {
+  "edge": 0,
+  "type": "window",
+  "s": 1318.0,
+  "e": 1398.7,
+  "width": 80.7,
+  "measured": 80.7,
+  "written": null,
+  "hinge": "start",
+  "conf": "x",
+  "note": "סימטרי לפתח הקודם; קו דק יחיד, סוג לא ודאי"
+ },
+ {
+  "edge": 1,
+  "type": "window",
+  "s": 0.4,
+  "e": 59.2,
+  "width": 58.7,
+  "measured": 58.7,
+  "written": null,
+  "hinge": "start",
+  "conf": "likely",
+  "note": "חלון אמבטיה, קווים מקבילים, אין רוחב כתוב"
+ },
+ {
+  "edge": 1,
+  "type": "window",
+  "s": 235.6,
+  "e": 331.3,
+  "width": 95.7,
+  "measured": 95.7,
+  "written": null,
+  "hinge": "start",
+  "conf": "ok",
+  "note": "חלון חדר מדרגות, קווים מקבילים"
+ },
+ {
+  "edge": 3,
+  "type": "window",
+  "s": 164.8,
+  "e": 308.9,
+  "width": 144.1,
+  "measured": 144.1,
+  "written": null,
+  "hinge": "start",
+  "conf": "ok",
+  "note": "קווים מקבילים, אין רוחב כתוב"
+ },
+ {
+  "edge": 3,
+  "type": "window",
+  "s": 504.2,
+  "e": 646.1,
+  "width": 141.9,
+  "measured": 141.9,
+  "written": null,
+  "hinge": "start",
+  "conf": "ok",
+  "note": "קווים מקבילים, אין רוחב כתוב"
+ },
+ {
+  "edge": 3,
+  "type": "window",
+  "s": 814.5,
+  "e": 954.4,
+  "width": 139.9,
+  "measured": 139.9,
+  "written": null,
+  "hinge": "start",
+  "conf": "ok",
+  "note": "קווים מקבילים, אין רוחב כתוב"
+ },
+ {
+  "edge": 3,
+  "type": "window",
+  "s": 1142.4,
+  "e": 1281.9,
+  "width": 139.5,
+  "measured": 139.5,
+  "written": null,
+  "hinge": "start",
+  "conf": "ok",
+  "note": "קווים מקבילים, אין רוחב כתוב"
+ },
+ {
+  "edge": 4,
+  "type": "window",
+  "s": 115.5,
+  "e": 202.3,
+  "width": 86.9,
+  "measured": 86.9,
+  "written": null,
+  "hinge": "start",
+  "conf": "ok",
+  "note": "חלון חדר מדרגות, קווים מקבילים"
+ },
+ {
+  "edge": 4,
+  "type": "window",
+  "s": 372.3,
+  "e": 450.1,
+  "width": 77.8,
+  "measured": 77.8,
+  "written": null,
+  "hinge": "start",
+  "conf": "likely",
+  "note": "חלון אמבטיה, קווים מקבילים, סימון 1\" ליד"
+ }
+]
