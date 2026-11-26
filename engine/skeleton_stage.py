@@ -127,13 +127,14 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode"):
         P = Polygon(r["poly"]); c = P.representative_point().coords[0]
         t = msp.add_text(heb.encode(r["name"], hebmode), height=TXT_H * 1.3, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
         t.set_placement((c[0], c[1] + 10), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
-        # sizes: digits in Standard, the unit (Hebrew) as its own text to their left (reads right-to-left: "12.24 מ״ר")
-        num = f"{r['w']}x{r['h']}  {r['area']}"
-        t = msp.add_text(num, height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "Standard"})
-        t.set_placement((c[0] + TXT_H * 1.2, c[1] - 14), align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
-        w = len(num) * TXT_H * 0.6
+        # sizes: digits in Standard, the unit (Hebrew) as its own text. No width guessing: both are anchored at one
+        # point with a fixed gap — the numbers start right of it (left-aligned), the unit ends left of it (right-aligned),
+        # so it reads right-to-left as "271x340  9.22 מ״ר" whatever the fonts' widths.
+        gap = TXT_H * 0.5; y = c[1] - 14
+        t = msp.add_text(f"{r['w']}x{r['h']}  {r['area']}", height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "Standard"})
+        t.set_placement((c[0] - TXT_H * 2 + gap, y), align=TextEntityAlignment.MIDDLE_LEFT); texts.append(t.dxf.handle)
         t = msp.add_text(heb.encode("מ״ר", hebmode), height=TXT_H, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
-        t.set_placement((c[0] + TXT_H * 1.2 - w / 2 - TXT_H * 0.4, c[1] - 14), align=TextEntityAlignment.MIDDLE_RIGHT); texts.append(t.dxf.handle)
+        t.set_placement((c[0] - TXT_H * 2 - gap, y), align=TextEntityAlignment.MIDDLE_RIGHT); texts.append(t.dxf.handle)
     cat["text"] = texts
     secs = sections or auto_sections(out["vertices"]); sh = []
     for s in secs:
