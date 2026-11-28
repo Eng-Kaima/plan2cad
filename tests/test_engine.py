@@ -301,7 +301,37 @@ def test_ui_script_parses():
         assert r.returncode == 0, r.stderr
 
 
+def test_stage0_unassigned_space_is_a_question():
+    """run3 as the pilot read it (8 rooms, halls missing): solve-level check flags both halls as spaces with no room and
+    asks; a point marked solid turns that area into wall (no question, no P2C-CHECK)"""
+    import json, read_plan, skeleton_stage as K
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); out["questions"] = []
+    U = read_plan.spaces(out)
+    assert len(U) == 2 and all(4 < u["area"] < 5 for u in U)
+    assert [q["kind"] for q in out["questions"]] == ["space", "space"]
+    out2 = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); out2["questions"] = []
+    out2["solid"] = [U[0]["at"]]
+    assert len(read_plan.spaces(out2, out2["solid"])) == 1
+    _, _, issues, U2 = K.walls(out2)
+    assert len(U2) == 1 and sum("לא סומן כחלל" in i for i in issues) == 1
+
+
+def test_openings_check_flags_corner():
+    """openings drawn back on the wall crops; an opening with no wall on one side is flagged"""
+    import json, shutil, tempfile, read_plan as R
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    j = tempfile.mkdtemp(); R.prep(os.path.join(ex, "source_rot.jpg"), j, 0)
+    for f in ("corr.json", "rooms.json"):
+        shutil.copy(os.path.join(ex, f), j)
+    R.edges(j)
+    ops = [{"edge": 4, "type": "window", "s": 360, "e": 444}, {"edge": 0, "type": "window", "s": 0, "e": 80}]
+    json.dump(ops, open(os.path.join(j, "openings_cm.json"), "w"))
+    W = R.openings_check(j)
+    assert len(W) == 1 and "edge 0" in W[0] and os.path.exists(os.path.join(j, "crops", "open_4.png"))
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner]:
         t()
         print("ok", t.__name__)

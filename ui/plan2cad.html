@@ -143,6 +143,7 @@ tr.off .newtag{border-color:var(--muted);color:var(--muted)}
 .oact .full{grid-column:1/-1}
 .pbar{height:3px;background:transparent;overflow:hidden} .pbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .8s linear}
 .o-room{fill:color-mix(in srgb,var(--ok) 10%,transparent);stroke:var(--ok);stroke-width:1;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.o-unas{fill:color-mix(in srgb,var(--redline) 18%,transparent);stroke:var(--redline);stroke-width:1.5;stroke-dasharray:5 3;vector-effect:non-scaling-stroke} .o-unastx{fill:var(--redline);text-anchor:middle;font-family:var(--f-mono);font-weight:600}
 .o-rtx{fill:var(--ink);text-anchor:middle;font-family:var(--f-body);opacity:.75} .o-rsub{fill:var(--muted);text-anchor:middle;font-family:var(--f-mono);opacity:.75}
 .o-dim{stroke:var(--accent);stroke-width:1.2;vector-effect:non-scaling-stroke} .o-ext{stroke:var(--accent);stroke-width:.6;opacity:.45;stroke-dasharray:2 3;vector-effect:non-scaling-stroke} .o-dim.x{stroke:var(--muted);stroke-dasharray:4 4}
 .dimtag.c-bad{box-shadow:0 0 0 2px var(--redline)} .dimtag.c-off{text-decoration:line-through;opacity:.6}
@@ -642,6 +643,8 @@ function renderTrace(){
     const d=document.createElement("div"); d.className="ofo"; d.appendChild(node); f.appendChild(d); G.appendChild(f); svg.appendChild(G); return d; };
   const SP=g.P.slice(0,g.n).map(S);
   el("polygon",{points:SP.map(p=>p.join(",")).join(" "),class:"o-fill"});
+  (o.unassigned||[]).forEach(u=>{ const P=u.poly.map(S); el("polygon",{points:P.map(p=>p.join(",")).join(" "),class:"o-unas"}); // space with no room (question)
+    const c=S(u.at), t=el("text",{x:c[0],y:c[1],class:"o-unastx",style:`font-size:${11*K}px;direction:ltr;unicode-bidi:isolate`}); t.textContent="?"+u.id; });
   if(oview.rooms) (o.rooms||[]).forEach(r=>{ const P=r.poly.map(S); el("polygon",{points:P.map(p=>p.join(",")).join(" "),class:"o-room"});
     const c=[P.reduce((a,p)=>a+p[0],0)/P.length, P.reduce((a,p)=>a+p[1],0)/P.length]; // centre: the chains are drawn outside the outline
     const rw=Math.abs(P[1][0]-P[0][0]), sub=`${r.w}×${r.h} · ${r.area} מ״ר`; // shrink to the room's width (narrow rooms: no spill into the next one)

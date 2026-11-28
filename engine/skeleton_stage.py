@@ -50,6 +50,10 @@ def walls(out):
     if R.difference(V).area > 1:
         issues.append(f"חללים חורגים מהקונטור ב-{R.difference(V).area / 1e4:.2f} מ״ר")
     U = [p for p in _polys(unassigned) if p.area > 2000]  # > 0.2 m2
+    from shapely.geometry import Point as _Pt
+    sol = [p for p in U if any(p.buffer(1).contains(_Pt(q)) for q in out.get("solid", []))]  # client: wall / shaft
+    if sol:
+        U = [p for p in U if p not in sol]; ext = ext.union(unary_union(sol))
     for p in U:
         c = p.representative_point().coords[0]
         issues.append(f"שטח {p.area / 1e4:.2f} מ״ר ליד ({c[0]:.0f}, {c[1]:.0f}) לא סומן כחלל ולא כקיר — חלל חסר? (שכבת P2C-CHECK)")

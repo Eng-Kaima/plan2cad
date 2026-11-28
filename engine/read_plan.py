@@ -6,6 +6,7 @@ prompts/read-chain.md; the result is a chains.json (schema: CHAINS_DOC below). E
 usage:
   python read_plan.py prep  <image> <job_dir> [--rot 0|90|180|270]   -> job_dir/work.jpg, job_dir/overview.jpg
   python read_plan.py crop  <job_dir> <name> <x0> <y0> <x1> <y1> [--k 3] -> job_dir/crops/<name>.png
+  python read_plan.py openings-check <job>                          -> crops/open_<edge>.png + warnings
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
   python read_plan.py solve <job_dir>                                 -> job_dir/corr.json, job_dir/rooms.json
   python read_plan.py overlay <job_dir>                               -> job_dir/overlay.jpg (the solve drawn over work.jpg)
@@ -197,8 +198,30 @@ def solve(job, answers=None):
         json.dump(corr_from_solution(d, out), open(k, "w"), indent=1)
         out = rooms.run(cp, k, answers)
     out["warnings"] = Wn
+    out["solid"] = d.get("solid", [])
+    spaces(out, out["solid"])
     json.dump(out, open(os.path.join(job, "rooms.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return out
+
+
+def spaces(out, solid=()):
+    """Space inside the outline that is neither a room nor wall-thin (skeleton_stage.walls 'unassigned') -> out["unassigned"]
+    and one question each: stage 0 is not ready while a dimensioned bay has no room. `solid` (chains.json): points the
+    client marked as wall / shaft — those areas are wall, not a question."""
+    import skeleton_stage
+    from shapely.geometry import Point
+    _, _, _, U = skeleton_stage.walls(out)
+    U = [p for p in U if not any(p.buffer(1).contains(Point(q)) for q in solid)]
+    out["unassigned"] = []
+    for i, p in enumerate(U):
+        c = [round(v, 1) for v in p.representative_point().coords[0]]
+        a = round(p.area / 1e4, 2)
+        out["unassigned"].append({"id": f"s{i}", "poly": [[round(x, 1), round(y, 1)] for x, y in p.exterior.coords[:-1]], "area": a, "at": c})
+        out["questions"].append({"key": f"space:s{i}", "kind": "space", "at": c,
+                                 "text": f"?s{i}: שטח {a} מ״ר (מסומן באדום) — אין לו חלל ואינו קיר. מה יש שם?",
+                                 "options": [{"v": "room", "label": "חלל — יוגדר לפי המידות"},
+                                             {"v": "solid", "label": "קיר / פיר / מילוי"}]})
+    return out["unassigned"]
 
 
 def overlay(job):
@@ -231,6 +254,9 @@ def overlay(job):
         dr.polygon(P, fill=(0, 200, 80, 45), outline=(0, 160, 60, 255))
         cx = sum(p[0] for p in P) / 4; cy = sum(p[1] for p in P) / 4
         dr.text((cx - 10, cy - 8), r["id"], fill=(0, 110, 40, 255), font=f)
+    for u in out.get("unassigned", []):  # space with no room: magenta, hatched
+        P = px(u["poly"]); dr.polygon(P, fill=(230, 0, 160, 70), outline=(200, 0, 140, 255))
+        c = px([u["at"]])[0]; dr.text((c[0] - 10, c[1] - 8), "?" + u["id"], fill=(160, 0, 110, 255), font=f)
     V = px(out["vertices"])
     dr.line(V + [V[0]], fill=(230, 0, 0, 255), width=3)
     for i, v in enumerate(V):
@@ -296,6 +322,34 @@ def openings_cm(job):
     return res
 
 
+def openings_check(job, pad_px=45, k=3):
+    """openings_cm.json drawn back on each exterior-wall crop (crops/open_<edge>.png): window cyan, door green, numbered.
+    Claude compares each crop with the photo: every drawn opening sits on a symbol, every symbol has one.
+    -> warnings: an opening touching a corner (no wall on one side), overlapping openings."""
+    from PIL import ImageDraw as _D
+    E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json")))}
+    O = json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))
+    H = _H(job); im0 = Image.open(os.path.join(job, "work.jpg")).convert("RGB"); W = []
+    for i, e in E.items():
+        a = np.array(e["a"], float); b = np.array(e["b"], float); u = (b - a) / e["len"]; n = np.array(e["inward"], float)
+        im = im0.copy(); dr = _D.Draw(im, "RGBA")
+        mine = sorted([o for o in O if o["edge"] == i], key=lambda o: o["s"])
+        for j, o in enumerate(mine):
+            P = _tf(H, [a + u * o["s"], a + u * o["e"], a + u * o["e"] + n * 25, a + u * o["s"] + n * 25])
+            col = (0, 170, 220) if o["type"] == "window" else (0, 170, 60)
+            dr.polygon([tuple(p) for p in P], fill=col + (70,), outline=col + (255,))
+            c = np.mean(P, axis=0); dr.text((c[0] + 4, c[1] - 14), f"{j + 1}", fill=col + (255,), font=_font(14))
+            if o["s"] < 10 or e["len"] - o["e"] < 10:
+                W.append(f"edge {i} #{j + 1} ({o['type']}): touches a corner — an opening needs wall on both sides; check the photo")
+            if j and o["s"] < mine[j - 1]["e"]:
+                W.append(f"edge {i} #{j + 1}: overlaps #{j}")
+        x0, x1 = sorted((e["a_px"][0], e["b_px"][0])); y0, y1 = sorted((e["a_px"][1], e["b_px"][1]))
+        x0, y0, x1, y1 = max(0, x0 - pad_px), max(0, y0 - pad_px), min(im.width, x1 + pad_px), min(im.height, y1 + pad_px)
+        c = im.crop((int(x0), int(y0), int(x1), int(y1))); c = c.resize((c.width * k, c.height * k))
+        os.makedirs(os.path.join(job, "crops"), exist_ok=True); c.save(os.path.join(job, "crops", f"open_{i}.png"))
+    return W
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "prep":
@@ -314,6 +368,8 @@ if __name__ == "__main__":
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))
+    elif a[0] == "openings-check":
+        for w in openings_check(a[1]): print("WARN", w)
     elif a[0] == "overlay":
         print(overlay(a[1]))
     elif a[0] == "edges":
