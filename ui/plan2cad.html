@@ -857,7 +857,7 @@ function paintDrawing(key){
     const im=new Image(); im.onload=()=>{ const w=im.naturalWidth,h=im.naturalHeight;
       // background (source image warped into the same frame as every preview) under the drawing
       const bgEl = bg.on && job.bgAssetId ? `<image id="bgImg" href="/_blob/${job.bgAssetId}" x="0" y="0" width="${w}" height="${h}" opacity="${bg.op/100}" preserveAspectRatio="none"/>` : "";
-      sv.innerHTML=bgEl+`<image href="${im.src}" x="0" y="0" width="${w}" height="${h}" style="mix-blend-mode:multiply"/>`; // multiply: an opaque preview never hides the background fitBox=[0,0,w,h]; if(first||!vb) fit(); $("cover").hidden=true; };
+      sv.innerHTML=bgEl+`<image href="${im.src}" x="0" y="0" width="${w}" height="${h}" style="mix-blend-mode:multiply"/>`; /* multiply: an opaque preview never hides the background */ fitBox=[0,0,w,h]; if(first||!vb) fit(); $("cover").hidden=true; };
     im.src="/_blob/"+st.previewAssetId; return;
   }
   $("cover").hidden=true;

@@ -289,7 +289,19 @@ def test_previews_cumulative_transparent():
     assert ink["wall_ext"] <= ink["wall_int"] < ink["dims"] < ink["text"]  # cumulative
 
 
+def test_ui_script_parses():
+    """the tool page's script must parse (a stray // once commented out the end of a line and the page hung on 'טוען…')"""
+    import re, shutil, subprocess, tempfile
+    if not shutil.which("node"):
+        return
+    html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
+    for i, js in enumerate(re.findall(r"<script>(.*?)</script>", html, re.S)):
+        f = os.path.join(tempfile.mkdtemp(), f"s{i}.js"); open(f, "w", encoding="utf-8").write(js)
+        r = subprocess.run(["node", "--check", f], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses]:
         t()
         print("ok", t.__name__)
