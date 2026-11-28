@@ -1,0 +1,13 @@
+{"_doc": "run3 exterior openings as approved by Yaakov in the tool test (job 20261126-1308, after his comments). cm along edges.json of run3 (edge a -> b). Widths not written on the plan: measured from the image, except the two toilet windows, dictated by Yaakov (50 cm, 30-80 cm below the top corner). Edge 2 (chamfer) has no opening; corners have none.",
+ "openings": [
+  {"edge": 0, "type": "door", "s": 253.2, "e": 331.8},
+  {"edge": 0, "type": "door", "s": 1305.8, "e": 1386.4},
+  {"edge": 1, "type": "window", "s": 30.0, "e": 80.0, "src": "yaakov"},
+  {"edge": 1, "type": "window", "s": 228.3, "e": 325.8},
+  {"edge": 3, "type": "window", "s": 189.5, "e": 331.7},
+  {"edge": 3, "type": "window", "s": 523.3, "e": 666.8},
+  {"edge": 3, "type": "window", "s": 831.6, "e": 969.7},
+  {"edge": 3, "type": "window", "s": 1155.8, "e": 1293.6},
+  {"edge": 4, "type": "window", "s": 115.5, "e": 207.7},
+  {"edge": 4, "type": "window", "s": 396.9, "e": 446.9, "src": "yaakov"}
+ ]}
