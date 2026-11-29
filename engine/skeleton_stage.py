@@ -114,7 +114,7 @@ def partition_dims(msp, lines, W):
     """Measured dimensions for partitions with no written dimension: from each face to the nearest parallel wall face,
     at the partition's middle (Yaakov, round 3: every partition gets its dimensions, measured ones flagged)."""
     from shapely.geometry import LineString
-    hs = []
+    hs = []; seen = []
     for ln, t in lines:
         (x0, y0), (x1, y1) = ln.coords[0], ln.coords[-1]; L = ln.length
         if L < 1:
@@ -130,6 +130,10 @@ def partition_dims(msp, lines, W):
             q = min(pts, key=lambda g: Point(f).distance(g)); d = Point(f).distance(q)
             if d < 20:
                 continue
+            key = (round(d), round(min(f[0], q.x) if abs(n[0]) > .5 else min(f[1], q.y)))  # the same gap from two partitions
+            if any(k[0] == key[0] and abs(k[1] - key[1]) < 3 for k in seen):
+                continue
+            seen.append(key)
             ang = math.degrees(math.atan2(n[1], n[0]))
             dim = msp.add_linear_dim(base=(m[0] + u[0] * min(40, L / 3), m[1] + u[1] * min(40, L / 3)), p1=f, p2=(q.x, q.y),
                                      angle=ang, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS"})
@@ -299,7 +303,7 @@ def stairs_geom(st):
         if (s0[0] - e0[0]) ** 2 + (s0[1] - e0[1]) ** 2 > (s0[0] - e1[0]) ** 2 + (s0[1] - e1[1]) ** 2:
             e0, e1 = e1, e0  # same side first
         G.append([s0, s1, e1, e0, s0])
-        n = max(1, int(f.get("n", 1)))
+        n = max(1, int(f["n_lines"]) - 1 if f.get("n_lines") else int(f.get("n", 1)))  # lines drawn incl. first+last -> spaces
         for i in range(1, n):
             k = i / n
             G.append([(s0[0] + (e0[0] - s0[0]) * k, s0[1] + (e0[1] - s0[1]) * k), (s1[0] + (e1[0] - s1[0]) * k, s1[1] + (e1[1] - s1[1]) * k)])
@@ -309,8 +313,26 @@ def stairs_geom(st):
             G.append([a, b]); G.append([(b[0] - u[0] * h - u[1] * h / 2, b[1] - u[1] * h + u[0] * h / 2), b,
                                         (b[0] - u[0] * h + u[1] * h / 2, b[1] - u[1] * h - u[0] * h / 2)])
     for ln in st.get("lines", []):
-        G.append(list(_sq(ln[0], ln[-1])) if len(ln) == 2 else ln)
+        pts = ln["pts"] if isinstance(ln, dict) else ln
+        G.append(list(_sq(pts[0], pts[-1])) if len(pts) == 2 else pts)
+    w = st.get("walk")
+    if w and len(w) >= 2:  # a walking line that bends (U / L stairs): as read, arrow head at its end
+        G.append(w); a, b = w[-2], w[-1]
+        L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1; u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L); h = min(15, L / 2)
+        G.append([(b[0] - u[0] * h - u[1] * h / 2, b[1] - u[1] * h + u[0] * h / 2), b, (b[0] - u[0] * h + u[1] * h / 2, b[1] - u[1] * h - u[0] * h / 2)])
     return G
+
+
+def stairs_dashed(st):
+    """same order as stairs_geom: True for the polylines of a dashed flight / dashed line (above the cut plane)."""
+    D = []
+    for f in st.get("flights", []):
+        n = max(1, int(f["n_lines"]) - 1 if f.get("n_lines") else int(f.get("n", 1)))
+        D += [bool(f.get("dashed"))] * (1 + (n - 1) + (2 if f.get("arrow", True) else 0))
+    D += [bool(ln.get("dashed")) if isinstance(ln, dict) else False for ln in st.get("lines", [])]
+    if st.get("walk") and len(st["walk"]) >= 2:
+        D += [False, False]
+    return D
 
 
 # sanitary fixtures: standard footprints (width along the back wall x depth into the room), cm
@@ -386,6 +408,8 @@ def place_fixtures(fixtures, W):
 
 def setup(doc, hebmode="unicode"):
     heb.style(doc, hebmode)
+    if "HIDDEN" not in doc.linetypes:
+        doc.linetypes.add("HIDDEN", pattern=[15.0, 10.0, -5.0], description="Hidden __ __ __")
     if "DASHDOT" not in doc.linetypes:
         doc.linetypes.add("DASHDOT", pattern=[40.0, 25.0, -6.0, 3.0, -6.0], description="Dash dot __ . __ .")
     if "KAIMA-100" not in doc.dimstyles:
@@ -474,8 +498,8 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
             issues.append(f"{'חלון' if o['type'] == 'window' else 'דלת'} בקיר {o['edge']} ({o['s']:.0f}–{o['e']:.0f}): "
                           + ("רוחב לא כתוב — נמדד מהתמונה" if o.get("written") is None else "קריאה לא ודאית"))
     cat["door_int"] = [h for d, p0, p1, n, t in dplaced for h in draw_door_int(msp, d, p0, p1, n, t)]
-    cat["stairs"] = [msp.add_lwpolyline([tuple(map(float, p)) for p in pl], dxfattribs={"layer": "A-FLOR-STRS"}).dxf.handle
-                     for pl in (stairs_geom(stairs) if stairs else [])]
+    cat["stairs"] = [msp.add_lwpolyline([tuple(map(float, p)) for p in pl], dxfattribs={"layer": "A-FLOR-STRS", **({"linetype": "HIDDEN"} if dsh else {})}).dxf.handle
+                     for pl, dsh in (zip(stairs_geom(stairs), stairs_dashed(stairs)) if stairs else [])]
     if stairs and any(f.get("n_written") is None for f in stairs.get("flights", [])):
         issues.append("מדרגות: מספר השלחים נספר מהתמונה (לא כתוב)")
     cat["sanitary"] = []

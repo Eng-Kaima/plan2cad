@@ -389,9 +389,13 @@ def stairs_cm(job):
     """stairs.json (px) -> stairs_cm.json: flights {start_px:[p,q], end_px:[p,q], n, n_written, arrow} + lines [[p,q],...]."""
     Hi = np.linalg.inv(_H(job)); S = json.load(open(os.path.join(job, "stairs.json"), encoding="utf-8"))
     cm = lambda P: [[round(v, 1) for v in q] for q in _tf(Hi, P)]
-    res = {"flights": [{"start": cm(f["start_px"]), "end": cm(f["end_px"]), "n": int(f.get("n_written") or f["n"]),
-                        "n_written": f.get("n_written"), "arrow": bool(f.get("arrow", True)), "note": f.get("note", "")} for f in S.get("flights", [])],
-           "lines": [cm(ln) for ln in S.get("lines", [])]}
+    fl = []
+    for f in S.get("flights", []):
+        n = int(f["n_written"]) if f.get("n_written") else (int(f["n_lines"]) - 1 if f.get("n_lines") else int(f["n"]))
+        fl.append({"start": cm(f["start_px"]), "end": cm(f["end_px"]), "n": n, "n_written": f.get("n_written"),
+                   "arrow": bool(f.get("arrow", True)), "dashed": bool(f.get("dashed")), "note": f.get("note", "")})
+    res = {"flights": fl, "lines": [{"pts": cm(ln["pts"]), "dashed": bool(ln.get("dashed"))} if isinstance(ln, dict) else cm(ln) for ln in S.get("lines", [])],
+           "walk": cm(S["walk_px"]) if S.get("walk_px") else None}
     json.dump(res, open(os.path.join(job, "stairs_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return res
 
