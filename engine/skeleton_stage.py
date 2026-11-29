@@ -526,10 +526,13 @@ def setup(doc, hebmode="unicode"):
             "dimlunit": 2, "dimtad": 1, "dimtih": 0, "dimtoh": 0, "dimrnd": 1, "dimtxsty": "Standard", "dimscale": 1})  # numbers: never the Hebrew (SHX) style
 
 
-def dim_places(out):
-    """Each chain gets its own line outside the outline, on the side nearer to where it was read (the same rule as the tool)."""
+def dim_places(out, extra=()):
+    """Each chain gets its own line outside the outline, on the side nearer to where it was read (the same rule as the
+    tool); `extra` point lists (balconies) push the tiers out past them, so no chain crosses a balcony."""
     xs = [v[0] for v in out["vertices"]]; ys = [v[1] for v in out["vertices"]]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    ex = [q for P in extra for q in P]
+    X0, X1 = min([x0] + [q[0] for q in ex]), max([x1] + [q[0] for q in ex]); Y0, Y1 = min([y0] + [q[1] for q in ex]), max([y1] + [q[1] for q in ex])
     sides = {}
     for c in out.get("chains", []):
         if c["axis"] == "x":
@@ -542,7 +545,7 @@ def dim_places(out):
     for side, arr in sides.items():
         for i, (_, c) in enumerate(sorted(arr, key=lambda t: t[0])):
             off = TIER0 + TIER * i
-            place[c["id"]] = {"b": y0 - off, "t": y1 + off, "l": x0 - off, "r": x1 + off}[side]
+            place[c["id"]] = {"b": Y0 - off, "t": Y1 + off, "l": X0 - off, "r": X1 + off}[side]
     return place
 
 
@@ -673,13 +676,13 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
         P = [tuple(map(float, q)) for q in bal["outline"]]
         cat["slab"].append(cad.add_closed(msp, P, "A-FLOR-OTLN").dxf.handle)
         for pw in bal.get("parapets", []):
-            a_, b_ = _sq(pw["a"], pw["b"]); t_ = float(pw.get("t") or 10)
+            a_, b_ = _sq(pw["a"], pw["b"]); t_ = float(pw.get("t") or pw.get("t_cm") or 10)
             from shapely.geometry import LineString as _LS
             g = _LS([a_, b_]).buffer(t_ / 2, cap_style=2, join_style=2).difference(Polygon(out["vertices"]).buffer(0))
             for q in _polys(g):
                 if q.area > 1:
                     cat["wall_ext"].append(cad.add_closed(msp, list(q.exterior.coords)[:-1], "A-WALL-EXTR").dxf.handle)
-    place = dim_places(out); dims = []
+    place = dim_places(out, [b["outline"] for b in (balconies or [])]); dims = []
     for c in out.get("chains", []):
         at = place[c["id"]]
         for s in c["segs"]:

@@ -18,7 +18,7 @@ def frame(doc, W=2200, pad=80):
     fj = os.environ.get("PLAN2CAD_FRAME")  # job.frame (set at stage 0) keeps every preview in the frame of the background
     if fj and os.path.exists(fj):
         f = _j.load(open(fj)); return np.array(f["mn"], float), np.array(f["mx"], float), f["sc"], f["H"]
-    P = np.vstack([np.array([p[:2] for p in e.get_points()]) for e in doc.modelspace().query('LWPOLYLINE[layer=="A-FLOR-OTLN"]')])
+    P = np.vstack([np.array([p[:2] for p in e.get_points()]) for e in doc.modelspace().query("LWPOLYLINE") if e.dxf.layer in ("A-FLOR-OTLN", "A-WALL-PRHT", "A-WALL-EXTR")])
     mn, mx = P.min(0) - 120, P.max(0) + 120
     mn[1] -= 650; mx[1] += 300  # room for dimension chains and the title
     sc = (W - 2 * pad) / (mx - mn)[0]
@@ -72,8 +72,8 @@ def render(path, out, current, W=2200, pad=80, layers=None):
         hi = l == current
         if l == "A-COLS":
             d.polygon(S(p), fill=HI if hi else (30, 30, 30))
-        elif l == "A-WALL-PRHT":
-            d.polygon(S(p), fill=HI if hi else (215, 215, 215), outline=(60, 60, 60))
+        elif l == "A-WALL-PRHT":  # seen / above: a thin line, never a filled wall
+            d.line(S(p), fill=HI if hi else (120, 120, 120), width=2)
         elif l in ("A-DOOR-EXTR", "A-DOOR-INTR"):
             q = S(p); d.line(q + [q[0]], fill=HI if hi else (60, 60, 60), width=2)
         elif l == "A-ANNO-SYMB":
