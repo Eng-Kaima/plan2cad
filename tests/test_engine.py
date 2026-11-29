@@ -384,7 +384,54 @@ def test_wide_door_becomes_window():
     assert [o["type"] for o in res] == ["window", "door"] and "רחב מדלת ציר" in res[0]["note"]
 
 
+def test_doors_int_cut_and_drawn():
+    """phase B: an interior door is snapped to the wall it sits in and cut through its full thickness; hinged = leaf on
+    the swing face from the hinge jamb + arc to the other jamb; sliding = 2 panels; wider than 100 = a passage"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    from shapely.geometry import Polygon, box
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
+    m = K.run(out, d, "t", doors_int=[{"a": [831, 200], "b": [831, 285], "kind": "hinge", "hinge": "a", "into": [900, 240], "width": 80},
+                                      {"a": [537, 100], "b": [537, 180], "kind": "slide", "width": None},
+                                      {"a": [831, 330], "b": [831, 450], "kind": "hinge", "hinge": "b", "into": [700, 400], "width": None}])
+    assert m["counts"]["doors_int"] == 3 and any("שורטטה כמעבר" in i for i in m["issues"])
+    msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
+    W = [Polygon([p[:2] for p in e.get_points()]) for e in msp.query("LWPOLYLINE") if e.dxf.layer in ("A-WALL-INTR", "A-WALL-EXTR")]
+    for bx in [(821, 205, 841, 280), (534, 105, 541, 175), (821, 335, 841, 445)]:
+        assert sum(w.intersection(box(*bx)).area for w in W) < 1, bx
+    assert sum(w.intersection(box(821, 100, 841, 190)).area for w in W) > 1700  # the wall stays beside the doors
+    arc = msp.query('ARC[layer=="A-DOOR-INTR"]')[0]
+    assert abs(arc.dxf.center.x - 841.2) < 1 and abs(arc.dxf.center.y - 202.5) < 1 and abs(arc.dxf.radius - 80) < 0.5
+    assert len(msp.query('LINE[layer=="A-DOOR-INTR"]')) == 3  # leaf + 2 sliding panels; the passage draws nothing
+
+
+def test_stairs_equal_treads():
+    """phase B: a flight = first/last tread edges + the riser count -> treads equally spaced, outline, walking arrow"""
+    import skeleton_stage as K
+    G = K.stairs_geom({"flights": [{"start": [[20, 21], [120, 19]], "end": [[120, 268], [20, 268]], "n": 10}], "lines": [[[120, 268], [150, 240]]]})
+    assert G[0] == [[20, 20.0], [120, 20.0], [120, 268.0], [20, 268.0], [20, 20.0]]
+    ys = [g[0][1] for g in G[1:10]]
+    assert len(ys) == 9 and all(abs((b - a) - 24.8) < 0.01 for a, b in zip(ys, ys[1:]))
+    assert len(G) == 13  # + walking line, arrow head, one extra line
+
+
+def test_fixtures_snap_and_standard():
+    """phase B: fixtures are blocks of standard footprints, back side on the wall face, rotated to face the room;
+    a non-standard size is kept (scaled) and flagged"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
+    m = K.run(out, d, "t", fixtures=[{"type": "wc", "p": [60, 380], "q": [100, 450], "back": [80, 470]},
+                                     {"type": "basin", "p": [25, 300], "q": [63, 350], "back": [5, 325]},
+                                     {"type": "shower", "p": [100, 290], "q": [160, 340], "back": [130, 270]}])
+    I = {e.dxf.name: e for e in ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace().query("INSERT")}
+    wc, bs = I["P2C-WC-40x70"], I["P2C-BASIN-50x40"]
+    assert abs(wc.dxf.insert.y - 457) < 0.5 and wc.dxf.rotation == 180 and wc.dxf.layer == "A-FLOR-PFIX"
+    assert abs(bs.dxf.insert.x - 19.4) < 0.5 and bs.dxf.rotation == -90
+    assert sum("גודל לא סטנדרטי" in i for i in m["issues"]) == 1
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard]:
         t()
         print("ok", t.__name__)

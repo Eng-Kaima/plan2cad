@@ -59,8 +59,12 @@ description: This skill should be used when the user starts or continues a plan2
 - נותן מיד: קירות חוץ (`wall_ext`), מחיצות (`wall_int`), רצפה/תקרה (`slab`), מידות (`dims`), טקסטים (`text`), חתכים (`sections`). הקטגוריות בכלי עוברות לפי הסדר, כל אחת `ready` לאישור — מאותו קובץ.
 - `issues` → `note` של הקטגוריה הרלוונטית (שטח שלא סומן, קיר חוץ חסר, מידה שהמודל סוטה ממנה). **המידה הכתובה היא המקור גם בפנים** — DIMENSION מציג את הערך הכתוב; סטייה מסומנת, לא מוסתרת.
 - **מחיצות בלי מידה** (`wall_int`): `prompts/read-partitions.md` (בדיקה חזותית → `partitions.json` → `read_plan.py partitions` → `skeleton_stage --partitions`). מחיצה שנקראה מהתמונה מקבלת מידות נמדדות ומסומנת ללקוח.
+- **דלתות פנים ומעברים** (`door_int`): `prompts/read-doors-int.md` (אחרי המחיצות) → `doors_int.json` → `read_plan.py doors-int` (בדיקה חזותית) → `skeleton_stage --doors-int`.
+- **מדרגות** (`stairs`): `prompts/read-stairs.md` → `stairs.json` → `read_plan.py stairs` (בדיקה חזותית) → `skeleton_stage --stairs`. השלחים במרווח שווה לפי מספר הרומים.
+- **כלים סניטריים** (`sanitary`): `prompts/read-fixtures.md` → `fixtures.json` → `read_plan.py fixtures` (בדיקה חזותית) → `skeleton_stage --fixtures`. בלוקים בגדלים סטנדרטיים (שכבה 0 + BYBLOCK, ה-INSERT על A-FLOR-PFIX).
 - **חלונות ודלתות חוץ** (`window`, `door_ext`): `prompts/read-openings.md` (חיתוך לכל קיר חוץ → `openings.json` → `read_plan.py openings` → `skeleton_stage --openings`). רוחב כתוב קובע; רוחב נמדד מסומן ללקוח. דלת ממלאת את הפתח בדיוק (כנף מלחי אחד, קשת עד הלחי השני).
-- שאר קטגוריות שלב B (עמודים, קיר במבט, מדרגות, דלתות פנים, כלים, ריהוט, מטבח) — עדיין לא כלליות: `status:"skip"` עם `note:"בפיתוח — ריק בגרסה זו"`, בלי לשרטט. הכלי מדלג עליהן (אין לחיצה).
+- **סדר:** קריאת כל קטגוריה כשהיא מגיעה לתורה בכלי. **כל** הרצה של `skeleton_stage` מקבלת את כל קבצי הקריאה שכבר קיימים (`--openings --partitions --doors-int --stairs --fixtures`), כך שכל `work_vN.dxf` שלם.
+- שאר קטגוריות שלב B (עמודים, קיר במבט, ריהוט, מטבח) — עדיין לא כלליות: `status:"skip"` עם `note:"בפיתוח — ריק בגרסה זו"`, בלי לשרטט. הכלי מדלג עליהן (אין לחיצה).
 - **ממחשבים את התוכנית — לא יותר.** ב-DXF רק מה שבתוכנית המקורית (שמות חדרים, כותרת כפי שכתובים). לא מוסיפים מידות חדר, שטחים, הערות או תוספות משלך, ולא מציעים אותן ללקוח.
 - **תצוגה בכלי (חובה, אחרי כל שרטוט):** `job.frame` → `frame.json`; `python engine/previews.py <job>/draw/work.dxf <job>/pv frame.json` → `preview_<key>.png` לכל קטגוריה (מצטבר עד הקטגוריה, היא בצבע, רקע שקוף, במסגרת של תמונת הרקע). העלה (`Artifact` עם `asset:true`, `file_paths`) → `stages/<key>.previewAssetId`. אל תכתוב renderer משלך.
 - `work.dxf` → דרייב (`work_vN.dxf`) אחרי כל קטגוריה שאושרה. הקובץ לא השתנה מאז הגרסה הקודמת → לא מעלים גרסה חדשה (רק `result` שאומר זאת).

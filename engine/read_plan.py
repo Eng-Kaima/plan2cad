@@ -6,6 +6,9 @@ prompts/read-chain.md; the result is a chains.json (schema: CHAINS_DOC below). E
 usage:
   python read_plan.py prep  <image> <job_dir> [--rot 0|90|180|270]   -> job_dir/work.jpg, job_dir/overview.jpg
   python read_plan.py crop  <job_dir> <name> <x0> <y0> <x1> <y1> [--k 3] -> job_dir/crops/<name>.png
+  python read_plan.py fixtures <job>                                -> fixtures_cm.json + fixtures_check.jpg
+  python read_plan.py stairs <job>                                  -> stairs_cm.json + stairs_check.jpg
+  python read_plan.py doors-int <job>                               -> doors_int_cm.json + doors_check.jpg
   python read_plan.py partitions <job>                              -> partitions_cm.json + partitions_check.jpg
   python read_plan.py openings-check <job>                          -> crops/open_<edge>.png + warnings
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
@@ -369,6 +372,112 @@ def partitions_cm(job):
     return res
 
 
+def doors_int_cm(job):
+    """doors_int.json (px: jambs a_px/b_px, kind, hinge a|b, into_px = a point in the room the door opens into,
+    width_cm written or null) -> doors_int_cm.json (cm)."""
+    Hi = np.linalg.inv(_H(job)); res = []
+    for q in json.load(open(os.path.join(job, "doors_int.json"), encoding="utf-8")):
+        pts = _tf(Hi, [q["a_px"], q["b_px"]] + ([q["into_px"]] if q.get("into_px") else []))
+        res.append({"a": [round(v, 1) for v in pts[0]], "b": [round(v, 1) for v in pts[1]], "kind": q.get("kind", "hinge"),
+                    "hinge": q.get("hinge", "a"), "into": [round(v, 1) for v in pts[2]] if len(pts) > 2 else None,
+                    "width": q.get("width_cm"), "conf": q.get("conf", "ok"), "note": q.get("note", "")})
+    json.dump(res, open(os.path.join(job, "doors_int_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return res
+
+
+def stairs_cm(job):
+    """stairs.json (px) -> stairs_cm.json: flights {start_px:[p,q], end_px:[p,q], n, n_written, arrow} + lines [[p,q],...]."""
+    Hi = np.linalg.inv(_H(job)); S = json.load(open(os.path.join(job, "stairs.json"), encoding="utf-8"))
+    cm = lambda P: [[round(v, 1) for v in q] for q in _tf(Hi, P)]
+    res = {"flights": [{"start": cm(f["start_px"]), "end": cm(f["end_px"]), "n": int(f.get("n_written") or f["n"]),
+                        "n_written": f.get("n_written"), "arrow": bool(f.get("arrow", True)), "note": f.get("note", "")} for f in S.get("flights", [])],
+           "lines": [cm(ln) for ln in S.get("lines", [])]}
+    json.dump(res, open(os.path.join(job, "stairs_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return res
+
+
+def _overlay(job, polys_blue, lines_green, name):
+    H = _H(job); im = Image.open(os.path.join(job, "work.jpg")).convert("RGBA")
+    lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(lay)
+    for g in polys_blue:
+        mk = Image.new("L", im.size, 0); md = ImageDraw.Draw(mk)
+        md.polygon([tuple(p) for p in _tf(H, list(g.exterior.coords))], fill=80)
+        for h in g.interiors:
+            md.polygon([tuple(p) for p in _tf(H, list(h.coords))], fill=0)
+        lay.paste(Image.new("RGBA", im.size, (40, 90, 230, 255)), (0, 0), mk)
+    for pl in lines_green:
+        dr.line([tuple(p) for p in _tf(H, [list(map(float, q)) for q in pl])], fill=(0, 170, 60, 255), width=2)
+    p = os.path.join(job, name); Image.alpha_composite(im, lay).convert("RGB").save(p, quality=90)
+    return p
+
+
+def stairs_check(job):
+    import skeleton_stage as K
+    _, E, I = _model_walls(job)
+    return _overlay(job, list(E) + list(I), K.stairs_geom(json.load(open(os.path.join(job, "stairs_cm.json"), encoding="utf-8"))), "stairs_check.jpg")
+
+
+def fixtures_cm(job):
+    """fixtures.json (px: type, p_px/q_px = two opposite corners of the footprint, back_px = a point on the wall behind)
+    -> fixtures_cm.json (cm)."""
+    Hi = np.linalg.inv(_H(job)); res = []
+    for f in json.load(open(os.path.join(job, "fixtures.json"), encoding="utf-8")):
+        p, q, b = _tf(Hi, [f["p_px"], f["q_px"], f["back_px"]])
+        res.append({"type": f["type"], "p": [round(v, 1) for v in p], "q": [round(v, 1) for v in q], "back": [round(v, 1) for v in b],
+                    "conf": f.get("conf", "ok"), "note": f.get("note", "")})
+    json.dump(res, open(os.path.join(job, "fixtures_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return res
+
+
+def fixtures_check(job):
+    """the placed footprints (green, back side thick) over the photo -> fixtures_check.jpg; returns the engine's issues."""
+    import skeleton_stage as K
+    _, E, I = _model_walls(job)
+    fx, issues = K.place_fixtures(json.load(open(os.path.join(job, "fixtures_cm.json"), encoding="utf-8")), K.unary_union(list(E) + list(I)))
+    G = []
+    for typ, (w, d), (ox, oy), rot, std in fx:
+        r = math.radians(rot); c, s_ = math.cos(r), math.sin(r)
+        T = lambda x, y: (ox + x * c - y * s_, oy + x * s_ + y * c)
+        G.append([T(-w / 2, 0), T(w / 2, 0), T(w / 2, d), T(-w / 2, d), T(-w / 2, 0)]); G.append([T(-w / 2, 2), T(w / 2, 2)])
+    _overlay(job, list(E) + list(I), G, "fixtures_check.jpg")
+    return issues
+
+
+def _model_walls(job):
+    """the walls as skeleton_stage builds them: from the rooms, plus partitions_cm.json if it exists."""
+    import skeleton_stage
+    out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
+    E, I, _, _ = skeleton_stage.walls(out)
+    pp = os.path.join(job, "partitions_cm.json")
+    if os.path.exists(pp):
+        P, _, _ = skeleton_stage.add_partitions(E, I, json.load(open(pp, encoding="utf-8")))
+        I = skeleton_stage._polys(skeleton_stage.unary_union(list(I) + P))
+    return out, E, I
+
+
+def doors_check(job):
+    """walls (blue) with the interior doors cut and drawn (green leaf + arc / sliding panels, numbered) over work.jpg
+    -> doors_check.jpg; returns the engine's issues."""
+    import skeleton_stage as K
+    out, E, I = _model_walls(job)
+    D = json.load(open(os.path.join(job, "doors_int_cm.json"), encoding="utf-8"))
+    E, I, placed, issues = K.place_doors_int(E, I, D)
+    H = _H(job); im = Image.open(os.path.join(job, "work.jpg")).convert("RGBA")
+    lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(lay); f = _font(max(12, im.width // 90))
+    for g in list(E) + list(I):
+        mk = Image.new("L", im.size, 0); md = ImageDraw.Draw(mk)
+        md.polygon([tuple(p) for p in _tf(H, list(g.exterior.coords))], fill=80)
+        for h in g.interiors:
+            md.polygon([tuple(p) for p in _tf(H, list(h.coords))], fill=0)
+        lay.paste(Image.new("RGBA", im.size, (40, 90, 230, 255)), (0, 0), mk)
+    for k, (d, p0, p1, n, t) in enumerate(placed):
+        for pl in K.door_geom(d, p0, p1, n, t):
+            dr.line([tuple(p) for p in _tf(H, pl)], fill=(0, 170, 60, 255), width=3)
+        c = _tf(H, [((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)])[0]; dr.text((c[0] + 4, c[1] + 4), f"{k + 1}", fill=(0, 130, 40, 255), font=f)
+    Image.alpha_composite(im, lay).convert("RGB").save(os.path.join(job, "doors_check.jpg"), quality=90)
+    return issues
+
+
 def partitions_check(job):
     """The walls the model already has (from the rooms: blue) and the partitions read from the image (magenta, numbered),
     over work.jpg -> partitions_check.jpg, for the visual check in prompts/read-partitions.md."""
@@ -418,6 +527,12 @@ if __name__ == "__main__":
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))
+    elif a[0] == "fixtures":
+        fixtures_cm(a[1]); [print("WARN", w) for w in fixtures_check(a[1])]; print(os.path.join(a[1], "fixtures_check.jpg"))
+    elif a[0] == "stairs":
+        stairs_cm(a[1]); print(stairs_check(a[1]))
+    elif a[0] == "doors-int":
+        print(len(doors_int_cm(a[1])), "doors"); [print("WARN", w) for w in doors_check(a[1])]; print(os.path.join(a[1], "doors_check.jpg"))
     elif a[0] == "partitions":
         print(len(partitions_cm(a[1])), "partitions"); print(partitions_check(a[1]))
     elif a[0] == "partitions-check":
