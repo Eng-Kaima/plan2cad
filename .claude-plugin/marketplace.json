@@ -1,11 +1,14 @@
 {
   "name": "kaima-md",
-  "owner": { "name": "kaima.md" },
+  "owner": {
+    "name": "kaima.md"
+  },
   "plugins": [
     {
       "name": "plan2cad",
       "source": "./",
       "description": "תוכנית אדריכלית מתמונה → שרטוט DXF לפי שרשראות המידה, עם סנכרון לאוטוקד."
     }
-  ]
+  ],
+  "description": "kaima.md — כלים הנדסיים חינמיים ל-Claude: plan2cad (תוכנית סרוקה → DXF לפי המידות)."
 }
