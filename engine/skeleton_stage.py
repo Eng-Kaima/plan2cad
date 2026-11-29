@@ -75,7 +75,7 @@ def add_partitions(E, I, parts):
     joins are clean 90° corners with nothing sticking out. -> (new partition polygons, [(piece line, t)], issues)"""
     import math
     from shapely.geometry import LineString
-    W = unary_union(list(E) + list(I)); added = []; lines = []; issues = []
+    W = unary_union(list(E) + list(I)); added = []; lines = []; issues = []; fe = []
     for k, q in enumerate(parts):
         a, b, t = list(map(float, q["a"])), list(map(float, q["b"])), float(q.get("t", 10))
         dx, dy = b[0] - a[0], b[1] - a[1]; L = math.hypot(dx, dy)
@@ -105,9 +105,45 @@ def add_partitions(E, I, parts):
                           (a[0] + u[0] * (s1 + (1 if hit1 else 0)), a[1] + u[1] * (s1 + (1 if hit1 else 0)))])
         poly = seg.buffer(t / 2, cap_style=2, join_style=2)
         added.append(poly); lines.append((LineString([(a[0] + u[0] * s0, a[1] + u[1] * s0), (a[0] + u[0] * s1, a[1] + u[1] * s1)]), t))
+        fe.append((not hit0, not hit1))
         W = W.union(poly)
         issues.append(f"מחיצה {k + 1} ({s1 - s0:.0f} ס״מ, עובי {t:g}): אין לה מידה כתובה — מיקום מהתמונה")
+    # corners: a free end that stops near another partition at right angles runs on to the crossing of the centre
+    # lines and past it by half the other's thickness -> flush with the other's outer face (no step at L / T corners)
+    for i in range(len(lines)):
+        for j in range(len(lines)):
+            if i == j:
+                continue
+            (li, ti), (lj, tj) = lines[i], lines[j]
+            ci, cj = list(li.coords), list(lj.coords)
+            ui = _unit(ci[0], ci[1]); uj = _unit(cj[0], cj[1])
+            if abs(ui[0] * uj[0] + ui[1] * uj[1]) > 0.1:
+                continue
+            X = _cross_pt(ci[0], ui, cj[0], uj)
+            if X is None:
+                continue
+            ei = min((0, 1), key=lambda k: math.dist(ci[k], X))
+            sx = (X[0] - cj[0][0]) * uj[0] + (X[1] - cj[0][1]) * uj[1]
+            if not fe[i][ei] or math.dist(ci[ei], X) > ti + tj or not (-tj <= sx <= lj.length + tj):
+                continue
+            sg = 1 if ei == 1 else -1
+            ci[ei] = (X[0] + ui[0] * sg * tj / 2, X[1] + ui[1] * sg * tj / 2)
+            lines[i] = (LineString(ci), ti); added[i] = LineString(ci).buffer(ti / 2, cap_style=2, join_style=2)
+            fe[i] = tuple(False if k == ei else fe[i][k] for k in (0, 1))
     return added, lines, issues
+
+
+def _unit(p, q):
+    L = math.dist(p, q) or 1
+    return ((q[0] - p[0]) / L, (q[1] - p[1]) / L)
+
+
+def _cross_pt(p, u, q, v):
+    det = u[0] * (-v[1]) - u[1] * (-v[0])
+    if abs(det) < 1e-9:
+        return None
+    t = ((q[0] - p[0]) * (-v[1]) - (q[1] - p[1]) * (-v[0])) / det
+    return (p[0] + u[0] * t, p[1] + u[1] * t)
 
 
 def partition_dims(msp, lines, W):
@@ -136,7 +172,7 @@ def partition_dims(msp, lines, W):
             seen.append(key)
             ang = math.degrees(math.atan2(n[1], n[0]))
             dim = msp.add_linear_dim(base=(m[0] + u[0] * min(40, L / 3), m[1] + u[1] * min(40, L / 3)), p1=f, p2=(q.x, q.y),
-                                     angle=ang, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS"})
+                                     angle=ang, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS-MEAS"})
             dim.render(); hs.append(dim.dimension.dxf.handle)
     return hs
 
@@ -481,6 +517,8 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
     dplaced = []
     if doors_int:
         E, I, dplaced, dis = place_doors_int(E, I, doors_int); issues += dis
+    if "A-ANNO-DIMS-MEAS" not in doc.layers:  # dimensions measured from the image (no written value): their own layer, can be turned off
+        doc.layers.add("A-ANNO-DIMS-MEAS", color=8)
     if "P2C-CHECK" not in doc.layers:
         doc.layers.add("P2C-CHECK", color=1)
     cat["check"] = [cad.add_closed(msp, list(p.exterior.coords)[:-1], "P2C-CHECK").dxf.handle for p in U]

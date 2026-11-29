@@ -431,7 +431,25 @@ def test_fixtures_snap_and_standard():
     assert sum("גודל לא סטנדרטי" in i for i in m["issues"]) == 1
 
 
+def test_partitions_l_corner_and_measured_layer():
+    """round 4 prep: two partitions read as an L (free ends near each other) join flush — one polygon, 6 corners, no
+    step; measured dimensions go to their own layer A-ANNO-DIMS-MEAS (Yaakov: option ג)"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8"))
+    E, I, _, _ = K.walls(out)
+    P, L, _ = K.add_partitions(E, I, [{"a": [650, 100], "b": [650, 297], "t": 10}, {"a": [656, 302], "b": [750, 302], "t": 10}])
+    U = unary_union(P).simplify(0.01)
+    assert U.geom_type == "Polygon" and len(U.exterior.coords) - 1 == 6, list(U.exterior.coords)
+    d = tempfile.mkdtemp(); K.run(out, d, "t", partitions=[{"a": [680, 10], "b": [680, 440], "t": 10}])
+    msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
+    meas = msp.query('DIMENSION[layer=="A-ANNO-DIMS-MEAS"]')
+    assert len(meas) == 2 and all(dm.dxf.layer == "A-ANNO-DIMS-MEAS" for dm in meas)
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer]:
         t()
         print("ok", t.__name__)

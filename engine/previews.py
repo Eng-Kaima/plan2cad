@@ -23,6 +23,8 @@ def main(dxf, out_dir, frame_json):
     shown, res = set(ALWAYS), {}
     for key, layer in CATS:
         shown.add(layer)
+        if key == "dims":
+            shown.add("A-ANNO-DIMS-MEAS")
         f = od / f"preview_{key}.png"
         render.render(dxf, str(f), layer, layers=set(shown))
         res[key] = str(f)

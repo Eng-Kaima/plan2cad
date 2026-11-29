@@ -58,6 +58,7 @@ description: This skill should be used when the user starts or continues a plan2
 אחרי שהלקוח אישר את שלב 0: `python engine/skeleton_stage.py <job>/rooms.json <job>/draw <job_id> [sections.json]` → `work.dxf` + `model.json` (`categories`, `issues`, `counts`).
 - נותן מיד: קירות חוץ (`wall_ext`), מחיצות (`wall_int`), רצפה/תקרה (`slab`), מידות (`dims`), טקסטים (`text`), חתכים (`sections`). הקטגוריות בכלי עוברות לפי הסדר, כל אחת `ready` לאישור — מאותו קובץ.
 - `issues` → `note` של הקטגוריה הרלוונטית (שטח שלא סומן, קיר חוץ חסר, מידה שהמודל סוטה ממנה). **המידה הכתובה היא המקור גם בפנים** — DIMENSION מציג את הערך הכתוב; סטייה מסומנת, לא מוסתרת.
+- **מידות נמדדות** (מהתמונה, אין ערך כתוב) — בשכבה נפרדת `A-ANNO-DIMS-MEAS` (אפשר לכבות); מידות כתובות — `A-ANNO-DIMS`.
 - **מחיצות בלי מידה** (`wall_int`): `prompts/read-partitions.md` (בדיקה חזותית → `partitions.json` → `read_plan.py partitions` → `skeleton_stage --partitions`). מחיצה שנקראה מהתמונה מקבלת מידות נמדדות ומסומנת ללקוח.
 - **דלתות פנים ומעברים** (`door_int`): `prompts/read-doors-int.md` (אחרי המחיצות) → `doors_int.json` → `read_plan.py doors-int` (בדיקה חזותית) → `skeleton_stage --doors-int`.
 - **מדרגות** (`stairs`): `prompts/read-stairs.md` → `stairs.json` → `read_plan.py stairs` (בדיקה חזותית) → `skeleton_stage --stairs`. השלחים במרווח שווה לפי מספר הרומים.
