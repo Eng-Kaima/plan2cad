@@ -1,0 +1,56 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>plan2cad</title>
+<style>
+@font-face{font-family:A;src:url(Assistant_400Regular.ttf);font-weight:400}
+@font-face{font-family:A;src:url(Assistant_600SemiBold.ttf);font-weight:600}
+@font-face{font-family:A;src:url(Assistant_700Bold.ttf);font-weight:700}
+@font-face{font-family:A;src:url(Assistant_800ExtraBold.ttf);font-weight:800}
+@page{size:A4;margin:0}
+:root{--t:#0e9f6e;--td:#0F2537;--tl:#e8f6f0;--ink:#1d2b2c;--mut:#5b6b6c}
+*{box-sizing:border-box}
+body{margin:0;font-family:A,sans-serif;color:var(--ink);background:#fff}
+.page{width:210mm;height:297mm;padding:16mm 17mm 12mm;position:relative;overflow:hidden}
+.bar{position:absolute;inset:0 0 auto 0;height:5mm;background:var(--t)}
+header{display:flex;justify-content:space-between;align-items:center;margin-top:3mm}
+.wm{direction:ltr;text-align:left;line-height:1}.wm b{font-size:26pt;font-weight:800;color:var(--td)}.wm i{font-style:normal;font-size:26pt;font-weight:800;color:var(--t)}.wm small{display:block;direction:rtl;text-align:right;font-size:9.5pt;color:var(--mut);margin-top:1.5mm;font-weight:600}
+.prod{display:flex;align-items:center;gap:4mm;direction:ltr}
+.prod img{height:15mm;border-radius:3mm}
+.prod b{font-size:30pt;font-weight:800;color:var(--td);letter-spacing:-.5pt}
+h1{font-size:23pt;font-weight:800;margin:9mm 0 2mm;color:var(--td);line-height:1.15}
+.lead{font-size:12.5pt;color:var(--mut);margin:0 0 7mm;line-height:1.5}
+h2{font-size:13.5pt;font-weight:800;color:var(--t);margin:6mm 0 2.5mm;display:flex;align-items:center;gap:2.5mm}
+h2 span{background:var(--t);color:#fff;border-radius:50%;width:7mm;height:7mm;display:inline-flex;align-items:center;justify-content:center;font-size:11pt}
+ul,ol{margin:0;padding-inline-start:6mm;font-size:11.5pt;line-height:1.6}
+li{margin:.6mm 0}
+code,.cmd{font-family:Consolas,"DejaVu Sans Mono",monospace;direction:ltr;unicode-bidi:isolate}
+.addr{display:block;width:fit-content;margin:1.5mm 0 1mm;direction:ltr;font-family:Consolas,"DejaVu Sans Mono",monospace;font-size:13pt;font-weight:700;background:var(--tl);color:var(--td);border:1px dashed var(--t);border-radius:1.5mm;padding:1.5mm 4mm}
+.cmd{display:block;text-align:left;background:var(--tl);border-inline-start:1.2mm solid var(--t);padding:3mm 4mm;font-size:11pt;line-height:1.7;border-radius:1.5mm;margin:1mm 0 1.5mm;color:var(--td)}
+code{background:var(--tl);padding:0 1.2mm;border-radius:1mm;font-size:10.5pt}
+.grid{display:grid;grid-template-columns:1fr 44mm;gap:8mm;align-items:start}
+.qr{text-align:center;font-size:9.5pt;color:var(--mut)}
+.qr img{width:40mm;display:block;margin:0 auto 1.5mm;border:1px solid #d3e6de;border-radius:2mm;padding:1.5mm}
+.qr a{color:var(--td);font-weight:600;direction:ltr;unicode-bidi:isolate;text-decoration:none;font-size:8pt;white-space:nowrap}
+.note{margin-top:6mm;background:#f6f9f9;border-radius:2mm;padding:3.5mm 4.5mm;font-size:10.5pt;color:var(--mut);line-height:1.55}
+.note b{color:var(--ink)}
+footer{position:absolute;bottom:10mm;left:17mm;right:17mm;display:flex;justify-content:space-between;font-size:9pt;color:var(--mut);border-top:1px solid #d3e6de;padding-top:2.5mm}
+footer b{color:var(--td)}
+</style></head><body><div class="page"><div class="bar"></div>
+<header><div class="wm"><b>kaima</b><i>.md</i><small>כלי AI בהתאמה אישית</small></div><div class="prod"><img src="icon.png" alt=""><b>plan2cad</b></div></header>
+<h1>מתמונת תוכנית לשרטוט DXF מדויק</h1>
+<p class="lead">מעלים סריקה של תוכנית אדריכלית, ו-Claude משרטט אותה לפי המידות הכתובות — שלב אחר שלב, באישורכם, עם סנכרון לאוטוקד דרך Google Drive.</p>
+<h2><span>1</span>מה צריך</h2>
+<ul><li>אפליקציית <b>Claude לדסקטופ</b> עם <b>Cowork</b> (מומלץ מנוי Max)</li>
+<li>מחבר <b>Google Drive</b> מחובר (במסך המחברים — Connectors)</li>
+<li>לעריכה באמצע העבודה: Google Drive לדסקטופ + אוטוקד (גם LT)</li></ul>
+<h2><span>2</span>התקנה — פעם אחת, מהמסך</h2>
+<ol><li>באפליקציה: <b>Cowork ← Customize ← Plugins</b></li>
+<li>לוחצים <b>Add marketplace</b> ומזינים את הכתובת:<span class="addr">Eng-Kaima/plan2cad</span></li>
+<li>ברשימה שנפתחת — לוחצים <b>Install</b> ליד <b>plan2cad</b>.</li></ol>
+<h2><span>3</span>עבודה</h2>
+<ol><li>פותחים <b>משימה חדשה ב-Cowork</b> וכותבים <code>plan2cad</code> — מקבלים קישור לכלי. משימה אחת לכל תוכנית.</li>
+<li>בכלי: <b>העלה תמונה/PDF</b> (עדיף סריקה ברזולוציה טובה). שלב 0 — קונטור וחללים — כ-10–15 דקות.</li>
+<li>לכל קטגוריה: <b>מאשר</b> / <b>הערות</b> (טקסט + צילום מסך, Ctrl+V) / <b>ערכתי באוטוקד</b>.</li>
+<li>השרטוט נשמר בתיקייה <code>plan2cad</code> בדרייב כ-<code>work_vN.dxf</code> — נפתח ישר באוטוקד.</li></ol>
+<div class="note"><b>העיקרון:</b> המידה הכתובה קובעת — גם בפנים. ממחשבים את התוכנית בלבד, בלי תוספות. מה שנמדד מהתמונה (מחיצות בלי מידה, רוחבי פתחים) מסומן לבדיקה ובשכבה נפרדת.<br>
+<b>עלות:</b> עבודה מלאה — כ-15 דולר לפי מחירון ה-API; במנוי Pro העבודה עשויה להיעצר עד חידוש המכסה.</div>
+<footer><span>רישיון Apache-2.0 · <b>kaima.md</b></span><span>github.com/Eng-Kaima/plan2cad</span></footer>
+</div></body></html>
