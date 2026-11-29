@@ -25,12 +25,31 @@ description: This skill should be used when the user starts or continues a plan2
 5. כתוב `plan2cad/job` במסד הכלי: `{id, jobName:id, provider, folder_id, root_folder_id, files:{}, step:"trace"}` (`step` חייב להיות ערך שהכלי מכיר: `trace` / `draw` / `layers`).
 6. סיים את התור.
 
+## חלוקת עבודה — הסשן הזה הוא מנתב בלבד (חובה)
+העלות של עבודה נקבעת בעיקר מגודל ההקשר של הסשן הזה: כל לחיצה בכלי קוראת אותו מחדש. לכן **הסשן הראשי לא קורא תמונות ולא מריץ את המנוע** — כל העבודה הכבדה של פקודה עוברת ל**סוכן משנה אחד** (Agent, `general-purpose`, חזית) עם הקשר נקי, שמחזיר קובץ תוצאה קטן.
+- **בסשן הראשי מותר:** ArtifactData (המסד), `Artifact read` של נכס לקובץ מקומי (רק הנתיב חוזר), העלאת קבצים (assets / דרייב — לפי נתיב), קריאת קובץ התוצאה (JSON קטן). **אסור:** Read של תמונה, חיתוך, `read_plan`, `skeleton_stage`, קריאת קבצי JSON גדולים.
+- **התדריך לסוכן** (תבנית — מלא את הסוגריים):
+  ```
+  plan2cad worker. CLAUDE_PLUGIN_ROOT=<root>. Job folder J=<path> (all earlier files are there).
+  Command: <cmd>. Client input: <feedback text / choices / local paths of attached images, or "none">.
+  Do exactly what SKILL.md (<root>/skills/plan2cad/SKILL.md) says for this command — sections
+  "קריאת התמונה" / "קטגוריות השרטוט" and the prompts/ files they name, including every visual check.
+  Never read examples/. Then run engine/previews.py (frame from J/frame.json if it exists).
+  Write J/out/<cmd_id>.json: {"result": "<one Hebrew line for the client>",
+    "job": {<fields of plan2cad/job to set: outline, outlineEta, frame, hebFont, …>},
+    "stages": {"<key>": {"status": "...", "note": "..."}},
+    "previews": {"<key>": "<png path>"}, "work_dxf": "<path or null>", "bg": "<jpg path or null>"}
+  Reply only with that file's path.
+  ```
+- **אחרי שהסוכן חוזר:** קרא את `out/<cmd_id>.json` → העלה את `previews` ו-`bg` (Artifact, `asset:true`, `file_paths` — קריאה אחת) → `work_dxf` לדרייב (סעיף 5 למטה) → **batch אחד** של ArtifactData: `job`, `stages/<key>` (עם `previewAssetId`), `cmds/<id>.local`. שורה אחת בצ'אט.
+- פקודה קלה שאין בה עבודת מנוע (`stage:<key>:approved` בלי שינוי בשרטוט) — בלי סוכן: עדכון סטטוס בלבד.
+
 ## בכל התעוררות
 ההתעוררות היא תגובה ל-Claude מהכלי, בנוסח `plan2cad cmd <id>: <cmd>`. אל תענה בשרשור התגובות ואל תפתור אותו — התשובה היא במסד.
 1. קרא (ArtifactData) `plan2cad/job`, `plan2cad/job/stages`, ו-`cmds` שאין להן `local`.
    הכלי שולח את התגובה **לפני** שהוא כותב את הפקודה ולפני שההעלאה מסתיימת: אם `cmds` עדיין ריק או `job.source` עוד לא קיים — בדוק שוב כל 10 שניות, עד 2 דקות (זו ההמתנה היחידה המותרת).
 2. לכל פקודה: `update` → `local:{status:"working"}`; בצע; `update` → `local:{status:"done"|"error", result:"<שורה>", t_done:<ms>}`. כל כתיבה עם `if_version`. הכלי מציג רק את `local`.
-3. `cmd` הוא רמז; המצב האמיתי הוא במסד — פעל לפי טבלת "מה השתנה במסד" ב-`prompts/04-client-run.md`:
+3. העבודה עצמה — בסוכן משנה (ר' "חלוקת עבודה"). `cmd` הוא רמז; המצב האמיתי הוא במסד — פעל לפי טבלת "מה השתנה במסד" ב-`prompts/04-client-run.md`:
    | cmd | משמעות |
    |---|---|
    | `source` | הועלתה תמונה (`job.source.assetId`) → **קריאה** (ר' למטה) → שלב 0. בתחילתו כתוב `job.outlineEta = {startedAt, estSec:720}` |
@@ -40,7 +59,7 @@ description: This skill should be used when the user starts or continues a plan2
    | `layers:apply_requested` | החלת שכבות → `final.dxf` |
    | `change:<cat>:<adopt\|restore>` | החלטה על שינוי שזוהה בקובץ |
 4. `self_fixed` ("ערכתי באוטוקד"): בלי COM. `download_file_content` לגרסה האחרונה (`store.latest(job,"work")["file_id"]`) → `ezdxf.readfile` → עדכון המודל לפי handle (`engine/outline_stage.py read` וכו') → המשך כרגיל.
-5. אחרי כל שינוי במודל: `engine` → `work.dxf` בתיקיית ה-scratchpad → `store.plan_put(job,"work")` → `create_file` עם `store.gdrive.create_file_args` → `store.record_put` → `job.localHint = store.local_hint(job)` → שמור `job` במסד. הכפתור "פתח באוטוקד" בכלי מעתיק את הנתיב הזה.
+5. אחרי כל שינוי במודל (הסוכן מחזיר `work_dxf`): `work.dxf` בתיקיית ה-scratchpad → `store.plan_put(job,"work")` → `create_file` עם `store.gdrive.create_file_args` → `store.record_put` → `job.localHint = store.local_hint(job)` → שמור `job` במסד. הכפתור "פתח באוטוקד" בכלי מעתיק את הנתיב הזה.
 6. סיים את התור. בצ'אט — שורה אחת לכל פקודה.
 
 ## קריאת התמונה (שלב 0) — Claude קורא, הקוד בודק
