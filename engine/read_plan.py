@@ -485,7 +485,43 @@ def extras_check(job):
     G += [rect(b) for _, _, b in K.place_furniture(ld("furniture") or [], W)]
     if ld("kitchen"):
         C, it, _ = K.place_kitchen(ld("kitchen"), W); G += [rect(b) for b in C] + [rect(b) for _, b in it]
+    for bal in (ld("balconies") or []):
+        G.append(list(bal["outline"]) + [bal["outline"][0]]); G += [[pw["a"], pw["b"]] for pw in bal.get("parapets", [])]
     return _overlay(job, list(E) + list(I), G, "extras_check.jpg")
+
+
+def drawing_check(job, dxf=None, name="drawing_check.jpg"):
+    """the whole work.dxf over the photo (walls blue, everything else green, dimensions left out) -> drawing_check.jpg:
+    one look tells whether the drawing sits on the plan."""
+    import ezdxf
+    from shapely.geometry import Polygon
+    doc = ezdxf.readfile(dxf or os.path.join(job, "draw", "work.dxf")); msp = doc.modelspace()
+    walls, G = [], []
+    def add(e):
+        t = e.dxftype()
+        if t == "LWPOLYLINE":
+            P = [tuple(p[:2]) for p in e.get_points()]
+            if e.dxf.layer in ("A-WALL-EXTR", "A-WALL-INTR") and len(P) > 2:
+                walls.append(Polygon(P)); return
+            G.append(P + ([P[0]] if e.closed else []))
+        elif t == "LINE":
+            G.append([tuple(e.dxf.start)[:2], tuple(e.dxf.end)[:2]])
+        elif t in ("ARC", "CIRCLE", "ELLIPSE"):
+            try:
+                G.append([tuple(v)[:2] for v in e.flattening(2)])
+            except Exception:
+                pass
+    for e in msp:
+        if e.dxftype() == "INSERT":
+            for v in e.virtual_entities():
+                add(v)
+        elif e.dxftype() not in ("DIMENSION", "TEXT", "HATCH"):
+            add(e)
+    from shapely.ops import unary_union
+    W = unary_union([w.buffer(0) for w in walls])  # rings: outer + inner polylines -> the wall mass
+    walls = [g for g in getattr(W, "geoms", [W])]
+    ext = [w for w in walls]
+    return _overlay(job, ext, G, name)
 
 
 def _model_walls(job):
@@ -572,8 +608,10 @@ if __name__ == "__main__":
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))
+    elif a[0] == "drawing-check":
+        print(drawing_check(a[1]))
     elif a[0] == "extras":
-        for n in ("columns", "wall_view", "furniture", "kitchen"):
+        for n in ("columns", "wall_view", "furniture", "kitchen", "balconies"):
             if os.path.exists(os.path.join(a[1], n + ".json")):
                 extras_cm(a[1], n)
         print(extras_check(a[1]))

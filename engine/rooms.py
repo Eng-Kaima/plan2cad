@@ -104,7 +104,8 @@ def rooms_and_gaps(d, pos):
     for r in d["rooms"]:
         x0, x1 = sorted((pos[r["x"][0]], pos[r["x"][1]])); y0, y1 = sorted((pos[r["y"][0]], pos[r["y"][1]]))
         R.append({"id": r["id"], "name": r["name"], "poly": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
-                  "w": round(x1 - x0), "h": round(y1 - y0), "area": round((x1 - x0) * (y1 - y0) / 1e4, 2), "open": r.get("open", [])})
+                  "w": round(x1 - x0), "h": round(y1 - y0), "area": round((x1 - x0) * (y1 - y0) / 1e4, 2), "open": r.get("open", []),
+                  **({"group": r["group"]} if r.get("group") else {})})
     G = []
     for a, b in itertools.combinations(R, 2):
         (ax0, ay0), (ax1, ay1) = a["poly"][0], a["poly"][2]; (bx0, by0), (bx1, by1) = b["poly"][0], b["poly"][2]

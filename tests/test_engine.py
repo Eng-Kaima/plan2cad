@@ -428,7 +428,7 @@ def test_fixtures_snap_and_standard():
     wc, bs = I["P2C-WC-40x70"], I["P2C-BASIN-50x40"]
     assert abs(wc.dxf.insert.y - 457) < 0.5 and wc.dxf.rotation == 180 and wc.dxf.layer == "A-FLOR-PFIX"
     assert abs(bs.dxf.insert.x - 19.4) < 0.5 and bs.dxf.rotation == -90
-    assert sum("גודל לא סטנדרטי" in i for i in m["issues"]) == 1
+    assert sum("כפי שמצויר" in i for i in m["issues"]) == 1  # the shower keeps its drawn 60×50
 
 
 def test_partitions_l_corner_and_measured_layer():
@@ -455,7 +455,7 @@ def test_columns_view_furniture_kitchen():
     import json, tempfile, ezdxf, skeleton_stage as K
     ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
-    K.run(out, d, "t", columns=[{"p": [818, 100], "q": [843, 122]}], wall_view=[{"pts": [[600, 300], [700, 302]]}],
+    K.run(out, d, "t", columns=[{"p": [818, 100], "q": [843, 122]}], wall_view=[{"pts": [[600, 300], [700, 302]], "dashed": True}, {"pts": [[600, 350], [700, 350]]}],
           furniture=[{"type": "bed", "shape": "rect", "p": [560, 30], "q": [720, 230]}],
           kitchen={"counters": [{"p": [850, 25], "q": [1110, 88]}], "items": [{"type": "stove", "p": [1000, 30], "q": [1060, 80]}]})
     msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
@@ -464,10 +464,29 @@ def test_columns_view_furniture_kitchen():
     assert pts("A-FURN")[0][0] == (560, 20)                       # moved 10 down onto the wall face
     assert pts("A-FLOR-CASE")[0] == [(841, 20), (1101, 20), (1101, 80), (841, 80)]
     wv = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-WALL-PRHT"]
-    assert len(wv) == 1 and wv[0].dxf.linetype == "HIDDEN" and len(msp.query('CIRCLE[layer=="A-FLOR-CASE"]')) == 4
+    assert [e.dxf.linetype for e in wv] == ["HIDDEN", "BYLAYER"] and len(msp.query('CIRCLE[layer=="A-FLOR-CASE"]')) == 4  # above: dashed; seen below: solid
+
+
+def test_balcony_group_and_stairs_clip():
+    """round 4: a balcony outside the outline is drawn (edge on A-FLOR-OTLN, parapet on A-WALL-EXTR); an L room of two
+    rectangles in one group gets one name; stair lines are clipped at the walls"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
+    out["rooms"][2]["group"] = out["rooms"][3]["group"] = "g1"; out["rooms"][3]["name"] = out["rooms"][2]["name"]
+    K.run(out, d, "t", balconies=[{"outline": [[0, 477], [400, 477], [400, 600], [0, 600]], "parapets": [{"a": [5, 600], "b": [395, 600], "t": 10}]}],
+          stairs={"flights": [], "lines": [[[100, 100], [100, 700]]]})
+    msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
+    otl = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-FLOR-OTLN"]
+    assert len(otl) == 2
+    assert any(abs(min(p[1] for p in e.get_points()) - 595) < 1 for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-WALL-EXTR")
+    names = [t.dxf.text for t in msp.query("TEXT") if t.dxf.layer == "A-ANNO-TEXT"]
+    assert len(names) == len(out["rooms"]) - 1
+    st = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-FLOR-STRS"]
+    assert st and all(20 - 1 <= p[1] <= 457 + 1 for e in st for p in e.get_points())  # inside the free space only
 
 
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip]:
         t()
         print("ok", t.__name__)

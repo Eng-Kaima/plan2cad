@@ -5,7 +5,7 @@ as thick as the written chain says; lines no chain reaches are reported (warning
 
 Walls:  outline − rooms = wall mass. Rooms closed over gaps <= GAP_MAX form the "core"; wall mass outside the core touches
         the outline -> exterior walls (A-WALL-EXTR); wall mass inside the core -> partitions (A-WALL-INTR).
-usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json] [--partitions=partitions_cm.json] [--doors-int=doors_int_cm.json] [--stairs=stairs_cm.json] [--fixtures=fixtures_cm.json] [--columns=…] [--wall-view=…] [--furniture=…] [--kitchen=…]
+usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json] [--partitions=partitions_cm.json] [--doors-int=doors_int_cm.json] [--stairs=stairs_cm.json] [--fixtures=fixtures_cm.json] [--columns=…] [--wall-view=…] [--furniture=…] [--kitchen=…] [--balconies=…]
 """
 import json, math, os, sys
 import ezdxf
@@ -423,8 +423,8 @@ def place_fixtures(fixtures, W):
         else:
             wm, dm = xb - xa, yb - ya; nrm = (0, -1 if dy > 0 else 1)
         cand = min(FIXTURES[typ], key=lambda s: abs(s[0] - wm) + abs(s[1] - dm))
-        std = abs(cand[0] - wm) <= .25 * cand[0] and abs(cand[1] - dm) <= .25 * cand[1]
-        w, d = cand if std else (round(wm), round(dm))
+        std = abs(cand[0] - wm) <= 6 and abs(cand[1] - dm) <= 6  # the drawn size wins; a standard only cleans reading noise
+        w, d = cand if std else (int(5 * round(wm / 5)), int(5 * round(dm / 5)))
         back = (cx - nrm[0] * dm / 2, cy - nrm[1] * dm / 2)  # middle of the back side as read
         ray_end = (back[0] - nrm[0] * 20, back[1] - nrm[1] * 20)
         from shapely.geometry import LineString
@@ -438,7 +438,7 @@ def place_fixtures(fixtures, W):
         rot = {(0, 1): 0, (0, -1): 180, (1, 0): -90, (-1, 0): 90}[nrm]
         res.append((typ, (w, d), back, rot, std))
         if not std:
-            issues.append(f"{FIX_NAME[typ]} {k + 1}: גודל לא סטנדרטי ({w}×{d}) — נמדד מהתמונה")
+            issues.append(f"{FIX_NAME[typ]} {k + 1}: {w}×{d} כפי שמצויר (לא גודל סטנדרטי)")
     return res, issues
 
 
@@ -574,7 +574,7 @@ def auto_sections(V, W=None, clear=40, cross_max=70):
     return [{"label": "A", "pts": [[x0 - m, my], [x1 + m, my]]}, {"label": "B", "pts": [[mx, y0 - m], [mx, y1 + m]]}]
 
 
-def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None, partitions=None, doors_int=None, stairs=None, fixtures=None, columns=None, wall_view=None, furniture=None, kitchen=None):
+def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None, partitions=None, doors_int=None, stairs=None, fixtures=None, columns=None, wall_view=None, furniture=None, kitchen=None, balconies=None):
     os.makedirs(od, exist_ok=True)
     doc = cad.new_doc(job_id); setup(doc, hebmode); msp = doc.modelspace()
     cat = {}
@@ -611,8 +611,15 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
             issues.append(f"{'חלון' if o['type'] == 'window' else 'דלת'} בקיר {o['edge']} ({o['s']:.0f}–{o['e']:.0f}): "
                           + ("רוחב לא כתוב — נמדד מהתמונה" if o.get("written") is None else "קריאה לא ודאית"))
     cat["door_int"] = [h for d, p0, p1, n, t in dplaced for h in draw_door_int(msp, d, p0, p1, n, t)]
-    cat["stairs"] = [msp.add_lwpolyline([tuple(map(float, p)) for p in pl], dxfattribs={"layer": "A-FLOR-STRS", **({"linetype": "HIDDEN"} if dsh else {})}).dxf.handle
-                     for pl, dsh in (zip(stairs_geom(stairs), stairs_dashed(stairs)) if stairs else [])]
+    cat["stairs"] = []
+    if stairs:  # clipped to the free space inside the outline (no tread / winder line through a wall)
+        from shapely.geometry import LineString as _LS
+        free = Polygon(out["vertices"]).buffer(0).difference(unary_union(list(E) + list(I)))
+        for pl, dsh in zip(stairs_geom(stairs), stairs_dashed(stairs)):
+            x = _LS([tuple(map(float, p_)) for p_ in pl]).intersection(free.buffer(0.5))
+            for g in getattr(x, "geoms", [x]):
+                if g.geom_type == "LineString" and g.length > 1:
+                    cat["stairs"].append(msp.add_lwpolyline(list(g.coords), dxfattribs={"layer": "A-FLOR-STRS", **({"linetype": "HIDDEN"} if dsh else {})}).dxf.handle)
     if stairs and any(f.get("n_written") is None for f in stairs.get("flights", [])):
         issues.append("מדרגות: מספר השלחים נספר מהתמונה (לא כתוב)")
     cat["sanitary"] = []
@@ -632,8 +639,9 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
         cat["column"].append(cad.add_closed(msp, q, "A-COLS").dxf.handle)
         hh = msp.add_hatch(color=256, dxfattribs={"layer": "A-COLS"}); hh.set_solid_fill(color=256); hh.paths.add_polyline_path(q, is_closed=True)
         cat["column"].append(hh.dxf.handle)
-    cat["wall_view"] = [msp.add_lwpolyline([tuple(map(float, p_)) for p_ in _sq(*ln["pts"]) if len(ln["pts"]) == 2] if len(ln["pts"]) == 2 else [tuple(map(float, p_)) for p_ in ln["pts"]],
-                                           dxfattribs={"layer": "A-WALL-PRHT", "linetype": "HIDDEN"}).dxf.handle for ln in (wall_view or [])]
+    cat["wall_view"] = [msp.add_lwpolyline([tuple(map(float, p_)) for p_ in (_sq(*ln["pts"]) if len(ln["pts"]) == 2 else ln["pts"])],
+                                           dxfattribs={"layer": "A-WALL-PRHT", **({"linetype": "HIDDEN"} if ln.get("dashed") else {})}).dxf.handle
+                        for ln in (wall_view or [])]  # seen below the cut = thin solid; above it = dashed
     Wall = unary_union(list(E) + list(I))
     cat["furniture"] = []
     for typ, shape, b in place_furniture(furniture or [], Wall):
@@ -661,6 +669,16 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
                 cat["kitchen"].append(cad.add_closed(msp, [(b[0] + m, b[1] + m), (b[2] - m, b[1] + m), (b[2] - m, b[3] - m), (b[0] + m, b[3] - m)], "A-FLOR-CASE").dxf.handle)
     cat["wall_int"] = [cad.add_closed(msp, list(p.exterior.coords)[:-1], "A-WALL-INTR").dxf.handle for p in I]
     cat["slab"] = [cad.add_closed(msp, out["vertices"], "A-FLOR-OTLN").dxf.handle]
+    for bal in (balconies or []):  # open-air slabs outside the outline: their edge + parapets / side walls as drawn
+        P = [tuple(map(float, q)) for q in bal["outline"]]
+        cat["slab"].append(cad.add_closed(msp, P, "A-FLOR-OTLN").dxf.handle)
+        for pw in bal.get("parapets", []):
+            a_, b_ = _sq(pw["a"], pw["b"]); t_ = float(pw.get("t") or 10)
+            from shapely.geometry import LineString as _LS
+            g = _LS([a_, b_]).buffer(t_ / 2, cap_style=2, join_style=2).difference(Polygon(out["vertices"]).buffer(0))
+            for q in _polys(g):
+                if q.area > 1:
+                    cat["wall_ext"].append(cad.add_closed(msp, list(q.exterior.coords)[:-1], "A-WALL-EXTR").dxf.handle)
     place = dim_places(out); dims = []
     for c in out.get("chains", []):
         at = place[c["id"]]
@@ -679,7 +697,11 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
     dims += partition_dims(msp, plines, unary_union(list(E) + list(I)))
     cat["dims"] = dims
     texts = []
-    for r in out["rooms"]:
+    named = set()
+    for r in sorted(out["rooms"], key=lambda r: -Polygon(r["poly"]).area):  # an L room = rectangles of one group: one name, in the largest
+        if r.get("group") and r["group"] in named:
+            continue
+        named.add(r.get("group"))
         P = Polygon(r["poly"]); c = P.representative_point().coords[0]
         t = msp.add_text(heb.encode(r["name"], hebmode), height=TXT_H * 1.3, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})
         t.set_placement(c, align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
@@ -713,5 +735,5 @@ if __name__ == "__main__":
     fx = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--fixtures=")), None)
     ld = lambda k: next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith(f"--{k}=")), None)
     m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm, op, pt, di, sr, fx,
-            ld("columns"), ld("wall-view"), ld("furniture"), ld("kitchen"))
+            ld("columns"), ld("wall-view"), ld("furniture"), ld("kitchen"), ld("balconies"))
     print(json.dumps(m["counts"], ensure_ascii=False)); [print("!", i) for i in m["issues"]]
