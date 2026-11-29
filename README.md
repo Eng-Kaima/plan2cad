@@ -7,7 +7,7 @@
 
 ## דרישות
 - Claude עם Claude Code (סשן ענן).
-- מחבר **Google Drive** מחובר ב-claude.ai, ו-Google Drive לדסקטופ במחשב (לפתיחה באוטוקד). Dropbox — בבדיקה. OneDrive — לא נתמך (מחבר Microsoft 365 קורא בלבד, אין בו כתיבת קבצים).
+- מחבר **Google Drive** מחובר ב-claude.ai, ו-Google Drive לדסקטופ במחשב (לפתיחה באוטוקד). Dropbox ו-OneDrive — לא נתמכים: מחבר Dropbox יוצר רק קובץ טקסט שתוכנו נכתב בתוך הבקשה (אין העלאת קובץ), ומחבר Microsoft 365 קורא בלבד.
 - אוטוקד (גם LT) — לשלב העריכה בלבד.
 
 ## התקנה

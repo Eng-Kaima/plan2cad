@@ -11,7 +11,7 @@ import time
 
 PROVIDERS = {
     "gdrive": {"label": "Google Drive", "write": True, "local_root": r"G:\My Drive"},
-    "dropbox": {"label": "Dropbox", "write": True, "local_root": r"%USERPROFILE%\Dropbox"},
+    "dropbox": {"label": "Dropbox", "write": False, "local_root": r"%USERPROFILE%\Dropbox"},  # connector: inline UTF-8 text only, no file upload (tested)
     "onedrive": {"label": "OneDrive", "write": False, "local_root": r"%USERPROFILE%\OneDrive"},  # connector: no upload seen
 }
 MIME = {"dxf": "application/dxf", "json": "application/json", "jpg": "image/jpeg", "png": "image/png"}
