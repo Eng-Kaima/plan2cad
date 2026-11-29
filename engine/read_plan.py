@@ -382,10 +382,18 @@ def partitions_check(job):
         add = []
     H = _H(job); im = Image.open(os.path.join(job, "work.jpg")).convert("RGBA")
     lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(lay); f = _font(max(12, im.width // 90))
+    def fill(g, rgb, a_fill, a_line):  # a polygon with its holes (an exterior wall ring is one polygon with a hole)
+        mk = Image.new("L", im.size, 0); md = ImageDraw.Draw(mk)
+        md.polygon([tuple(p) for p in _tf(H, list(g.exterior.coords))], fill=a_fill)
+        for h in g.interiors:
+            md.polygon([tuple(p) for p in _tf(H, list(h.coords))], fill=0)
+        lay.paste(Image.new("RGBA", im.size, rgb + (255,)), (0, 0), mk)
+        for ring in [g.exterior] + list(g.interiors):
+            dr.line([tuple(p) for p in _tf(H, list(ring.coords))], fill=rgb + (a_line,), width=2)
     for g in list(E) + list(I):
-        dr.polygon([tuple(p) for p in _tf(H, list(g.exterior.coords))], fill=(40, 90, 230, 70), outline=(40, 90, 230, 200))
+        fill(g, (40, 90, 230), 80, 200)
     for k, g in enumerate(add):
-        Q = _tf(H, list(g.exterior.coords)); dr.polygon([tuple(p) for p in Q], fill=(230, 0, 160, 110), outline=(200, 0, 140, 255))
+        fill(g, (230, 0, 160), 130, 255); Q = _tf(H, list(g.exterior.coords))
         c = np.mean(Q, axis=0); dr.text((c[0] + 4, c[1] - 14), str(k + 1), fill=(160, 0, 110, 255), font=f)
     p = os.path.join(job, "partitions_check.jpg")
     Image.alpha_composite(im, lay).convert("RGB").save(p, quality=90)
