@@ -1,0 +1,268 @@
+{
+ "_doc": "round3 ground floor answer key. cm, y up, origin = outer bottom-left corner. 'dictated' = set by Yaakov in comments.",
+ "client_decisions": [
+  "950 written vs chain 1003: chose 1003 (V_out:0=1003)",
+  "443+130 -> 433+20+120; 20cm exterior wall between porch and living",
+  "porch 278x130 is outside the outline; dashed line above = wall in view (not drawn)",
+  "only the bottom door is a door; the 270 porch opening is a window",
+  "stair room partitions, toilet partition, short partitions left of the toilet, partition between stair flights",
+  "exterior-wall opening behind the closet (niche)",
+  "stair room clear 190 (was 177)",
+  "sections must not run along a wall"
+ ],
+ "exterior_cut_niche": [
+  {
+   "name": "niche behind closet",
+   "cm": [
+    428,
+    204,
+    501,
+    222
+   ]
+  }
+ ],
+ "partitions": [
+  {
+   "name": "kitchen/living partition",
+   "a": [
+    20.0,
+    414.8
+   ],
+   "b": [
+    320.0,
+    414.8
+   ],
+   "t": 10.0,
+   "source": "written (10)",
+   "dictated": false
+  },
+  {
+   "name": "kitchen right wall",
+   "a": [
+    312.8,
+    205.6
+   ],
+   "b": [
+    312.8,
+    409.8
+   ],
+   "t": 14.4,
+   "source": "image",
+   "dictated": false
+  },
+  {
+   "name": "stair top",
+   "a": [
+    419,
+    591.0
+   ],
+   "b": [
+    600,
+    591.0
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "stair left",
+   "a": [
+    424.0,
+    386
+   ],
+   "b": [
+    424.0,
+    491
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "stair bottom L",
+   "a": [
+    419,
+    391.0
+   ],
+   "b": [
+    445,
+    391.0
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "stair bottom R",
+   "a": [
+    495,
+    391.0
+   ],
+   "b": [
+    600,
+    391.0
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "stair mid",
+   "a": [
+    429,
+    486.0
+   ],
+   "b": [
+    524,
+    486.0
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "stub A",
+   "a": [
+    423.0,
+    220
+   ],
+   "b": [
+    423.0,
+    291
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "closet horizontal",
+   "a": [
+    418,
+    242.0
+   ],
+   "b": [
+    511,
+    242.0
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  },
+  {
+   "name": "WC left",
+   "a": [
+    506.0,
+    237
+   ],
+   "b": [
+    506.0,
+    290
+   ],
+   "t": 10,
+   "source": "image (placed), client-requested",
+   "dictated": true
+  }
+ ],
+ "openings": [
+  {
+   "type": "window",
+   "edge": 0,
+   "s": 109.4,
+   "e": 248.6,
+   "width": 139.2,
+   "written": null,
+   "dictated": false,
+   "note": "מטבח, רוחב לא כתוב"
+  },
+  {
+   "type": "door",
+   "edge": 2,
+   "s": 9.7,
+   "e": 74.5,
+   "width": 64.9,
+   "written": null,
+   "dictated": true,
+   "note": "דלת כניסה — אושר ע״י הלקוח"
+  },
+  {
+   "type": "window",
+   "edge": 2,
+   "s": 202.3,
+   "e": 269.2,
+   "width": 67.0,
+   "written": null,
+   "dictated": false,
+   "note": "שירותים — חלון קטן (קווים כפולים בתוך הקיר)"
+  },
+  {
+   "type": "window",
+   "edge": 4,
+   "s": 67.1,
+   "e": 113.9,
+   "width": 46.8,
+   "written": null,
+   "dictated": false,
+   "note": "סלון, רוחב לא כתוב"
+  },
+  {
+   "type": "window",
+   "edge": 8,
+   "s": 3.8,
+   "e": 273.2,
+   "width": 269.4,
+   "written": null,
+   "dictated": true,
+   "note": "לפי הלקוח: חלון (לא דלת)"
+  }
+ ],
+ "outline": [
+  [
+   -0.0,
+   -0.0
+  ],
+  [
+   320.0,
+   -0.0
+  ],
+  [
+   320.0,
+   205.6
+  ],
+  [
+   619.9,
+   205.6
+  ],
+  [
+   619.9,
+   931.0
+  ],
+  [
+   320.0,
+   931.0
+  ],
+  [
+   320.0,
+   1003.0
+  ],
+  [
+   297.6,
+   1003.0
+  ],
+  [
+   297.6,
+   872.8
+  ],
+  [
+   20.0,
+   872.8
+  ],
+  [
+   20.0,
+   1003.0
+  ],
+  [
+   -0.0,
+   1003.0
+  ]
+ ]
+}
