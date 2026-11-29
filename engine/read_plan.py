@@ -6,6 +6,7 @@ prompts/read-chain.md; the result is a chains.json (schema: CHAINS_DOC below). E
 usage:
   python read_plan.py prep  <image> <job_dir> [--rot 0|90|180|270]   -> job_dir/work.jpg, job_dir/overview.jpg
   python read_plan.py crop  <job_dir> <name> <x0> <y0> <x1> <y1> [--k 3] -> job_dir/crops/<name>.png
+  python read_plan.py extras <job>                                  -> columns/wall_view/furniture/kitchen _cm.json + extras_check.jpg
   python read_plan.py fixtures <job>                                -> fixtures_cm.json + fixtures_check.jpg
   python read_plan.py stairs <job>                                  -> stairs_cm.json + stairs_check.jpg
   python read_plan.py doors-int <job>                               -> doors_int_cm.json + doors_check.jpg
@@ -447,6 +448,46 @@ def fixtures_check(job):
     return issues
 
 
+def _px_to_cm(o, Hi):
+    """any key ending in _px (a point or a list of points) -> the same key without _px, in cm."""
+    if isinstance(o, list):
+        return [_px_to_cm(v, Hi) for v in o]
+    if not isinstance(o, dict):
+        return o
+    r = {}
+    for k, v in o.items():
+        if k.endswith("_px"):
+            pts = v if v and isinstance(v[0], (list, tuple)) else [v]
+            cm = [[round(c, 1) for c in q] for q in _tf(Hi, pts)]
+            r[k[:-3]] = cm if v and isinstance(v[0], (list, tuple)) else cm[0]
+        else:
+            r[k] = _px_to_cm(v, Hi)
+    return r
+
+
+def extras_cm(job, name):
+    """<name>.json (columns / wall_view / furniture / kitchen, read in px) -> <name>_cm.json."""
+    Hi = np.linalg.inv(_H(job)); res = _px_to_cm(json.load(open(os.path.join(job, name + ".json"), encoding="utf-8")), Hi)
+    json.dump(res, open(os.path.join(job, name + "_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return res
+
+
+def extras_check(job):
+    """columns, wall in view, furniture, kitchen as the engine places them (green) over the photo -> extras_check.jpg."""
+    import skeleton_stage as K
+    _, E, I = _model_walls(job); G = []
+    ld = lambda n: json.load(open(os.path.join(job, n + "_cm.json"), encoding="utf-8")) if os.path.exists(os.path.join(job, n + "_cm.json")) else None
+    rect = lambda b: [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3]), (b[0], b[1])]
+    if ld("columns"):
+        E, I, cb, _ = K.place_columns(ld("columns"), E, I); G += [rect(b) for b in cb]
+    W = K.unary_union(list(E) + list(I))
+    G += [ln["pts"] for ln in (ld("wall_view") or [])]
+    G += [rect(b) for _, _, b in K.place_furniture(ld("furniture") or [], W)]
+    if ld("kitchen"):
+        C, it, _ = K.place_kitchen(ld("kitchen"), W); G += [rect(b) for b in C] + [rect(b) for _, b in it]
+    return _overlay(job, list(E) + list(I), G, "extras_check.jpg")
+
+
 def _model_walls(job):
     """the walls as skeleton_stage builds them: from the rooms, plus partitions_cm.json if it exists."""
     import skeleton_stage
@@ -531,6 +572,11 @@ if __name__ == "__main__":
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))
+    elif a[0] == "extras":
+        for n in ("columns", "wall_view", "furniture", "kitchen"):
+            if os.path.exists(os.path.join(a[1], n + ".json")):
+                extras_cm(a[1], n)
+        print(extras_check(a[1]))
     elif a[0] == "fixtures":
         fixtures_cm(a[1]); [print("WARN", w) for w in fixtures_check(a[1])]; print(os.path.join(a[1], "fixtures_check.jpg"))
     elif a[0] == "stairs":

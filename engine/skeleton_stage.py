@@ -5,7 +5,7 @@ as thick as the written chain says; lines no chain reaches are reported (warning
 
 Walls:  outline − rooms = wall mass. Rooms closed over gaps <= GAP_MAX form the "core"; wall mass outside the core touches
         the outline -> exterior walls (A-WALL-EXTR); wall mass inside the core -> partitions (A-WALL-INTR).
-usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json] [--partitions=partitions_cm.json] [--doors-int=doors_int_cm.json] [--stairs=stairs_cm.json] [--fixtures=fixtures_cm.json]
+usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json] [--partitions=partitions_cm.json] [--doors-int=doors_int_cm.json] [--stairs=stairs_cm.json] [--fixtures=fixtures_cm.json] [--columns=…] [--wall-view=…] [--furniture=…] [--kitchen=…]
 """
 import json, math, os, sys
 import ezdxf
@@ -442,6 +442,78 @@ def place_fixtures(fixtures, W):
     return res, issues
 
 
+COL_SIZES = [20, 25, 30, 35, 40, 50]   # cm, a column side snaps to the nearest within COL_TOL
+COL_TOL = 5
+COUNTER_D = 60                         # kitchen counter depth, snapped when within 10
+
+
+def _box(p, q):
+    (x0, y0), (x1, y1) = p, q
+    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+
+def snap_to_walls(b, W, tol):
+    """move (not stretch) an axis box so each side that has a wall face within `tol` outside it touches that face."""
+    from shapely.geometry import LineString
+    xa, ya, xb, yb = b; dx = dy = 0.0
+    mx, my = (xa + xb) / 2, (ya + yb) / 2
+    for side, (p0, dirv) in {"l": ((xa, my), (-1, 0)), "r": ((xb, my), (1, 0)), "b": ((mx, ya), (0, -1)), "t": ((mx, yb), (0, 1))}.items():
+        ray = LineString([(p0[0] + dirv[0] * 0.5, p0[1] + dirv[1] * 0.5), (p0[0] + dirv[0] * tol, p0[1] + dirv[1] * tol)])
+        hit = ray.intersection(W)
+        if hit.is_empty:
+            continue
+        d = min(math.dist(p0, c) for g in getattr(hit, "geoms", [hit]) for c in g.coords)
+        if side in "lr" and dx == 0:
+            dx = dirv[0] * d
+        if side in "bt" and dy == 0:
+            dy = dirv[1] * d
+    return xa + dx, ya + dy, xb + dx, yb + dy
+
+
+def place_columns(cols, E, I):
+    """columns.json (cm corners p, q): squared, each side the nearest standard (≤ COL_TOL; else as read, flagged),
+    centred where read; the wall under a column is removed. -> (E, I, [box], issues)"""
+    out, issues = [], []
+    for k, c in enumerate(cols):
+        xa, ya, xb, yb = _box(c["p"], c["q"]); cx, cy = (xa + xb) / 2, (ya + yb) / 2; sz = []
+        for v in (xb - xa, yb - ya):
+            st = min(COL_SIZES, key=lambda s_: abs(s_ - v))
+            sz.append(st if abs(st - v) <= COL_TOL else round(v))
+        if any(v not in COL_SIZES for v in sz):
+            issues.append(f"עמוד {k + 1}: גודל לא סטנדרטי ({sz[0]}×{sz[1]}) — מהתמונה")
+        b = (cx - sz[0] / 2, cy - sz[1] / 2, cx + sz[0] / 2, cy + sz[1] / 2); out.append(b)
+        cut = box(*b)
+        E = [g for p_ in E for g in _polys(p_.difference(cut))]; I = [g for p_ in I for g in _polys(p_.difference(cut))]
+    return [p_ for p_ in E if p_.area > 1], [p_ for p_ in I if p_.area > 1], out, issues
+
+
+def place_furniture(items, W):
+    """furniture.json (type, shape rect|ellipse, corners p, q): squared, moved onto a wall face ≤ 15 cm away. Only
+    what the plan draws (no added furniture). -> [(type, shape, box)]"""
+    return [(f.get("type", ""), f.get("shape", "rect"), snap_to_walls(_box(f["p"], f["q"]), W, 15)) for f in items]
+
+
+def place_kitchen(k, W):
+    """kitchen.json: counters (corners p, q; the back = the side on a wall) — depth snapped to COUNTER_D (≤ 10),
+    back moved onto the wall face (≤ 20); sink / stove items (corners) inside. -> ([counter box], [(type, box)], issues)"""
+    C, items, issues = [], [], []
+    for c in k.get("counters", []):
+        xa, ya, xb, yb = snap_to_walls(_box(c["p"], c["q"]), W, 20)
+        w, h = xb - xa, yb - ya
+        if min(w, h) and abs(min(w, h) - COUNTER_D) <= 10:  # the short side is the depth: keep the wall side fixed
+            from shapely.geometry import LineString
+            if w < h:
+                left_wall = not LineString([(xa - 1, (ya + yb) / 2), (xa - 3, (ya + yb) / 2)]).intersection(W).is_empty
+                xa, xb = (xa, xa + COUNTER_D) if left_wall else (xb - COUNTER_D, xb)
+            else:
+                bot_wall = not LineString([((xa + xb) / 2, ya - 1), ((xa + xb) / 2, ya - 3)]).intersection(W).is_empty
+                ya, yb = (ya, ya + COUNTER_D) if bot_wall else (yb - COUNTER_D, yb)
+        C.append((xa, ya, xb, yb))
+    for it in k.get("items", []):
+        items.append((it["type"], _box(it["p"], it["q"])))
+    return C, items, issues
+
+
 def setup(doc, hebmode="unicode"):
     heb.style(doc, hebmode)
     if "HIDDEN" not in doc.linetypes:
@@ -502,7 +574,7 @@ def auto_sections(V, W=None, clear=40, cross_max=70):
     return [{"label": "A", "pts": [[x0 - m, my], [x1 + m, my]]}, {"label": "B", "pts": [[mx, y0 - m], [mx, y1 + m]]}]
 
 
-def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None, partitions=None, doors_int=None, stairs=None, fixtures=None):
+def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None, partitions=None, doors_int=None, stairs=None, fixtures=None, columns=None, wall_view=None, furniture=None, kitchen=None):
     os.makedirs(od, exist_ok=True)
     doc = cad.new_doc(job_id); setup(doc, hebmode); msp = doc.modelspace()
     cat = {}
@@ -514,6 +586,9 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
     cuts = []
     if openings:
         E, cuts = cut_openings(E, out, openings)
+    cboxes = []
+    if columns:
+        E, I, cboxes, cis = place_columns(columns, E, I); issues += cis
     dplaced = []
     if doors_int:
         E, I, dplaced, dis = place_doors_int(E, I, doors_int); issues += dis
@@ -551,6 +626,39 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
             else:
                 ins = msp.add_blockref(nm, org, dxfattribs={"layer": "A-FLOR-PFIX", "rotation": rot})
             cat["sanitary"].append(ins.dxf.handle)
+    cat["column"] = []
+    for b in cboxes:
+        q = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
+        cat["column"].append(cad.add_closed(msp, q, "A-COLS").dxf.handle)
+        hh = msp.add_hatch(color=256, dxfattribs={"layer": "A-COLS"}); hh.set_solid_fill(color=256); hh.paths.add_polyline_path(q, is_closed=True)
+        cat["column"].append(hh.dxf.handle)
+    cat["wall_view"] = [msp.add_lwpolyline([tuple(map(float, p_)) for p_ in _sq(*ln["pts"]) if len(ln["pts"]) == 2] if len(ln["pts"]) == 2 else [tuple(map(float, p_)) for p_ in ln["pts"]],
+                                           dxfattribs={"layer": "A-WALL-PRHT", "linetype": "HIDDEN"}).dxf.handle for ln in (wall_view or [])]
+    Wall = unary_union(list(E) + list(I))
+    cat["furniture"] = []
+    for typ, shape, b in place_furniture(furniture or [], Wall):
+        if shape == "ellipse":
+            rx, ry = (b[2] - b[0]) / 2, (b[3] - b[1]) / 2; c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+            e = msp.add_ellipse(c, major_axis=(rx, 0) if rx >= ry else (0, ry), ratio=min(rx, ry) / max(rx, ry), dxfattribs={"layer": "A-FURN"})
+        else:
+            e = cad.add_closed(msp, [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], "A-FURN")
+        cat["furniture"].append(e.dxf.handle)
+    cat["kitchen"] = []
+    if kitchen:
+        C, items, kis = place_kitchen(kitchen, Wall); issues += kis
+        for b in C:
+            cat["kitchen"].append(cad.add_closed(msp, [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], "A-FLOR-CASE").dxf.handle)
+        for typ, b in items:
+            q = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
+            cat["kitchen"].append(cad.add_closed(msp, q, "A-FLOR-CASE").dxf.handle)
+            c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); w, h = b[2] - b[0], b[3] - b[1]
+            if typ == "stove":
+                r = min(w, h) / 6
+                for fx_, fy_ in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    cat["kitchen"].append(msp.add_circle((c[0] + fx_ * w / 4, c[1] + fy_ * h / 4), r, dxfattribs={"layer": "A-FLOR-CASE"}).dxf.handle)
+            elif typ == "sink":
+                m = min(w, h) * 0.12
+                cat["kitchen"].append(cad.add_closed(msp, [(b[0] + m, b[1] + m), (b[2] - m, b[1] + m), (b[2] - m, b[3] - m), (b[0] + m, b[3] - m)], "A-FLOR-CASE").dxf.handle)
     cat["wall_int"] = [cad.add_closed(msp, list(p.exterior.coords)[:-1], "A-WALL-INTR").dxf.handle for p in I]
     cat["slab"] = [cad.add_closed(msp, out["vertices"], "A-FLOR-OTLN").dxf.handle]
     place = dim_places(out); dims = []
@@ -603,5 +711,7 @@ if __name__ == "__main__":
     di = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--doors-int=")), None)
     sr = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--stairs=")), None)
     fx = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--fixtures=")), None)
-    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm, op, pt, di, sr, fx)
+    ld = lambda k: next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith(f"--{k}=")), None)
+    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm, op, pt, di, sr, fx,
+            ld("columns"), ld("wall-view"), ld("furniture"), ld("kitchen"))
     print(json.dumps(m["counts"], ensure_ascii=False)); [print("!", i) for i in m["issues"]]
