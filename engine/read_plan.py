@@ -590,6 +590,91 @@ def partitions_check(job):
     return p
 
 
+def _model_mask(dxf, shape, H, tol_px):
+    import cv2, ezdxf
+    m = np.zeros(shape, np.uint8); fm = np.zeros(shape, np.uint8)
+    msp = ezdxf.readfile(dxf).modelspace()
+    def seg(P, closed=False, fill=False):
+        Q = np.round(_tf(H, [[float(p[0]), float(p[1])] for p in P])).astype(np.int32)
+        if fill and len(Q) > 2:  # even-odd: an outer wall ring and its inner ring leave the rooms empty
+            t = np.zeros(shape, np.uint8); cv2.fillPoly(t, [Q], 255); fm[:] ^= t
+        cv2.polylines(m, [Q], closed, 255, 2)
+    def add(e):
+        t = e.dxftype()
+        if t == "LWPOLYLINE":
+            seg([p[:2] for p in e.get_points()], e.closed, e.dxf.layer.startswith("A-WALL") or e.dxf.layer == "A-COLS")
+        elif t == "LINE":
+            seg([e.dxf.start, e.dxf.end])
+        elif t in ("ARC", "CIRCLE", "ELLIPSE"):
+            seg([tuple(v) for v in e.flattening(2)])
+        elif t == "HATCH":
+            for p in e.paths:
+                try:
+                    seg([v[:2] for v in p.vertices], True, True)
+                except Exception:
+                    pass
+    for e in msp:
+        if e.dxftype() == "INSERT":
+            for v in e.virtual_entities():
+                add(v)
+        elif e.dxftype() not in ("DIMENSION", "TEXT", "MTEXT") and not e.dxf.layer.startswith("A-ANNO"):
+            add(e)
+    k = 2 * tol_px + 1
+    return cv2.dilate(m | fm, np.ones((k, k), np.uint8))
+
+
+def coverage(job, dxf=None, min_cm=40, tol_cm=12):
+    """Ink the drawing does not cover: long straight lines (>= min_cm) inside the outline that are farther than tol_cm
+    from anything drawn, dimension chains left out. -> coverage_check.jpg (drawn = blue, uncovered = red, numbered)
+    + coverage.json [{n, bbox_px, len_cm}]. The script only points; the reader decides from a crop (SKILL)."""
+    import cv2
+    from shapely.geometry import Polygon
+    dxf = dxf or os.path.join(job, "draw", "work.dxf")
+    H = _H(job)
+    g = cv2.imread(os.path.join(job, "work.jpg"), cv2.IMREAD_GRAYSCALE)
+    out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
+    # px per cm from the homography (mean of two unit steps)
+    o, x, y = _tf(H, [[0, 0], [100, 0], [0, 100]])
+    s = (np.hypot(x[0] - o[0], x[1] - o[1]) + np.hypot(y[0] - o[0], y[1] - o[1])) / 200
+    L, tol = max(8, int(min_cm * s)), max(2, int(tol_cm * s))
+    _, ink = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    lines = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((1, L), np.uint8)) | cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((L, 1), np.uint8))
+    # inside the outline (+ the exterior wall band); dimension chains outside it are not drawing content
+    V = [v["xy"] if isinstance(v, dict) else v for v in out.get("vertices", [])] or None
+    inside = np.zeros_like(g)
+    poly = Polygon(V).buffer(5, join_style=2) if V else None
+    if poly is not None:
+        cv2.fillPoly(inside, [np.round(_tf(H, list(poly.exterior.coords))).astype(np.int32)], 255)
+    mm = _model_mask(dxf, g.shape, H, tol)
+    # dimension chains (read in stage 0) are not drawing content: mask a band around each chain line
+    cp = os.path.join(job, "chains.json")
+    if os.path.exists(cp):
+        for c in json.load(open(cp, encoding="utf-8")).get("chains", []):
+            a = c.get("at_px")
+            if a is None: continue
+            if c.get("axis") == "x": mm[max(0, a - tol - 2):a + tol + 3, :] = 255
+            else: mm[:, max(0, a - tol - 2):a + tol + 3] = 255
+    un = lines & ~mm & inside
+    n, lab, st, _ = cv2.connectedComponentsWithStats(un, 8)
+    C = []
+    for i in range(1, n):
+        x0, y0, w, h, a = st[i]
+        if max(w, h) >= L:
+            C.append({"n": len(C) + 1, "bbox_px": [int(x0), int(y0), int(x0 + w), int(y0 + h)], "len_cm": round(max(w, h) / s)})
+    im = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
+    im[mm > 0] = (0.6 * im[mm > 0] + 0.4 * np.array([230, 90, 40])).astype(np.uint8)
+    im[un > 0] = (0, 0, 255)
+    for c in C:
+        x0, y0, x1, y1 = c["bbox_px"]
+        cv2.rectangle(im, (x0 - 3, y0 - 3), (x1 + 3, y1 + 3), (0, 0, 255), 1)
+        cv2.putText(im, str(c["n"]), (x1 + 4, y0 + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 200), 1)
+    p = os.path.join(job, "coverage_check.jpg"); cv2.imwrite(p, im)
+    with open(os.path.join(job, "coverage.json"), "w", encoding="utf-8") as f:
+        json.dump(C, f, ensure_ascii=False)
+    return C, p
+
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "prep":
@@ -608,6 +693,8 @@ if __name__ == "__main__":
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))
+    elif a[0] == "coverage":
+        C, p = coverage(a[1]); [print("CANDIDATE", c["n"], c["bbox_px"], c["len_cm"], "cm") for c in C]; print(p)
     elif a[0] == "drawing-check":
         print(drawing_check(a[1]))
     elif a[0] == "extras":

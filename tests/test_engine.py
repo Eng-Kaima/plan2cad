@@ -502,7 +502,33 @@ def test_stage_run_one_command():
     assert json.load(open(os.path.join(d, "out", "c1.json")))["counts"] == r["counts"]
 
 
+def test_coverage_flags_missing_partition():
+    # drawn model without a partition the image has -> one candidate on it; with it -> none there
+    import json, tempfile, cv2, numpy as np, read_plan, skeleton_stage
+    d = tempfile.mkdtemp()
+    out = {"vertices": [[0, 0], [600, 0], [600, 400], [0, 400]], "rooms": [], "chains": []}
+    im = np.full((420, 620), 255, np.uint8)
+    cv2.rectangle(im, (10, 10), (610, 410), 0, 3)          # exterior wall (1 px = 1 cm, origin +10)
+    cv2.line(im, (310, 10), (310, 410), 0, 3)              # a partition at x=300 cm
+    cv2.imwrite(os.path.join(d, "work.jpg"), im[::-1].copy())  # y up in cm -> flip rows
+    json.dump({"pairs": [[[0, 0], [10, 410]], [[600, 0], [610, 410]], [[600, 400], [610, 10]], [[0, 400], [10, 10]]]},
+              open(os.path.join(d, "corr.json"), "w"))
+    json.dump(out, open(os.path.join(d, "rooms.json"), "w"))
+    import ezdxf
+    for name, part in (("a.dxf", False), ("b.dxf", True)):
+        doc = ezdxf.new(); m = doc.modelspace()
+        m.add_lwpolyline([(0, 0), (600, 0), (600, 400), (0, 400)], close=True, dxfattribs={"layer": "A-WALL-EXTR"})
+        m.add_lwpolyline([(5, 5), (595, 5), (595, 395), (5, 395)], close=True, dxfattribs={"layer": "A-WALL-EXTR"})  # inner ring
+        if part:
+            m.add_line((300, 0), (300, 400), dxfattribs={"layer": "A-WALL-INTR"})
+        doc.saveas(os.path.join(d, name))
+    C, _ = read_plan.coverage(d, os.path.join(d, "a.dxf"))
+    assert any(abs((c["bbox_px"][0] + c["bbox_px"][2]) / 2 - 310) < 6 for c in C), C
+    C, _ = read_plan.coverage(d, os.path.join(d, "b.dxf"))
+    assert not C, C
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition]:
         t()
         print("ok", t.__name__)

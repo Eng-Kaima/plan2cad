@@ -2,7 +2,7 @@
 reading JSON (px) -> cm + check image, skeleton with every reading that exists, previews, out/<cmd_id>.json.
 Idempotent: fix the reading JSON and run it again.
 usage: python stage_run.py <job> <category> <cmd_id> [--job-id=ID] [--heb=unicode|miryl] [--result=TEXT] [--no-draw]
-prints the check image(s) and WARN lines to look at, then the path of out/<cmd_id>.json."""
+prints the check image(s), WARN lines and coverage CANDIDATEs (ink nothing drawn covers) to look at, then the path of out/<cmd_id>.json."""
 import glob
 import json
 import os
@@ -74,6 +74,9 @@ def main(argv):
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
         note = "; ".join(warns + [i for i in m["issues"] if cat in i or READ.get(cat, "~") in i])
         res["stages"][cat] = {"status": "ready", "note": note}
+        if _has(job, "work.jpg") and _has(job, "corr.json"):
+            C, cp = rp.coverage(job, dxf)
+            res["coverage"] = C; imgs = imgs + [cp]; res["check"] = imgs
         # one reading covers several categories (openings -> window + door_ext; extras -> slab, column, wall_view,
         # furniture, kitchen): all of them are drawn now, so the page approves them without waking Claude
         for k, s in READ.items():
@@ -87,6 +90,8 @@ def main(argv):
         print("CHECK", i)
     for w in warns:
         print("WARN", w)
+    for c in res.get("coverage", []):
+        print("CANDIDATE", c["n"], c["bbox_px"], c["len_cm"], "cm")
     print("OUT", p)
     return res
 

@@ -43,7 +43,10 @@ description: This skill should be used when the user starts or continues a plan2
   Never read examples/. For a category step: write the reading JSON, then ONE command does the rest —
   python engine/stage_run.py J <category> <cmd_id> --job-id=<job id> --heb=<hebFont> --result="<one Hebrew line>"
   (reading -> cm + check image, skeleton with every reading present, previews, J/out/<cmd_id>.json).
-  Read the CHECK image(s) it prints; fix the JSON and run it again (max 2 rounds). Stage 0 and other commands:
+  Read the CHECK image(s) it prints; fix the JSON and run it again (max 2 rounds). Each CANDIDATE n [x0,y0,x1,y1]
+  is ink nothing drawn covers (coverage_check.jpg, red): crop it (read_plan.py crop, --k 4) and decide — belongs to
+  this category -> add it and run again; a later category / text / dimension / not drawing content -> leave it.
+  Put each decision in the stage note ("מועמד n: …"). Stage 0 and other commands:
   run engine/previews.py yourself and write J/out/<cmd_id>.json: {"result": "<one Hebrew line for the client>",
     "job": {<fields of plan2cad/job to set: outline, outlineEta, frame, hebFont, …>},
     "stages": {"<key>": {"status": "...", "note": "..."}},
@@ -93,7 +96,8 @@ description: This skill should be used when the user starts or continues a plan2
 - **מדרגות** (`stairs`): `prompts/read-stairs.md` → `stairs.json` → `read_plan.py stairs` (בדיקה חזותית) → `skeleton_stage --stairs`. השלחים במרווח שווה לפי מספר הרומים.
 - **כלים סניטריים** (`sanitary`): `prompts/read-fixtures.md` → `fixtures.json` → `read_plan.py fixtures` (בדיקה חזותית) → `skeleton_stage --fixtures`. בלוקים בגדלים סטנדרטיים (שכבה 0 + BYBLOCK, ה-INSERT על A-FLOR-PFIX).
 - **חלונות ודלתות חוץ** (`window`, `door_ext`): `prompts/read-openings.md` (חיתוך לכל קיר חוץ → `openings.json` → `read_plan.py openings` → `skeleton_stage --openings`). רוחב כתוב קובע; רוחב נמדד מסומן ללקוח. דלת ממלאת את הפתח בדיוק (כנף מלחי אחד, קשת עד הלחי השני).
-- **בדיקה סופית:** `read_plan.py drawing-check <job>` — כל השרטוט על התמונה (`drawing_check.jpg`); כל קו בתמונה מכוסה.
+- **בדיקת כיסוי (אוטומטית, בכל הרצה של `stage_run`):** `read_plan.py coverage <job>` → `coverage_check.jpg` + `coverage.json` — קווים ארוכים (≥40 ס"מ) בתוך הקונטור שאין עליהם כלום בשרטוט (סובלנות 12 ס"מ, שרשראות מידה מחוץ לבדיקה). הסקריפט רק מצביע; הקורא מחליט מחיתוך. לא בודק מחוץ לקונטור (קיר במבט, מרפסות) — שם הבדיקה החזותית בלבד.
+- **בדיקה סופית:** `read_plan.py drawing-check <job>` — כל השרטוט על התמונה (`drawing_check.jpg`); כל קו בתמונה מכוסה. מועמד כיסוי שנשאר בסוף → `note` ללקוח ("לבדיקה: …"), לא מוחקים ולא ממציאים.
 - **סדר:** קריאת כל קטגוריה כשהיא מגיעה לתורה בכלי. **כל** הרצה של `skeleton_stage` מקבלת את כל קבצי הקריאה שכבר קיימים (`--openings --partitions --doors-int --stairs --fixtures --columns --wall-view --furniture --kitchen --balconies`), כך שכל `work_vN.dxf` שלם.
 - **עמודים, קיר במבט, ריהוט, מטבח, מרפסות** (`column`, `wall_view`, `furniture`, `kitchen`; מרפסות → `slab` + `wall_ext`): `prompts/read-extras.md` → `read_plan.py extras` (בדיקה חזותית) → `skeleton_stage --columns --wall-view --furniture --kitchen --balconies`. אין בתוכנית → הקטגוריה `ready` ריקה עם `note:"אין בתוכנית"`.
 - **ממחשבים את התוכנית — לא יותר.** ב-DXF רק מה שבתוכנית המקורית (שמות חדרים, כותרת כפי שכתובים). לא מוסיפים מידות חדר, שטחים, הערות או תוספות משלך, ולא מציעים אותן ללקוח.
