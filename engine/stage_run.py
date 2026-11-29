@@ -1,0 +1,95 @@
+"""One command per category step, so the worker does not chain 5-10 tool calls:
+reading JSON (px) -> cm + check image, skeleton with every reading that exists, previews, out/<cmd_id>.json.
+Idempotent: fix the reading JSON and run it again.
+usage: python stage_run.py <job> <category> <cmd_id> [--job-id=ID] [--heb=unicode|miryl] [--result=TEXT] [--no-draw]
+prints the check image(s) and WARN lines to look at, then the path of out/<cmd_id>.json."""
+import glob
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import read_plan as rp  # noqa: E402
+
+# category (ui key) -> reading step of read_plan
+READ = {"window": "openings", "door_ext": "openings", "wall_int": "partitions", "door_int": "doors-int",
+        "stairs": "stairs", "sanitary": "fixtures", "column": "extras", "wall_view": "extras",
+        "furniture": "extras", "kitchen": "extras", "slab": "extras"}
+EXTRAS = ("columns", "wall_view", "furniture", "kitchen", "balconies")
+# skeleton_stage.run keyword -> cm file in the job folder
+SK = {"openings": "openings_cm.json", "partitions": "partitions_cm.json", "doors_int": "doors_int_cm.json",
+      "stairs": "stairs_cm.json", "fixtures": "fixtures_cm.json", "columns": "columns_cm.json",
+      "wall_view": "wall_view_cm.json", "furniture": "furniture_cm.json", "kitchen": "kitchen_cm.json",
+      "balconies": "balconies_cm.json"}
+
+
+def _has(job, name):
+    return os.path.exists(os.path.join(job, name))
+
+
+def read_step(job, cat):
+    """-> (check images, warnings). Nothing to do when the category has no reading or its JSON is missing."""
+    step, imgs, warns = READ.get(cat), [], []
+    if step == "openings" and _has(job, "openings.json"):
+        rp.openings_cm(job); warns = rp.openings_check(job)
+        imgs = sorted(glob.glob(os.path.join(job, "crops", "open_*.png")))
+    elif step == "partitions" and _has(job, "partitions.json"):
+        rp.partitions_cm(job); imgs = [rp.partitions_check(job)]
+    elif step == "doors-int" and _has(job, "doors_int.json"):
+        rp.doors_int_cm(job); warns = rp.doors_check(job); imgs = [os.path.join(job, "doors_check.jpg")]
+    elif step == "stairs" and _has(job, "stairs.json"):
+        rp.stairs_cm(job); imgs = [rp.stairs_check(job)]
+    elif step == "fixtures" and _has(job, "fixtures.json"):
+        rp.fixtures_cm(job); warns = rp.fixtures_check(job); imgs = [os.path.join(job, "fixtures_check.jpg")]
+    elif step == "extras" and any(_has(job, n + ".json") for n in EXTRAS):
+        for n in EXTRAS:
+            if _has(job, n + ".json"):
+                rp.extras_cm(job, n)
+        imgs = [rp.extras_check(job)]
+    return imgs, list(warns or [])
+
+
+def draw(job, job_id, heb):
+    import skeleton_stage
+    import previews
+    L = lambda n: json.load(open(os.path.join(job, n), encoding="utf-8")) if _has(job, n) else None
+    kw = {k: L(f) for k, f in SK.items()}
+    rooms = L("rooms.json")
+    od = os.path.join(job, "draw")
+    m = skeleton_stage.run(rooms, od, job_id, L("sections_cm.json"), heb, **kw)
+    pv = {}
+    if _has(job, "frame.json"):
+        pv = previews.main(os.path.join(od, "work.dxf"), os.path.join(job, "pv"), os.path.join(job, "frame.json"))
+    return m, pv, os.path.join(od, "work.dxf")
+
+
+def main(argv):
+    job, cat, cmd_id = argv[:3]
+    opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv[3:] if a.startswith("--")}
+    imgs, warns = read_step(job, cat)
+    res = {"result": opt.get("result", ""), "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None,
+           "check": imgs, "warnings": warns}
+    if not opt.get("no-draw"):
+        m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
+        res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
+        note = "; ".join(warns + [i for i in m["issues"] if cat in i or READ.get(cat, "~") in i])
+        res["stages"][cat] = {"status": "ready", "note": note}
+        # one reading covers several categories (openings -> window + door_ext; extras -> slab, column, wall_view,
+        # furniture, kitchen): all of them are drawn now, so the page approves them without waking Claude
+        for k, s in READ.items():
+            if k != cat and s == READ.get(cat):
+                res["stages"][k] = {"status": "ready", "note": ""}
+    os.makedirs(os.path.join(job, "out"), exist_ok=True)
+    p = os.path.join(job, "out", f"{cmd_id}.json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False, indent=1)
+    for i in imgs:
+        print("CHECK", i)
+    for w in warns:
+        print("WARN", w)
+    print("OUT", p)
+    return res
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

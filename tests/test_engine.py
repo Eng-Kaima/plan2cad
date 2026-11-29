@@ -489,7 +489,20 @@ def test_balcony_group_and_stairs_clip():
     assert st and all(20 - 1 <= p[1] <= 457 + 1 for e in st for p in e.get_points())  # inside the free space only
 
 
+def test_stage_run_one_command():
+    # one command: reading (px) -> cm + check, skeleton with every reading present, out/<cmd_id>.json
+    import json, shutil, tempfile, stage_run
+    R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    d = tempfile.mkdtemp()
+    shutil.copy(os.path.join(R, "rooms.json"), d)
+    json.dump(json.load(open(os.path.join(R, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    r = stage_run.main([d, "window", "c1", "--job-id=t"])
+    assert r["work_dxf"] and os.path.exists(r["work_dxf"]) and r["stages"]["window"]["status"] == "ready"
+    assert r["counts"]["windows"] >= 7, r["counts"]
+    assert json.load(open(os.path.join(d, "out", "c1.json")))["counts"] == r["counts"]
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command]:
         t()
         print("ok", t.__name__)

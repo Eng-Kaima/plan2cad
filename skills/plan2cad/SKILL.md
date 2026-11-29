@@ -28,21 +28,31 @@ description: This skill should be used when the user starts or continues a plan2
 ## חלוקת עבודה — הסשן הזה הוא מנתב בלבד (חובה)
 העלות של עבודה נקבעת בעיקר מגודל ההקשר של הסשן הזה: כל לחיצה בכלי קוראת אותו מחדש. לכן **הסשן הראשי לא קורא תמונות ולא מריץ את המנוע** — כל העבודה הכבדה של פקודה עוברת ל**סוכן משנה אחד** (Agent, `general-purpose`, חזית) עם הקשר נקי, שמחזיר קובץ תוצאה קטן.
 - **בסשן הראשי מותר:** ArtifactData (המסד), `Artifact read` של נכס לקובץ מקומי (רק הנתיב חוזר), העלאת קבצים (assets / דרייב — לפי נתיב), קריאת קובץ התוצאה (JSON קטן). **אסור:** Read של תמונה, חיתוך, `read_plan`, `skeleton_stage`, קריאת קבצי JSON גדולים.
+- **מודל לסוכן לפי קטגוריה** (בדיקות עיוורות מול מפתח תשובות; קטגוריה עוברת למודל זול רק אחרי בדיקה כזו):
+  | קריאה | מודל (`model` ב-Agent) | בדיקה |
+  |---|---|---|
+  | פתחים (`window`, `door_ext`), כלים סניטריים (`sanitary`) | `sonnet` | run3 פתחים 10/10; round4 כלים 3/3 |
+  | שלב 0, מחיצות, דלתות פנים, מדרגות, עמודים/במבט/מרפסות, הערות לקוח | ברירת מחדל (חזק) | sonnet: מחיצות 6/8, דלתות פנים 0/3, מדרגות — מהלך שני במקום שגוי, מרפסות 2/3 |
+  פקודה שכוללת כמה קריאות — המודל החזק מביניהן.
 - **התדריך לסוכן** (תבנית — מלא את הסוגריים):
   ```
   plan2cad worker. CLAUDE_PLUGIN_ROOT=<root>. Job folder J=<path> (all earlier files are there).
   Command: <cmd>. Client input: <feedback text / choices / local paths of attached images, or "none">.
   Do exactly what SKILL.md (<root>/skills/plan2cad/SKILL.md) says for this command — sections
   "קריאת התמונה" / "קטגוריות השרטוט" and the prompts/ files they name, including every visual check.
-  Never read examples/. Then run engine/previews.py (frame from J/frame.json if it exists).
-  Write J/out/<cmd_id>.json: {"result": "<one Hebrew line for the client>",
+  Never read examples/. For a category step: write the reading JSON, then ONE command does the rest —
+  python engine/stage_run.py J <category> <cmd_id> --job-id=<job id> --heb=<hebFont> --result="<one Hebrew line>"
+  (reading -> cm + check image, skeleton with every reading present, previews, J/out/<cmd_id>.json).
+  Read the CHECK image(s) it prints; fix the JSON and run it again (max 2 rounds). Stage 0 and other commands:
+  run engine/previews.py yourself and write J/out/<cmd_id>.json: {"result": "<one Hebrew line for the client>",
     "job": {<fields of plan2cad/job to set: outline, outlineEta, frame, hebFont, …>},
     "stages": {"<key>": {"status": "...", "note": "..."}},
     "previews": {"<key>": "<png path>"}, "work_dxf": "<path or null>", "bg": "<jpg path or null>"}
   Reply only with that file's path.
   ```
 - **אחרי שהסוכן חוזר:** קרא את `out/<cmd_id>.json` → העלה את `previews` ו-`bg` (Artifact, `asset:true`, `file_paths` — קריאה אחת) → `work_dxf` לדרייב (סעיף 5 למטה) → **batch אחד** של ArtifactData: `job`, `stages/<key>` (עם `previewAssetId`), `cmds/<id>.local`. שורה אחת בצ'אט.
-- פקודה קלה שאין בה עבודת מנוע (`stage:<key>:approved` בלי שינוי בשרטוט) — בלי סוכן: עדכון סטטוס בלבד.
+- **כתיבת `stages`:** כל `previews` מעודכנים בכל פעם (`previewAssetId` לכל קטגוריה); `status` נכתב רק לקטגוריה שאינה `approved`/`self_fixed`. אחרי השלד — כל קטגוריה שאין לה קריאה (`wall_ext`, `dims`, `text`, `sections`) ← `ready` מיד; קריאה שמכסה כמה קטגוריות (פתחים, תוספות) ← כולן `ready`.
+- **אישור בלי עבודה נשאר בכלי:** הכלי מעיר את Claude באישור רק כשהקטגוריה הבאה עוד `pending` (צריך לקרוא/לשרטט). קטגוריה הבאה כבר `ready` → האישור נכתב במסד בלבד, בלי התעוררות. התעוררות `stage:<key>:approved` שבכל זאת מגיעה בלי עבודה — עדכון סטטוס בלבד, בלי סוכן.
 
 ## בכל התעוררות
 ההתעוררות היא תגובה ל-Claude מהכלי, בנוסח `plan2cad cmd <id>: <cmd>`. אל תענה בשרשור התגובות ואל תפתור אותו — התשובה היא במסד.

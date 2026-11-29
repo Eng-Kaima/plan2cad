@@ -960,7 +960,7 @@ $("act").addEventListener("click",async e=>{
   if(job.step==="trace" && !viewKey){ if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; } await outlineAct(a); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=stages[k], now=new Date().toISOString();
   if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; }
-  if(a==="approve"){ await saveStage(k,{status:"approved",history:[...st.history,{at:now,action:"approved"}]}); await nextStage(); wake("stage:"+k+":approved"); toast("אושר — ממשיך לקטגוריה הבאה"); }
+  if(a==="approve"){ await saveStage(k,{status:"approved",history:[...st.history,{at:now,action:"approved"}]}); if(await nextStage()) wake("stage:"+k+":approved"); toast("אושר — ממשיך לקטגוריה הבאה"); }
   if(a==="self"){ await saveStage(k,{status:"self_fixed",history:[...st.history,{at:now,action:"self_fixed"}]}); await nextStage(); wake("stage:"+k+":self_fixed"); toast("קורא את השינויים שלך וממשיך"); }
 });
 $("cmSend").onclick=async()=>{
@@ -979,7 +979,8 @@ $("backCur").onclick=()=>{ viewKey=null; render(); };
 // default estimate (s) per category until the engine writes its own; empty categories are quick
 const EST={wall_ext:240,slab:180,column:60,window:240,door_ext:120,wall_view:180,wall_int:240,door_int:180,stairs:180,sanitary:180,furniture:60,kitchen:60,dims:180,text:180,sections:120};
 const etaNow=(k,s)=>({startedAt:new Date().toISOString(),estSec:s||EST[k]||180,steps:0,step:0});
-async function nextStage(){ const n=currentStage(); if(n && stages[n.key].status==="pending") await saveStage(n.key,{status:"working",eta:etaNow(n.key)}); }
+// true = the next category still has to be read / drawn, so Claude must wake; false = it is already drawn (same work.dxf) — the approval stays in the page
+async function nextStage(){ const n=currentStage(); if(n && stages[n.key].status==="pending"){ await saveStage(n.key,{status:"working",eta:etaNow(n.key)}); return true; } return false; }
 $("goLayers").onclick=async()=>{ viewStep=null; await saveJob({step:"layers"}); };
 $("demoReady").onclick=()=>{ const c=currentStage(); if(c){ stages[c.key].status="ready"; render(); } };
 $("demoMode").onclick=()=>{ job.cad={...(job.cad||{}), fileOpen:!job.cad?.fileOpen}; job.openRequest=null; render(); };
