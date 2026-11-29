@@ -58,8 +58,9 @@ description: This skill should be used when the user starts or continues a plan2
 אחרי שהלקוח אישר את שלב 0: `python engine/skeleton_stage.py <job>/rooms.json <job>/draw <job_id> [sections.json]` → `work.dxf` + `model.json` (`categories`, `issues`, `counts`).
 - נותן מיד: קירות חוץ (`wall_ext`), מחיצות (`wall_int`), רצפה/תקרה (`slab`), מידות (`dims`), טקסטים (`text`), חתכים (`sections`). הקטגוריות בכלי עוברות לפי הסדר, כל אחת `ready` לאישור — מאותו קובץ.
 - `issues` → `note` של הקטגוריה הרלוונטית (שטח שלא סומן, קיר חוץ חסר, מידה שהמודל סוטה ממנה). **המידה הכתובה היא המקור גם בפנים** — DIMENSION מציג את הערך הכתוב; סטייה מסומנת, לא מוסתרת.
+- **מחיצות בלי מידה** (`wall_int`): `prompts/read-partitions.md` (בדיקה חזותית → `partitions.json` → `read_plan.py partitions` → `skeleton_stage --partitions`). מחיצה שנקראה מהתמונה מקבלת מידות נמדדות ומסומנת ללקוח.
 - **חלונות ודלתות חוץ** (`window`, `door_ext`): `prompts/read-openings.md` (חיתוך לכל קיר חוץ → `openings.json` → `read_plan.py openings` → `skeleton_stage --openings`). רוחב כתוב קובע; רוחב נמדד מסומן ללקוח. דלת ממלאת את הפתח בדיוק (כנף מלחי אחד, קשת עד הלחי השני).
-- שאר קטגוריות שלב B (עמודים, מדרגות, דלתות פנים, כלים, ריהוט, מרפסות) — עדיין לא כלליות: `status:"ready"` עם `note:"בפיתוח — ריק בגרסה זו"`, בלי לשרטט.
+- שאר קטגוריות שלב B (עמודים, קיר במבט, מדרגות, דלתות פנים, כלים, ריהוט, מטבח) — עדיין לא כלליות: `status:"skip"` עם `note:"בפיתוח — ריק בגרסה זו"`, בלי לשרטט. הכלי מדלג עליהן (אין לחיצה).
 - **ממחשבים את התוכנית — לא יותר.** ב-DXF רק מה שבתוכנית המקורית (שמות חדרים, כותרת כפי שכתובים). לא מוסיפים מידות חדר, שטחים, הערות או תוספות משלך, ולא מציעים אותן ללקוח.
 - **תצוגה בכלי (חובה, אחרי כל שרטוט):** `job.frame` → `frame.json`; `python engine/previews.py <job>/draw/work.dxf <job>/pv frame.json` → `preview_<key>.png` לכל קטגוריה (מצטבר עד הקטגוריה, היא בצבע, רקע שקוף, במסגרת של תמונת הרקע). העלה (`Artifact` עם `asset:true`, `file_paths`) → `stages/<key>.previewAssetId`. אל תכתוב renderer משלך.
 - `work.dxf` → דרייב (`work_vN.dxf`) אחרי כל קטגוריה שאושרה. הקובץ לא השתנה מאז הגרסה הקודמת → לא מעלים גרסה חדשה (רק `result` שאומר זאת).

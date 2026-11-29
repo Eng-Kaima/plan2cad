@@ -331,7 +331,60 @@ def test_openings_check_flags_corner():
     assert len(W) == 1 and "edge 0" in W[0] and os.path.exists(os.path.join(j, "crops", "open_4.png"))
 
 
+def test_partitions_snap_and_dims():
+    """round 3: a partition read from the image is trimmed back where it overshoots into a wall, extended to a wall
+    face ≤ 40 cm away, joined to another partition at a clean 90°, and gets measured dimensions on both sides"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    from shapely.geometry import Polygon
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8"))
+    d = tempfile.mkdtemp()
+    m = K.run(out, d, "t", partitions=[{"a": [680, 10], "b": [680, 440], "t": 10}, {"a": [700, 200], "b": [760, 200], "t": 10}])
+    msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
+    P = [Polygon([p[:2] for p in e.get_points()]) for e in msp.query('LWPOLYLINE[layer=="A-WALL-INTR"]')]
+    b = [p.bounds for p in P if 600 < p.bounds[0] < 800]
+    assert len(b) == 1, b  # the two read partitions are one clean polygon
+    x0, y0, x1, y1 = b[0]
+    assert abs(x0 - 675) < 1 and abs(x1 - 760) < 1 and 18 < y0 <= 20 and 457 <= y1 < 459
+    got = sorted(round(dm.get_measurement()) for dm in msp.query("DIMENSION") if 600 < dm.dxf.defpoint2[0] < 800 and 25 < dm.dxf.defpoint2[1] < 450)
+    for v in (134, 136, 175, 252):
+        assert v in got, (v, got)
+    assert sum("מחיצה" in i for i in m["issues"]) == 2
+
+
+def test_sections_never_along_a_wall():
+    """round 3: the automatic sections move off any wall they would run along (run3: x=831 is inside the party wall)"""
+    import json, skeleton_stage as K
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8"))
+    E, I, _, _ = K.walls(out); W = unary_union(list(E) + list(I))
+    for s in K.auto_sections(out["vertices"], W):
+        ln = LineString(s["pts"])
+        x = ln.intersection(W); pieces = [g.length for g in getattr(x, "geoms", [x]) if not g.is_empty]
+        assert pieces and max(pieces) <= 70, (s, max(pieces or [0]))  # every crossing is across a wall, none along one
+
+
+def test_wide_door_becomes_window():
+    """round 3: a hinged door is not wider than 100 — a wider exterior 'door' is drawn as glazing and flagged"""
+    import json, shutil, tempfile, read_plan as R
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    j = tempfile.mkdtemp()
+    for f in ("corr.json", "rooms.json"):
+        shutil.copy(os.path.join(ex, f), j)
+    V = json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8"))["vertices"]; H = R._H(j)
+    a, b = V[3], V[4]  # bottom edge, a -> b along -x
+    L = abs(a[0] - b[0])
+    json.dump([{"edge": 3, "a": a, "b": b, "len": L, "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w"))
+    px = lambda s: R._tf(H, [[a[0] - s, a[1]]])[0]
+    json.dump([{"edge": 3, "type": "door", "a_px": px(200), "b_px": px(470)}, {"edge": 3, "type": "door", "a_px": px(600), "b_px": px(690)}],
+              open(os.path.join(j, "openings.json"), "w"))
+    res = R.openings_cm(j)
+    assert [o["type"] for o in res] == ["window", "door"] and "רחב מדלת ציר" in res[0]["note"]
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window]:
         t()
         print("ok", t.__name__)

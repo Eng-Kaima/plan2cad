@@ -6,6 +6,7 @@ prompts/read-chain.md; the result is a chains.json (schema: CHAINS_DOC below). E
 usage:
   python read_plan.py prep  <image> <job_dir> [--rot 0|90|180|270]   -> job_dir/work.jpg, job_dir/overview.jpg
   python read_plan.py crop  <job_dir> <name> <x0> <y0> <x1> <y1> [--k 3] -> job_dir/crops/<name>.png
+  python read_plan.py partitions <job>                              -> partitions_cm.json + partitions_check.jpg
   python read_plan.py openings-check <job>                          -> crops/open_<edge>.png + warnings
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
   python read_plan.py solve <job_dir>                                 -> job_dir/corr.json, job_dir/rooms.json
@@ -301,6 +302,9 @@ def edges(job, pad_px=45, k=3):
     return E
 
 
+DOOR_MAX = 100  # cm
+
+
 def openings_cm(job):
     """openings.json (read in px: jambs) -> positions along each edge in cm. The written width wins: the measured jambs
     give the centre, a written width (if any) sets the size."""
@@ -315,9 +319,12 @@ def openings_cm(job):
         w_meas = s[1] - s[0]; c = (s[0] + s[1]) / 2
         w = float(o.get("width_cm") or w_meas)
         s0 = max(0.0, c - w / 2); s1 = min(e["len"], s0 + w)
-        res.append({"edge": o["edge"], "type": o["type"], "s": round(s0, 1), "e": round(s1, 1), "width": round(s1 - s0, 1),
+        typ, note = o["type"], o.get("note", "")
+        if typ == "door" and s1 - s0 > DOOR_MAX:  # a hinged door is not wider than 100 (Yaakov, round 3): glazing / sliding
+            typ, note = "window", (note + "; " if note else "") + f"פתח {s1 - s0:.0f} — רחב מדלת ציר, שורטט כחלון/ויטרינה"
+        res.append({"edge": o["edge"], "type": typ, "s": round(s0, 1), "e": round(s1, 1), "width": round(s1 - s0, 1),
                     "measured": round(w_meas, 1), "written": o.get("width_cm"), "hinge": o.get("hinge", "start"),
-                    "conf": o.get("conf", "ok"), "note": o.get("note", "")})
+                    "conf": o.get("conf", "ok"), "note": note})
     json.dump(res, open(os.path.join(job, "openings_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return res
 
@@ -350,6 +357,41 @@ def openings_check(job, pad_px=45, k=3):
     return W
 
 
+def partitions_cm(job):
+    """partitions.json (read in px: centre line a_px -> b_px, written thickness or null) -> partitions_cm.json (cm).
+    No written thickness -> 10 (a block partition), flagged; skeleton_stage snaps the ends to the wall faces."""
+    Hi = np.linalg.inv(_H(job)); res = []
+    for q in json.load(open(os.path.join(job, "partitions.json"), encoding="utf-8")):
+        a, b = _tf(Hi, [q["a_px"], q["b_px"]])
+        res.append({"a": [round(a[0], 1), round(a[1], 1)], "b": [round(b[0], 1), round(b[1], 1)], "t": float(q.get("t_cm") or 10),
+                    "written_t": q.get("t_cm"), "conf": q.get("conf", "ok"), "note": q.get("note", "")})
+    json.dump(res, open(os.path.join(job, "partitions_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return res
+
+
+def partitions_check(job):
+    """The walls the model already has (from the rooms: blue) and the partitions read from the image (magenta, numbered),
+    over work.jpg -> partitions_check.jpg, for the visual check in prompts/read-partitions.md."""
+    import skeleton_stage
+    out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
+    E, I, _, _ = skeleton_stage.walls(out)
+    P = json.load(open(os.path.join(job, "partitions_cm.json"), encoding="utf-8")) if os.path.exists(os.path.join(job, "partitions_cm.json")) else []
+    if P:
+        add, _, _ = skeleton_stage.add_partitions(E, I, P)
+    else:
+        add = []
+    H = _H(job); im = Image.open(os.path.join(job, "work.jpg")).convert("RGBA")
+    lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(lay); f = _font(max(12, im.width // 90))
+    for g in list(E) + list(I):
+        dr.polygon([tuple(p) for p in _tf(H, list(g.exterior.coords))], fill=(40, 90, 230, 70), outline=(40, 90, 230, 200))
+    for k, g in enumerate(add):
+        Q = _tf(H, list(g.exterior.coords)); dr.polygon([tuple(p) for p in Q], fill=(230, 0, 160, 110), outline=(200, 0, 140, 255))
+        c = np.mean(Q, axis=0); dr.text((c[0] + 4, c[1] - 14), str(k + 1), fill=(160, 0, 110, 255), font=f)
+    p = os.path.join(job, "partitions_check.jpg")
+    Image.alpha_composite(im, lay).convert("RGB").save(p, quality=90)
+    return p
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "prep":
@@ -368,6 +410,10 @@ if __name__ == "__main__":
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))
+    elif a[0] == "partitions":
+        print(len(partitions_cm(a[1])), "partitions"); print(partitions_check(a[1]))
+    elif a[0] == "partitions-check":
+        print(partitions_check(a[1]))
     elif a[0] == "openings-check":
         for w in openings_check(a[1]): print("WARN", w)
     elif a[0] == "overlay":

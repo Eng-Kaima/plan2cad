@@ -5,12 +5,12 @@ as thick as the written chain says; lines no chain reaches are reported (warning
 
 Walls:  outline − rooms = wall mass. Rooms closed over gaps <= GAP_MAX form the "core"; wall mass outside the core touches
         the outline -> exterior walls (A-WALL-EXTR); wall mass inside the core -> partitions (A-WALL-INTR).
-usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json]
+usage: python skeleton_stage.py <rooms.json> <out_dir> [job_id] [sections.json] [--heb=unicode|miryl] [--openings=openings_cm.json] [--partitions=partitions_cm.json]
 """
-import json, os, sys
+import json, math, os, sys
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
-from shapely.geometry import Polygon, MultiPolygon, box
+from shapely.geometry import Point, Polygon, MultiPolygon, box
 from shapely.ops import unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -63,6 +63,78 @@ def walls(out):
     if thin > 20:
         issues.append(f"לאורך ~{thin} ס״מ מהקונטור אין קיר חוץ (חלל צמוד לקו החוץ) — קו פני חוץ חסר או קו חלל שגוי")
     return [p for p in _polys(ext) if p.area > 1], [p for p in _polys(inn) if p.area > 1], issues, U
+
+
+SNAP = 40  # cm: a partition end this close to a wall face is extended / trimmed to it
+
+
+def add_partitions(E, I, parts):
+    """Partitions read from the image (partitions_cm.json: centre line a->b in cm, thickness t). Each one is squared to the
+    axis (≤4°), and each end is snapped to the nearest wall face along it (≤ SNAP: extended to it, or trimmed back when it
+    overshoots into / through a wall); a free end stays where it was read. The result is unioned with the partitions, so
+    joins are clean 90° corners with nothing sticking out. -> (new partition polygons, [(piece line, t)], issues)"""
+    import math
+    from shapely.geometry import LineString
+    W = unary_union(list(E) + list(I)); added = []; lines = []; issues = []
+    for k, q in enumerate(parts):
+        a, b, t = list(map(float, q["a"])), list(map(float, q["b"])), float(q.get("t", 10))
+        dx, dy = b[0] - a[0], b[1] - a[1]; L = math.hypot(dx, dy)
+        if L < 5:
+            continue
+        ang = math.degrees(math.atan2(dy, dx)) % 180
+        if min(ang, 180 - ang) < 4:
+            a[1] = b[1] = (a[1] + b[1]) / 2
+        elif abs(ang - 90) < 4:
+            a[0] = b[0] = (a[0] + b[0]) / 2
+        L = math.hypot(b[0] - a[0], b[1] - a[1]); u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        ext = LineString([(a[0] - u[0] * SNAP, a[1] - u[1] * SNAP), (b[0] + u[0] * SNAP, b[1] + u[1] * SNAP)])
+        free = ext.difference(W.buffer(-0.01))
+        pieces = [g for g in getattr(free, "geoms", [free]) if not g.is_empty and g.length > 1]
+        orig = LineString([a, b])
+        if not pieces:
+            issues.append(f"מחיצה {k + 1}: כולה בתוך קיר קיים — לא נוספה"); continue
+        pc = max(pieces, key=lambda g: g.intersection(orig.buffer(0.5)).length)
+        (x0, y0), (x1, y1) = pc.coords[0], pc.coords[-1]
+        s0 = (x0 - a[0]) * u[0] + (y0 - a[1]) * u[1]; s1 = (x1 - a[0]) * u[0] + (y1 - a[1]) * u[1]
+        if s0 > s1:
+            s0, s1 = s1, s0
+        hit0 = W.distance(Point(a[0] + u[0] * s0, a[1] + u[1] * s0)) < 0.5  # the piece ends on a wall face
+        hit1 = W.distance(Point(a[0] + u[0] * s1, a[1] + u[1] * s1)) < 0.5
+        s0 = s0 if hit0 else max(s0, 0.0); s1 = s1 if hit1 else min(s1, L)
+        seg = LineString([(a[0] + u[0] * (s0 - (1 if hit0 else 0)), a[1] + u[1] * (s0 - (1 if hit0 else 0))),
+                          (a[0] + u[0] * (s1 + (1 if hit1 else 0)), a[1] + u[1] * (s1 + (1 if hit1 else 0)))])
+        poly = seg.buffer(t / 2, cap_style=2, join_style=2)
+        added.append(poly); lines.append((LineString([(a[0] + u[0] * s0, a[1] + u[1] * s0), (a[0] + u[0] * s1, a[1] + u[1] * s1)]), t))
+        W = W.union(poly)
+        issues.append(f"מחיצה {k + 1} ({s1 - s0:.0f} ס״מ, עובי {t:g}): אין לה מידה כתובה — מיקום מהתמונה")
+    return added, lines, issues
+
+
+def partition_dims(msp, lines, W):
+    """Measured dimensions for partitions with no written dimension: from each face to the nearest parallel wall face,
+    at the partition's middle (Yaakov, round 3: every partition gets its dimensions, measured ones flagged)."""
+    from shapely.geometry import LineString
+    hs = []
+    for ln, t in lines:
+        (x0, y0), (x1, y1) = ln.coords[0], ln.coords[-1]; L = ln.length
+        if L < 1:
+            continue
+        u = ((x1 - x0) / L, (y1 - y0) / L); n = (-u[1], u[0]); m = ((x0 + x1) / 2, (y0 + y1) / 2)
+        for sg in (1, -1):
+            f = (m[0] + n[0] * sg * t / 2, m[1] + n[1] * sg * t / 2)
+            ray = LineString([(f[0] + n[0] * sg * 0.5, f[1] + n[1] * sg * 0.5), (f[0] + n[0] * sg * 1500, f[1] + n[1] * sg * 1500)])
+            hit = ray.intersection(W.boundary)
+            pts = [g for g in getattr(hit, "geoms", [hit]) if not g.is_empty and g.geom_type == "Point"]
+            if not pts:
+                continue
+            q = min(pts, key=lambda g: Point(f).distance(g)); d = Point(f).distance(q)
+            if d < 20:
+                continue
+            ang = math.degrees(math.atan2(n[1], n[0]))
+            dim = msp.add_linear_dim(base=(m[0] + u[0] * min(40, L / 3), m[1] + u[1] * min(40, L / 3)), p1=f, p2=(q.x, q.y),
+                                     angle=ang, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS"})
+            dim.render(); hs.append(dim.dimension.dxf.handle)
+    return hs
 
 
 def cut_openings(E, out, openings):
@@ -149,18 +221,43 @@ def dim_places(out):
     return place
 
 
-def auto_sections(V):
+def auto_sections(V, W=None, clear=40, cross_max=70):
+    """A horizontal and a vertical section through the middle, moved (5 cm steps, nearest first) until the line never
+    runs along a wall: within `clear` cm of the line, no wall piece is longer than `cross_max` along it (Yaakov, round 3)."""
+    from shapely.geometry import LineString, box
     xs = [v[0] for v in V]; ys = [v[1] for v in V]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys); mx, my = round((x0 + x1) / 2), round((y0 + y1) / 2)
     m = TIER0 + TIER * 4  # past the dimension tiers
+
+    def ok(horiz, c):
+        if W is None:
+            return True
+        strip = box(x0 - 1, c - clear, x1 + 1, c + clear) if horiz else box(c - clear, y0 - 1, c + clear, y1 + 1)
+        for g in _polys(W.intersection(strip)):
+            bx = g.bounds
+            if (bx[2] - bx[0] if horiz else bx[3] - bx[1]) > cross_max:
+                return False
+        return True
+
+    def best(horiz, c0, lo, hi):
+        for d in range(0, int(hi - lo), 5):
+            for c in (c0 + d, c0 - d):
+                if lo + clear < c < hi - clear and ok(horiz, c):
+                    return c
+        return c0
+    my = best(True, my, y0, y1); mx = best(False, mx, x0, x1)
     return [{"label": "A", "pts": [[x0 - m, my], [x1 + m, my]]}, {"label": "B", "pts": [[mx, y0 - m], [mx, y1 + m]]}]
 
 
-def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None):
+def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=None, partitions=None):
     os.makedirs(od, exist_ok=True)
     doc = cad.new_doc(job_id); setup(doc, hebmode); msp = doc.modelspace()
     cat = {}
     E, I, issues, U = walls(out)
+    plines = []
+    if partitions:
+        P, plines, pis = add_partitions(E, I, partitions); issues += pis
+        I = _polys(unary_union(list(I) + P))
     cuts = []
     if openings:
         E, cuts = cut_openings(E, out, openings)
@@ -197,6 +294,7 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
                 d.dimension.dxf.text = f"{s['v']:g}"
                 issues.append(f"שרשרת {c['id']}: נכתב {s['v']:g}, במודל {abs(b - a):.1f}")
             d.render(); dims.append(d.dimension.dxf.handle)
+    dims += partition_dims(msp, plines, unary_union(list(E) + list(I)))
     cat["dims"] = dims
     texts = []
     for r in out["rooms"]:
@@ -205,7 +303,7 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
         t.set_placement(c, align=TextEntityAlignment.MIDDLE_CENTER); texts.append(t.dxf.handle)
         # room names only, as written in the plan — no sizes / areas (nothing the source does not show)
     cat["text"] = texts
-    secs = sections or auto_sections(out["vertices"]); sh = []
+    secs = sections or auto_sections(out["vertices"], unary_union(list(E) + list(I))); sh = []
     for s in secs:
         pl = msp.add_lwpolyline([tuple(map(float, p)) for p in s["pts"]], dxfattribs={"layer": "A-ANNO-SYMB", "linetype": "DASHDOT"})
         for p in (s["pts"][0], s["pts"][-1]):
@@ -226,5 +324,6 @@ if __name__ == "__main__":
     secs = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 and not sys.argv[4].startswith("--") else None
     hm = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--heb=")), "unicode")
     op = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--openings=")), None)
-    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm, op)
+    pt = next((json.load(open(a.split("=", 1)[1], encoding="utf-8")) for a in sys.argv if a.startswith("--partitions=")), None)
+    m = run(out, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "plan2cad", secs, hm, op, pt)
     print(json.dumps(m["counts"], ensure_ascii=False)); [print("!", i) for i in m["issues"]]
