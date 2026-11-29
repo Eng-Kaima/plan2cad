@@ -306,6 +306,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .thumbs button{position:absolute;top:2px;inset-inline-end:2px;border:0;border-radius:3px;background:rgba(0,0,0,.6);color:#fff;font-size:.7rem;cursor:pointer;padding:1px 5px}
 .hist{font-size:.82rem;color:var(--muted);border-top:1px dashed var(--line);padding-top:6px}
 .demo-bar{border:1px dashed var(--warn);border-radius:6px;padding:8px 12px;font-size:.85rem;color:var(--warn);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.retry{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--warn);border-radius:6px;background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:.9rem}
 .toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));inset-inline-start:max(16px,env(safe-area-inset-left,0px));background:var(--bar);color:var(--bar-ink);padding:9px 14px;border-radius:6px;font-size:.9rem;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .upload{display:inline-flex}
@@ -377,6 +378,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
         <div class="act" id="act">
           <div class="act-state"><span class="dot" id="actDot"></span><span id="actTxt"></span></div>
           <p class="note" id="actNote" hidden></p>
+          <div class="retry" id="retry" hidden><span id="retryTxt">ההודעה ל-Claude לא נשלחה מהלחיצה הקודמת</span><button class="btn primary small" id="retryBtn">שלח ל-Claude</button></div>
           <div class="act-opts" role="radiogroup" aria-label="תגובה לשלב">
             <button class="opt ok" data-a="approve" id="oApprove"><b>מאשר</b><span>השלב תקין, המשך לקטגוריה הבאה</span></button>
             <button class="opt" data-a="comments" id="oComments" aria-expanded="false"><b>הערות</b><span>כתוב מה לתקן, אפשר להדביק צילום מסך</span></button>
@@ -481,6 +483,7 @@ const $ = id => document.getElementById(id);
 const toast = m => { const t=$("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),2200); };
 
 let db=null, assets=null, comments=null, live=false, sess="unknown";
+let pendingWake=null; // a command whose comment the platform refused (no user gesture, e.g. after a file picker) — sent again from the retry button
 // every action that needs the engine: write cmds/<id>, then send a comment to Claude, which wakes the session that published this tool.
 // The result the page trusts is cmds/<id>.local (written by that session); a second session opened by a phone may also react — ignored.
 async function wakeLog(id, step, e, extra){ try{ await db.doc("wakelog/"+id).set({cmd:extra?.cmd||"", step, code:String(e?.code||""), message:String(e?.message||e||""), sess, ua:navigator.userAgent.slice(0,160), at:new Date().toISOString(), ...(extra||{})}); }catch(_){} }
@@ -496,7 +499,10 @@ async function wake(cmd, el){
     try{
     const anchor=await comments.anchorFor(target); step="send";
     await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
-    }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName}); throw e; }
+    }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName});
+      if(step==="send"){ pendingWake=cmd; $("retryTxt").textContent=cmd==="source"?"הקובץ הועלה — לחץ כדי להתחיל את הניתוח":"ההודעה ל-Claude לא נשלחה — לחץ כדי לשלוח"; $("retry").hidden=false; $("act").hidden=false; $("act").scrollIntoView({block:"nearest"}); return; }
+      throw e; }
+    pendingWake=null; $("retry").hidden=true;
     try{ localStorage.setItem("p2c_wake_ok","1"); }catch(e){}
     await ref.set({cmd, t0:Number(id), status:"sent"});
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
@@ -772,13 +778,14 @@ async function outlineAct(a, fb){
   if(a==="comments"){ await saveJob({outline:{...o, status:"comments", feedback:{at:now,...fb}}}); wake("outline:comments"); toast("ההערות נשלחו — מתקן");
     if(!live) setTimeout(()=>{ job.outline={...job.outline, status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}; render(); },1600); }
 }
+$("retryBtn").onclick=()=>{ if(pendingWake) wake(pendingWake, $("retryBtn")); };
 $("upSrc").onchange=async e=>{
   const f=e.target.files[0]; if(!f) return; e.target.value="";
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
   srcLocal={name:f.name,type:f.type,url:URL.createObjectURL(f)};
-  if(assets && live) wake("source", $("act"));
+  if(assets && live) wake("source", $("act")); // inside the browser's gesture when the picker keeps it; refused → retry button
   if(assets){ try{ const a=await assets.upload(f); srcLocal=null; await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, outline:null, frame:null, bgAssetId:null, step:"trace"});
-      for(const k of Object.keys(stages)){ try{ await stRef(k).delete(); }catch(e){} } stages=freshStages(); toast("הקובץ הועלה — מנתח"); }
+      for(const k of Object.keys(stages)){ try{ await stRef(k).delete(); }catch(e){} } stages=freshStages(); toast(pendingWake==="source"?"הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל":"הקובץ הועלה — מנתח"); if(pendingWake) $("retry").hidden=false; }
     catch(err){ toast("ההעלאה נכשלה: "+(err.message||err.code)); } }
   else { if(!live) job.outline={...DEMO_OUTLINE}; render(); toast("הדגמה: הקובץ לא נשמר"); }
 };
