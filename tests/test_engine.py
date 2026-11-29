@@ -474,12 +474,15 @@ def test_balcony_group_and_stairs_clip():
     ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
     out["rooms"][2]["group"] = out["rooms"][3]["group"] = "g1"; out["rooms"][3]["name"] = out["rooms"][2]["name"]
-    K.run(out, d, "t", balconies=[{"outline": [[0, 477], [400, 477], [400, 600], [0, 600]], "parapets": [{"a": [5, 600], "b": [395, 600], "t": 10}]}],
+    K.run(out, d, "t", balconies=[{"outline": [[0, 477], [400, 477], [400, 600], [0, 600]],
+                                   "parapets": [{"a": [5, 600], "b": [395, 600], "t": 10}, {"a": [10, 477], "b": [10, 600], "t": 20, "cut": True}]}],
           stairs={"flights": [], "lines": [[[100, 100], [100, 700]]]})
     msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
     otl = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-FLOR-OTLN"]
     assert len(otl) == 2
-    assert any(abs(min(p[1] for p in e.get_points()) - 595) < 1 for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-WALL-EXTR")
+    lay = lambda L: [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == L]
+    assert any(abs(min(p[1] for p in e.get_points()) - 595) < 1 for e in lay("A-WALL-PRHT"))   # the railing: seen, not cut
+    assert any(abs(min(p[0] for p in e.get_points())) < 1 and max(p[1] for p in e.get_points()) > 590 for e in lay("A-WALL-EXTR"))  # the filled side wall: cut
     names = [t.dxf.text for t in msp.query("TEXT") if t.dxf.layer == "A-ANNO-TEXT"]
     assert len(names) == len(out["rooms"]) - 1
     st = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-FLOR-STRS"]

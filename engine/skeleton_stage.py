@@ -680,8 +680,12 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
             from shapely.geometry import LineString as _LS
             g = _LS([a_, b_]).buffer(t_ / 2, cap_style=2, join_style=2).difference(Polygon(out["vertices"]).buffer(0))
             for q in _polys(g):
-                if q.area > 1:
+                if q.area <= 1:
+                    continue
+                if pw.get("cut"):  # filled in the plan: a full-height wall, cut
                     cat["wall_ext"].append(cad.add_closed(msp, list(q.exterior.coords)[:-1], "A-WALL-EXTR").dxf.handle)
+                else:  # a railing / parapet below the cut plane: seen — its two faces as thin lines (Yaakov, round 4)
+                    cat["wall_view"].append(cad.add_closed(msp, list(q.exterior.coords)[:-1], "A-WALL-PRHT").dxf.handle)
     place = dim_places(out, [b["outline"] for b in (balconies or [])]); dims = []
     for c in out.get("chains", []):
         at = place[c["id"]]
