@@ -1,5 +1,5 @@
 """Stage 0: outline + section lines into work.dxf, so the client can edit them in AutoCAD ("ערכתי באוטוקד"),
-and the complete update of job.outline as a file. The tool opens "מאשר" by outline.status, so status and rev are written
+and the complete update of the floor's outline as a file. The tool opens "מאשר" by outline.status, so status and rev are written
 HERE and never typed by hand: send the file to the store as it is (ArtifactData update, file_path).
 
 usage: python outline_stage.py write <rooms.json | outline.json> <out_dir> [job_id]
@@ -105,8 +105,9 @@ def _dump(obj, path):
 
 def merge_out(out_path, patch, work_dxf=None, result=None):
     """the command's result file: the outline update goes to a file of its own ("job_file") — the session sends that file
-    to the store as it is; "job" in the result file stays for the few small fields the worker adds"""
-    res = {"result": "", "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None}
+    to the store as it is; "job" and "floor" in the result file stay for the few small fields the worker adds
+    (job: hebFont; floor: outlineEta, frame)"""
+    res = {"result": "", "job": {}, "floor": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None}
     if os.path.exists(out_path):
         res.update(json.load(open(out_path, encoding="utf-8")))
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -125,7 +126,7 @@ def chat_begin(summary, out, result=None):
     if not summary or not out:
         raise SystemExit("chat-begin needs --chat-summary=<what was agreed, one line> and --out=<result file>")
     patch = {"outline": {"status": "comments", "feedback": {"at": _now(), "text": summary, "images": []}, "chat": chat("fixing", summary=summary)}}
-    res = {"result": "", "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None}
+    res = {"result": "", "job": {}, "floor": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None}
     if os.path.exists(out):
         res.update(json.load(open(out, encoding="utf-8")))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

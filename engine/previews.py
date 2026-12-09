@@ -1,5 +1,5 @@
 """One preview per drawing category, cumulative (everything drawn up to it, the category itself in colour),
-transparent PNG in the frame of job.frame so the tool lays it over the background image.
+transparent PNG in the floor's frame (frame.json) so the tool lays it over the background image.
 usage: python previews.py <work.dxf> <out_dir> <frame.json>   -> <out_dir>/preview_<key>.png + previews.json"""
 import json
 import os

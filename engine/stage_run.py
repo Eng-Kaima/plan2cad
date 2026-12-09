@@ -92,7 +92,7 @@ def main(argv):
     if opt.get("chat-begin"):
         if not s("chat-summary"):
             raise SystemExit("--chat-begin needs --chat-summary=<what was agreed, one line>")
-        res = {"result": opt.get("result", ""), "job": {}, "previews": {}, "work_dxf": None, "bg": None, "check": [], "warnings": [],
+        res = {"result": opt.get("result", ""), "job": {}, "floor": {}, "previews": {}, "work_dxf": None, "bg": None, "check": [], "warnings": [],
                "stages": {cat: {"status": "comments", "eta": {"startedAt": _now(), "estSec": 150, "steps": 0, "step": 0},
                                 "chat": chat("fixing", summary=s("chat-summary"))}}}
         os.makedirs(os.path.join(job, "out"), exist_ok=True)
@@ -102,8 +102,8 @@ def main(argv):
         print("OUT", p)
         return res
     imgs, warns = read_step(job, cat)
-    res = {"result": opt.get("result", ""), "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None,
-           "check": imgs, "warnings": warns}
+    res = {"result": opt.get("result", ""), "job": {}, "floor": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None,
+           "check": imgs, "warnings": warns}   # "job" / "floor": fields of plan2cad/job and of the floor's document that the worker adds
     if not opt.get("no-draw"):
         m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
@@ -119,8 +119,8 @@ def main(argv):
             res["coverage"] = C; imgs = imgs + [cp]; res["check"] = imgs
         # one reading covers several categories (openings -> window + door_ext; extras -> slab, column, wall_view,
         # furniture, kitchen): all of them are drawn now, so the page approves them without waking Claude
-        for k, s in READ.items():
-            if k != cat and s == READ.get(cat):
+        for k, rd in READ.items():
+            if k != cat and rd == READ.get(cat):
                 res["stages"][k] = {"status": "ready", "note": ""}
     os.makedirs(os.path.join(job, "out"), exist_ok=True)
     p = os.path.join(job, "out", f"{cmd_id}.json")

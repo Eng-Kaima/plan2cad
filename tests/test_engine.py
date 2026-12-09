@@ -686,6 +686,7 @@ def test_sheet_pages_reading_and_crop():
     src = SH.crop(J, "p2"); im = Image.open(src)
     assert src == os.path.join(J, "p2", "src.jpg") and abs(im.width - b2.width * (1 + 2 * SH.MARGIN)) < 12, im.size
     fl = json.load(open(os.path.join(J, "p2", "floor.json"), encoding="utf-8")); assert fl["n"] == 2 and fl["name"] == "תוכנית 2"
+    assert (fl["work_kind"], fl["final_kind"]) == ("work_2", "final_2")                                  # several plans: the floor's number is in its file names
     read_plan.prep(src, os.path.join(J, "p2")); assert os.path.exists(os.path.join(J, "p2", "overview.jpg"))
     assert Image.open(SH.zoom(J, 1, fa[0], fa[1], fa[0] + 200, fa[1] + 100)).size == (600, 300)
     try: SH.crop(J, "s1"); assert False, "a section is not cropped"
@@ -707,6 +708,9 @@ def test_sheet_pages_reading_and_crop():
     # a file with no plan is not an error — the tool tells the client
     put([{"kind": "section", "name": "חתך", "px": sec}])
     u3 = SH.write(J)["sheet"]; assert [i["kind"] for i in u3["items"]] == ["section"] and "no floor plan" in u3["note"]
+    # a file with one plan keeps the plain file names of the drive (work_v1.dxf), as before there were floors
+    put([{"kind": "plan", "name": "", "px": fa}]); SH.write(J); SH.crop(J, "p1")
+    fl = json.load(open(os.path.join(J, "p1", "floor.json"), encoding="utf-8")); assert (fl["n"], fl["work_kind"], fl["final_kind"]) == (1, "work", "final"), fl
 
 
 def test_stage_status_for_chat_written_by_script():

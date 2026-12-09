@@ -20,8 +20,10 @@ write -> reads <job>/sheet/sheet.json, checks it, draws <job>/sheet/check_<n>.jp
          plan2cad/job: {"sheet": {"status": "ready", "rev", "pages", "items", "note", "selected": null, "confirmedAt": null}}
          as <job>/sheet/sheet_update.json and, with --out, as <job>/out/<cmd_id>.job.json, named in the result file as
          "job_file"; the result file also lists "sheet_views" — the images the session uploads (job.sheetViews = their asset ids)
-crop  -> <job>/<plan id>/src.jpg (the plan with its dimension chains, at full resolution) + floor.json:
-         the input of read_plan.py prep for that floor; <job>/<plan id> is the floor's own job folder from here on
+crop  -> <job>/<plan id>/src.jpg (the plan with its dimension chains, at full resolution): the input of read_plan.py prep
+         for that floor; <job>/<plan id> is the floor's own job folder from here on. And floor.json: id, n, name, and the
+         kinds of the floor's files in the drive (store.plan_put) — "work_kind" / "final_kind": "work_2" -> work_2_v1.dxf;
+         a file with ONE plan keeps the plain names ("work" -> work_v1.dxf)
 
 sheet.json (the reading, pixels of view_<n>.jpg):
   {"items": [{"kind": "plan" | "section" | "elevation" | "other", "name": "<as written on the sheet>",
@@ -237,7 +239,10 @@ def crop(job, pid):
     fd = os.path.join(job, pid); os.makedirs(fd, exist_ok=True)
     src = os.path.join(fd, "src.jpg")
     Image.open(os.path.join(job, "sheet", f"page_{p['n']}.jpg")).crop(box).save(src, quality=95)
-    _dump({"id": pid, "n": it["n"], "name": it["name"], "page": it["page"], "px_view": it["px"], "px_full": box}, os.path.join(fd, "floor.json"))
+    many = sum(1 for x in items if x["kind"] == "plan") > 1
+    kind = lambda base: f"{base}_{it['n']}" if many else base   # as store.floor_kind; the number is the one the client sees on the sheet
+    _dump({"id": pid, "n": it["n"], "name": it["name"], "page": it["page"], "px_view": it["px"], "px_full": box,
+           "work_kind": kind("work"), "final_kind": kind("final")}, os.path.join(fd, "floor.json"))
     return src
 
 
@@ -257,7 +262,8 @@ def main(argv):
     elif cmd == "write" and len(pos) == 2:
         write(pos[1], prev=s("prev"), out=s("out"), result=s("result"))
     elif cmd == "crop" and len(pos) == 3:
-        print(crop(pos[1], pos[2]))
+        src = crop(pos[1], pos[2]); fl = json.load(open(os.path.join(os.path.dirname(src), "floor.json"), encoding="utf-8"))
+        print("FLOOR", fl["id"], f"n={fl['n']}", f"work_kind={fl['work_kind']}", f"final_kind={fl['final_kind']}", "src", src)
     else:
         print(__doc__); return 64
     return 0

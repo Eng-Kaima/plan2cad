@@ -1,5 +1,5 @@
 """Preview frame + background image for a job, before any DXF exists (stage 0 = outline).
-Same frame formula as render.frame(), but from the outline vertices; the page reads job.frame and draws
+Same frame formula as render.frame(), but from the outline vertices; the page reads the floor's frame and draws
 the outline in these pixel coordinates, so the background and every later preview line up.
 usage: python frame_bg.py <outline.json> <corr.json> <source image> <out.jpg> <frame.json>
 corr.json: {"pairs": [[[x_cm, y_cm], [u_px, v_px]], ...]}  (>=4 points picked on wall corners)"""
