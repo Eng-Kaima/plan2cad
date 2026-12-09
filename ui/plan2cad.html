@@ -218,6 +218,7 @@ tr.off .newtag{border-color:var(--muted);color:var(--muted)}
 .cat.cur.s-working .ic{border-top-color:transparent;animation:spin 1s linear infinite}
 .cat.cur.s-ready .ic{background:var(--accent);color:var(--accent-ink)}
 .cat.cur.s-comments .ic{background:var(--warn);border-color:var(--warn);color:#fff}
+.cat.cur.s-stuck .ic{border-color:var(--warn);color:var(--warn)}
 .cat.viewed button{background:var(--soft)}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.cat.cur.s-working .ic{animation:none}}
@@ -376,7 +377,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
             <div id="chkClose"></div><div id="chkAng"></div><div id="chkEdit"></div><div id="secList"></div><p id="secMove"></p></div>
         </div>
         <div class="act" id="act">
-          <div class="act-state"><span class="dot" id="actDot"></span><span id="actTxt"></span></div>
+          <div class="act-state"><span class="dot" id="actDot"></span><span id="actTxt"></span><button class="btn primary small" id="stuckBtn" hidden>בדוק מצב</button></div>
           <p class="note" id="actNote" hidden></p>
           <div class="retry" id="retry" hidden><span id="retryTxt">ההודעה ל-Claude לא נשלחה מהלחיצה הקודמת</span><button class="btn primary small" id="retryBtn">שלח ל-Claude</button></div>
           <div class="act-opts" role="radiogroup" aria-label="תגובה לשלב">
@@ -483,15 +484,22 @@ const $ = id => document.getElementById(id);
 const toast = m => { const t=$("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),2200); };
 
 let db=null, assets=null, comments=null, live=false, sess="unknown";
+// demo = the page runs with no data store at all (the file opened by itself, outside Claude): only then the example data is shown.
+// With a store, the page is "connecting" (!live && !demo) until the store's first confirmed answer, and shows nothing of any plan.
+const demo = !window.claude?.use;
+let linkTxt="מתחבר…", linkBad=false; // what the connecting state says
 let pendingWake=null; // a command whose comment the platform refused (no user gesture, e.g. after a file picker) — sent again from the retry button
 // every action that needs the engine: write cmds/<id>, then send a comment to Claude, which wakes the session that published this tool.
 // The result the page trusts is cmds/<id>.local (written by that session); a second session opened by a phone may also react — ignored.
 async function wakeLog(id, step, e, extra){ try{ await db.doc("wakelog/"+id).set({cmd:extra?.cmd||"", step, code:String(e?.code||""), message:String(e?.message||e||""), sess, ua:navigator.userAgent.slice(0,160), at:new Date().toISOString(), ...(extra||{})}); }catch(_){} }
+// resolves true once the command is recorded (the comment left and cmds/<id> is written)
 async function wake(cmd, el){
-  if(!live) return;
-  if(!comments){ wakeLog(String(Date.now()),"no-comments",{code:"null"},{cmd}); toast("אין חיבור ל-Claude בתצוגה הזו"); return; }
+  if(!live) return false;
+  if(!comments){ wakeLog(String(Date.now()),"no-comments",{code:"null"},{cmd}); toast("אין חיבור ל-Claude בתצוגה הזו"); return false; }
+  waking++;
+  try{
   let can=sess; if(can!=="available"){ try{ can=await comments.canSendToClaude(); }catch(e){ can="off"; } sess=can; }
-  if(can!=="available"){ render(); wakeLog(String(Date.now()),"can",{code:can},{cmd}); toast(can==="no_session" ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "לא ניתן להעיר את Claude מכאן ("+can+")"); return; }
+  if(can!=="available"){ render(); wakeLog(String(Date.now()),"can",{code:can},{cmd}); toast(can==="no_session" ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "לא ניתן להעיר את Claude מכאן ("+can+")"); return false; }
   const id=String(Date.now()), ref=db.doc("cmds/"+id);
   try{
     // the comment must leave while the click is still "recent": send first, record the command after
@@ -500,7 +508,7 @@ async function wake(cmd, el){
     const anchor=await comments.anchorFor(target); step="send";
     await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
     }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName});
-      if(step==="send"){ pendingWake=cmd; $("retryTxt").textContent=cmd==="source"?"הקובץ הועלה — לחץ כדי להתחיל את הניתוח":"ההודעה ל-Claude לא נשלחה — לחץ כדי לשלוח"; $("retry").hidden=false; $("act").hidden=false; $("act").scrollIntoView({block:"nearest"}); return; }
+      if(step==="send"){ pendingWake=cmd; $("retryTxt").textContent=cmd==="source"?"הקובץ הועלה — לחץ כדי להתחיל את הניתוח":"ההודעה ל-Claude לא נשלחה — לחץ כדי לשלוח"; $("retry").hidden=false; $("act").hidden=false; $("act").scrollIntoView({block:"nearest"}); return false; }
       throw e; }
     pendingWake=null; $("retry").hidden=true;
     try{ localStorage.setItem("p2c_wake_ok","1"); }catch(e){}
@@ -508,10 +516,12 @@ async function wake(cmd, el){
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
       if(l.status==="error") toast("שגיאה: "+(l.result||"")); if(l.status!=="working") un(); }, ()=>{});
     setTimeout(()=>{ if(!seen){ un(); toast("הסשן לא הגיב — בדוק שסשן plan2cad פתוח"); } },90000);
-  }catch(e){ toast("השליחה ל-Claude נכשלה: "+(e.code||e.message)); }
+    return true;
+  }catch(e){ toast("השליחה ל-Claude נכשלה: "+(e.code||e.message)); return false; }
+  }finally{ waking--; }
 }
 const JOB0 = {step:"trace", layers:[], outline:null, source:null, claude:{state:"idle",text:""}, dwgPath:""};
-let job = {...JOB0, layers:ensureRoles(DEMO_LAYERS)};
+let job = {...JOB0, layers:ensureRoles(demo ? DEMO_LAYERS : [])};
 const freshStages = () => Object.fromEntries(ROLES.map((r,i)=>[r.key,{order:i, status:"pending", history:[], previewAssetId:null}]));
 let stages = freshStages();
 let viewStep = null;
@@ -587,7 +597,7 @@ function startDrag(e,key,fromIdx,src){
 }
 $("sugOnly").onclick=()=>{ job.layers.forEach(l=>{ l.roles=[...(l.sugRoles||[])]; }); saveJob({layers:job.layers}); };
 $("layersNext").onclick=async()=>{ await saveJob({layersStatus:"apply_requested", layersConfirmedAt:new Date().toISOString()}); wake("layers:apply_requested", $("layersNext")); toast("מעביר לשכבות שלך");
-  if(!live) setTimeout(()=>{ job.layersStatus="applied"; render(); },1600); };
+  if(demo) setTimeout(()=>{ job.layersStatus="applied"; render(); },1600); };
 
 /* ---------- step 1: outline + sections ---------- */
 // Example only — replaced by my analysis of the client's image. Units: cm, y up.
@@ -618,22 +628,68 @@ function geom(o){
 // Same frame as the engine's previews (render.frame / frame_bg.py): outline bbox +120, 650 below and 300 above for dims and title.
 function frameFrom(P,W=2200,pad=80){ const xs=P.map(p=>p[0]), ys=P.map(p=>p[1]); const mn=[Math.min(...xs)-120, Math.min(...ys)-120-650], mx=[Math.max(...xs)+120, Math.max(...ys)+120+300];
   const sc=(W-2*pad)/(mx[0]-mn[0]); return {mn,mx,sc,W,pad,H:Math.round((mx[1]-mn[1])*sc+2*pad)}; }
+// ---- what stage 0 shows — decided in ONE place (engine/tool_state.py applies the same rule before Claude writes in the chat) ----
+const curOutline = () => job.outline || (demo ? DEMO_OUTLINE : null);
+const O_BUSY=["analyzing","update_requested","comments","approve_requested","self_fixed"]; // a request Claude has not answered yet
+const O_WORK=[...O_BUSY,"final"];                                                           // "final" with the step still on stage 0: Claude is moving on
+function outlineState(){
+  if(!live && !demo) return "connecting";
+  const o=curOutline(), s=o?.status;
+  if(O_BUSY.includes(s)) return s;
+  if(o?.vertices?.length) return s==="final" ? "final" : "updated"; // an outline with no status (or one the page does not know) is ready for review
+  return (srcLocal||job.source) ? "analyzing" : "none";              // no file yet: waiting, nothing is working
+}
+// when the work shown in stage 0 began, and its estimate. job.outlineEta counts only when Claude wrote it for this run.
+function outlineRun(st){
+  const o=curOutline(), at = st==="analyzing" ? job.source?.at : st==="comments" ? o?.feedback?.at : st==="final" ? (job.traceFinalAt||o?.request?.at) : o?.request?.at;
+  const t0=Date.parse(at||"")||0, e=job.outlineEta;
+  if(e && Date.parse(e.startedAt)>=t0-5000) return {t0:Date.parse(e.startedAt), eta:e};
+  return {t0, eta:{startedAt:at||new Date().toISOString(), estSec:st==="analyzing"?720:180}};
+}
+// ---- a stage that stopped moving ----
+// cmds/<id>.local is the session's answer to each click. The page reads the collection only to notice that a stage still shows
+// work while nothing is working on it: every command was answered (none is on its way) and the stage did not change, or the
+// work runs past twice its estimate. Then the indicator gives way to "בדוק מצב", which wakes Claude to sync (cmd "check").
+const CMD_END=["done","error"], GRACE=20000, CHECK_WAIT=120000, CMD_LOST=300000;
+const STUCK=["","העבודה מתעכבת"], CHECKING=["busy","בודק מצב…"];
+let cmdDocs=[], cmdSeen={}, waking=0, checkAt=0, stuckShown=null, stuckT0=0;
+function stuckOf(t0, eta){
+  if(!live || waking || pendingWake || srcLocal) return null;
+  const now=Date.now(), ended=c=>CMD_END.includes(c.local?.status);
+  if(now-checkAt<15000 || cmdDocs.some(c=>c.cmd==="check" && !ended(c) && now-Number(c.id)<CHECK_WAIT)) return "checking";
+  const open=cmdDocs.filter(c=>!ended(c) && (c.local || now-Number(c.id)<CMD_LOST)); // a command nobody picked up in 5 minutes is lost
+  const last=Math.max(0,...cmdDocs.filter(ended).map(c=>Math.min(Number(c.local.t_done)||Infinity, cmdSeen[c.id]||Infinity)));
+  const idle = !open.length && now-last>GRACE && now-t0>GRACE;
+  const over = !!eta && now-Date.parse(eta.startedAt) > 2000*(eta.estSec||60);
+  return idle||over ? "stuck" : null;
+}
+function curStuck(){
+  stuckT0=0; if(!live || viewKey) return null;
+  if(job.step==="trace"){ const s=outlineState(); if(!O_WORK.includes(s)) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
+  if(job.step!=="draw") return null;
+  const st=stages[currentStage()?.key]; if(!st || !["working","comments"].includes(st.status)) return null;
+  stuckT0=Date.parse(st.eta?.startedAt||"")||0; return stuckOf(stuckT0, st.eta);
+}
+// the line Claude left on the last command that ended in this run — a check's answer, or an error (a toast alone is gone in 2 s)
+const checkNote = () => { const c=[...cmdDocs].reverse().find(c=>CMD_END.includes(c.local?.status) && Math.min(Number(c.local.t_done)||Infinity, cmdSeen[c.id]||Infinity)>stuckT0);
+  return c && (c.cmd==="check" || c.local.status==="error") ? (c.local.result||"") : ""; };
 function renderTrace(){
-  const o = job.outline || (!live ? DEMO_OUTLINE : null);
+  const o = curOutline();
   const svg=$("dsvg"), empty=$("cover");
   // source file line
   const src = srcLocal || job.source; const si=$("srcInfo"); si.innerHTML="";
   if(src){ if(src.type?.startsWith("image/")){ const im=document.createElement("img"); im.alt="התמונה שהועלתה"; im.src=src.url||("/_blob/"+src.assetId); si.appendChild(im); }
     const t=document.createElement("span"); t.textContent=src.name+(src.type==="application/pdf"?" (PDF)":""); si.appendChild(t); }
-  else si.textContent = live ? "לא הועלה קובץ" : "הדגמה: מוצג קונטור לדוגמה";
+  else si.textContent = demo ? "הדגמה: מוצג קונטור לדוגמה" : "לא הועלה קובץ";
   $("revBadge").textContent="גרסה "+(o?.rev||1);
-  const st = o?.status || (src?"analyzing":"none");
-  const map={none:["","העלה תמונה או PDF של התוכנית"],analyzing:["busy","מנתח את התמונה…"],update_requested:["busy","נשלח — מעדכן לפי התיקונים"],updated:["ok","מוכן לבדיקה"],final:["ok","אושר — הבנייה התחילה"],comments:["busy","מתקן לפי ההערות…"],approve_requested:["busy","מעדכן לפי השינויים שלך וממשיך לקירות…"],self_fixed:["busy","קורא את הקונטור מהקובץ שערכת…"]};
+  const st = outlineState();
+  const map={connecting:["busy",linkTxt],none:["","העלה תמונה או PDF של התוכנית"],analyzing:["busy","מנתח את התמונה…"],update_requested:["busy","נשלח — מעדכן לפי התיקונים"],updated:["ok","מוכן לבדיקה"],final:["ok","אושר — הבנייה התחילה"],comments:["busy","מתקן לפי ההערות…"],approve_requested:["busy","מעדכן לפי השינויים שלך וממשיך לקירות…"],self_fixed:["busy","קורא את הקונטור מהקובץ שערכת…"]};
   const [cls,txt]=map[st]||map.updated; $("trDot").className="dot "+cls; $("trStatus").textContent=txt; $("trNote").textContent=o?.note||"";
-  const locked = job.step!=="trace";
+  const locked = job.step!=="trace" || st==="connecting"; // nothing is uploaded before the store answered
   $("upSrc").disabled=locked; $("upWrap").hidden = locked;
   syncBgCtl();
-  if(!o?.vertices?.length){ svg.innerHTML=""; fitBox=null; lastDrawn=""; empty.hidden=false; if(st==="analyzing") empty.textContent="מנתח את התמונה…"; else empty.innerHTML='<label class="btn primary" for="upSrc">העלה תמונה/PDF</label>';
+  if(!o?.vertices?.length){ svg.innerHTML=""; fitBox=null; lastDrawn=""; empty.hidden=false;
+    if(st==="none") empty.innerHTML='<label class="btn primary" for="upSrc">העלה תמונה/PDF</label>'; else empty.textContent = st==="connecting" ? linkTxt : stuckShown==="stuck" ? STUCK[1] : stuckShown==="checking" ? CHECKING[1] : "מנתח את התמונה…";
     ["chkClose","chkAng","chkEdit"].forEach(id=>$(id).textContent=""); $("qBox").hidden=true; $("secList").innerHTML=""; return; }
   empty.hidden=true;
   const g=geom(o);
@@ -768,26 +824,29 @@ function renderTrace(){
 function outlineBlock(o){ const g=geom(o); if(Math.hypot(g.gap[0],g.gap[1])>=0.5) return "הפוליגון לא נסגר — תקן מידה";
   if((o.questions||[]).some(q=>((o.choice||{})[q.key] ?? (o.answers||{})[q.key])===undefined)) return "בחר תשובה בשאלות"; return ""; }
 async function outlineAct(a, fb){
-  const o=job.outline || DEMO_OUTLINE, now=new Date().toISOString();
+  const o=curOutline(), now=new Date().toISOString(); if(!o) return;
   if(a==="approve"){ const why=outlineBlock(o); if(why){ toast(why); return; }
     if(o.dirty){ await saveJob({outline:{...o, status:"approve_requested", request:{at:now}}}); wake("outline:approve_requested"); toast("מעדכן לפי השינויים שלך וממשיך");
-      if(!live) setTimeout(()=>{ job.outline={...job.outline, status:"final", dirty:false, rev:(o.rev||1)+1}; job.step="draw"; nextStage(); render(); },1600); return; }
+      if(demo) setTimeout(()=>{ job.outline={...job.outline, status:"final", dirty:false, rev:(o.rev||1)+1}; job.step="draw"; nextStage(); render(); },1600); return; }
     viewStep=null; await saveJob({outline:{...o,status:"final"}, step:"draw", traceFinalAt:now}); await nextStage(); wake("outline:final"); toast("אושר — מתחיל בקירות החוץ"); return; }
   if(a==="self"){ await saveJob({outline:{...o, status:"self_fixed", request:{at:now}}}); wake("outline:self_fixed"); toast("קורא את הקונטור מהקובץ שלך");
-    if(!live) setTimeout(()=>{ job.outline={...job.outline, status:"updated"}; render(); },1600); return; }
+    if(demo) setTimeout(()=>{ job.outline={...job.outline, status:"updated"}; render(); },1600); return; }
   if(a==="comments"){ await saveJob({outline:{...o, status:"comments", feedback:{at:now,...fb}}}); wake("outline:comments"); toast("ההערות נשלחו — מתקן");
-    if(!live) setTimeout(()=>{ job.outline={...job.outline, status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}; render(); },1600); }
+    if(demo) setTimeout(()=>{ job.outline={...job.outline, status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}; render(); },1600); }
 }
+$("stuckBtn").onclick=async()=>{ const p=wake("check", $("stuckBtn")); checkAt=Date.now(); renderDraw(); if(!(await p)){ checkAt=0; renderDraw(); } };
 $("retryBtn").onclick=()=>{ if(pendingWake) wake(pendingWake, $("retryBtn")); };
 $("upSrc").onchange=async e=>{
   const f=e.target.files[0]; if(!f) return; e.target.value="";
+  if(!live && !demo) return; // still connecting: nothing is uploaded before the store answered
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
+  if(live && !assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
   srcLocal={name:f.name,type:f.type,url:URL.createObjectURL(f)};
   if(assets && live) wake("source", $("act")); // inside the browser's gesture when the picker keeps it; refused → retry button
   if(assets){ try{ const a=await assets.upload(f); srcLocal=null; await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, outline:null, frame:null, bgAssetId:null, step:"trace"});
       for(const k of Object.keys(stages)){ try{ await stRef(k).delete(); }catch(e){} } stages=freshStages(); toast(pendingWake==="source"?"הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל":"הקובץ הועלה — מנתח"); if(pendingWake) $("retry").hidden=false; }
-    catch(err){ toast("ההעלאה נכשלה: "+(err.message||err.code)); } }
-  else { if(!live) job.outline={...DEMO_OUTLINE}; render(); toast("הדגמה: הקובץ לא נשמר"); }
+    catch(err){ srcLocal=null; render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } } // no file → back to waiting, not "analysing"
+  else { job.outline={...DEMO_OUTLINE}; render(); toast("הדגמה: הקובץ לא נשמר"); } // demo only
 };
 
 /* ---------- step 2: drawing ---------- */
@@ -797,7 +856,7 @@ let vb=null;                // current viewBox [x,y,w,h]
 let fitBox=null;
 const draft={text:"",imgs:[],open:false};
 function currentStage(){ return ROLES.find(r=>!DONE_ST.includes(stages[r.key].status)); }
-const ICON={pending:"",working:"",ready:"!",comments:"✎",approved:"✓",self_fixed:"✓"};
+const ICON={pending:"",working:"",ready:"!",comments:"✎",approved:"✓",self_fixed:"✓",stuck:"!"};
 // Changes the client made in AutoCAD to categories that were already approved (written by Claude after comparing handles)
 const openChanges = () => (job.changes?.items||[]).filter(it=>!(job.changeDecisions||{})[it.cat]);
 const changedKeys = () => new Set(openChanges().map(it=>it.cat));
@@ -850,7 +909,7 @@ const saveBg=()=>{ try{ localStorage.setItem("plan2cad.bg",JSON.stringify(bg)); 
 function syncBgCtl(){ const has=!!job.bgAssetId; $("bgTog").disabled=!has; $("bgTog").title=has?"הצג את התמונה המקורית מתחת לשרטוט":"אין עדיין תמונת רקע לעבודה הזו";
   $("bgTog").setAttribute("aria-pressed",String(bg.on&&has)); $("bgCtl").hidden=!(bg.on&&has); $("bgOp").value=bg.op; }
 // "edited in AutoCAD" only exists with full AutoCAD open and connected over COM (not LT, not a closed file)
-const comOpen = () => !live || !!job.localHint; // a work_vN.dxf exists in the drive: the user can open, edit and save it
+const comOpen = () => demo || !!job.localHint; // a work_vN.dxf exists in the drive: the user can open, edit and save it
 const SELF_OFF = "זמין אחרי שקובץ השרטוט נשמר בדרייב";
 const oview={dims:true,rooms:true};
 const outlineView = () => viewKey==="outline" || (!viewKey && job.step==="trace");
@@ -860,9 +919,9 @@ function paintDrawing(key){
   syncBgCtl();
   const sv=$("dsvg"), st=stages[key], idx=ROLES.findIndex(r=>r.key===key);
   const showUpto = DONE_ST.includes(st.status)||st.status==="ready"||st.status==="comments" ? idx : idx-1;
-  const sig = live ? "a:"+(st.previewAssetId||"")+":"+(bg.on&&job.bgAssetId||"") : `d:${key}:${showUpto}:${job.refreshTick||0}:${[...changedKeys()].join()}`;
+  const sig = !demo ? "a:"+(st.previewAssetId||"")+":"+(bg.on&&job.bgAssetId||"") : `d:${key}:${showUpto}:${job.refreshTick||0}:${[...changedKeys()].join()}`;
   if(sig===lastDrawn) return; const first=!lastDrawn; lastDrawn=sig;
-  if(live){
+  if(!demo){ // the example drawing exists only in the demo
     if(!st.previewAssetId){ sv.innerHTML=""; fitBox=null; $("cover").hidden=false; $("cover").textContent="כאן יופיע השרטוט אחרי שהקטגוריה תשורטט"; return; }
     const im=new Image(); im.onload=()=>{ const w=im.naturalWidth,h=im.naturalHeight;
       // background (source image warped into the same frame as every preview) under the drawing
@@ -877,9 +936,13 @@ function paintDrawing(key){
 function renderDraw(){
   const outCur = job.step==="trace", showOut = outlineView();
   const cur = outCur ? null : currentStage();
+  const ost = outlineState(), stuck = stuckShown = curStuck();
+  $("stuckBtn").hidden = stuck!=="stuck"; $("actDot").hidden = stuck==="stuck"; // the button takes the indicator's place
+  const stuckNote = stuck==="stuck" ? checkNote() : "";
   // side list — stage 0 (outline and sections) first
   const ol=$("catList"); ol.innerHTML=""; let grp=null;
-  { const ost = (job.outline || (!live ? DEMO_OUTLINE : null))?.status, s0 = outCur ? (ost==="updated" ? "ready" : "working") : "approved";
+  { // without a file (and while connecting) stage 0 waits — the indicator turns only while Claude works on it
+    const s0 = !outCur ? "approved" : ost==="updated" ? "ready" : (ost==="none"||ost==="connecting") ? "pending" : stuck==="stuck" ? "stuck" : "working";
     const gh=document.createElement("li"); gh.className="cgrp"+(outCur?"":" done"); gh.innerHTML=`<span>0 · קונטור</span><span class="cnt">${outCur?0:1}/1</span>`; ol.appendChild(gh);
     const li=document.createElement("li"); li.className=`cat s-${s0}`+(outCur?" cur":"")+(viewKey==="outline"?" viewed":"");
     const b=document.createElement("button"); b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm">קונטור וחתכים</span><span class="ly">A-FLOR-OTLN · A-ANNO-SYMB</span>`;
@@ -888,11 +951,11 @@ function renderDraw(){
   ROLES.forEach((x,i)=>{
     if(x.stage!==grp){ grp=x.stage; const G=STAGES.find(g=>g.key===grp), rs=ROLES.filter(y=>y.stage===grp), dn=rs.filter(y=>DONE_ST.includes(stages[y.key].status)).length;
       const gh=document.createElement("li"); gh.className="cgrp"+(dn===rs.length?" done":""); gh.innerHTML=`<span></span><span class="cnt">${dn}/${rs.length}</span>`; gh.firstChild.textContent=`${stageNo(grp)} · ${G.title}`; ol.appendChild(gh); }
-    const s=stages[x.key].status, li=document.createElement("li"); const isCur=cur&&cur.key===x.key;
-    const chgd=changedKeys().has(x.key); li.className=`cat s-${s}`+(isCur?" cur":"")+(x.key===viewKey&&!isCur?" viewed":"")+(chgd?" chgd":"");
+    const s=stages[x.key].status, li=document.createElement("li"); const isCur=cur&&cur.key===x.key, sv=isCur&&stuck==="stuck" ? "stuck" : s;
+    const chgd=changedKeys().has(x.key); li.className=`cat s-${sv}`+(isCur?" cur":"")+(x.key===viewKey&&!isCur?" viewed":"")+(chgd?" chgd":"");
     const b=document.createElement("button"); b.disabled=!DONE_ST.includes(s)&&!isCur;
     b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm"></span><span class="ly"></span>`;
-    b.querySelector(".ic").textContent=chgd?"!":ICON[s]; if(chgd) b.title="שונה באוטוקד אחרי שאושר"; b.querySelector(".nm").textContent=x.label; b.querySelector(".ly").textContent=x.nl[0];
+    b.querySelector(".ic").textContent=chgd?"!":ICON[sv]; if(chgd) b.title="שונה באוטוקד אחרי שאושר"; b.querySelector(".nm").textContent=x.label; b.querySelector(".ly").textContent=x.nl[0];
     b.setAttribute("aria-current", isCur?"step":"false");
     b.onclick=()=>{ viewKey = isCur?null:x.key; if(lastDrawn.startsWith?.("o:")) lastDrawn=""; render(); };
     li.appendChild(b); ol.appendChild(li);
@@ -904,16 +967,17 @@ function renderDraw(){
     $("viewTitle").textContent="קונטור וחתכים"; $("viewSub").textContent=" · שלב 0"; $("chg").hidden=true; $("demoBar").hidden=true;
     $("viewing").hidden=viewKey!=="outline"; if(viewKey==="outline") $("viewingTxt").textContent="צופה בשלב שהסתיים: קונטור וחתכים";
     sessInd(); $("refresh").disabled=true; $("openDwg").disabled=!job.localHint;
-    const o=job.outline || (!live ? DEMO_OUTLINE : null), ost=o?.status || (job.source?"analyzing":"none");
-    const amap={none:["","העלה תמונה או PDF של התוכנית"],analyzing:["busy","מנתח את התמונה…"],updated:["","מוכן לבדיקה שלך"],update_requested:["busy","מעדכן…"],comments:["busy","מתקן לפי ההערות…"],approve_requested:["busy","מעדכן לפי השינויים שלך וממשיך…"],self_fixed:["busy","קורא את הקונטור מהקובץ שערכת…"],final:["ok","אושר"]};
-    const [ac,at]=amap[ost]||amap.updated; const ready = outCur && !viewKey && o && ost==="updated", why = ready ? outlineBlock(o) : "";
+    const o=curOutline();
+    const amap={connecting:[linkBad?"bad":"busy",linkTxt],none:["","העלה תמונה או PDF של התוכנית"],analyzing:["busy","מנתח את התמונה…"],updated:["","מוכן לבדיקה שלך"],update_requested:["busy","מעדכן…"],comments:["busy","מתקן לפי ההערות…"],approve_requested:["busy","מעדכן לפי השינויים שלך וממשיך…"],self_fixed:["busy","קורא את הקונטור מהקובץ שערכת…"],final:["busy","אושר — ממשיך לשרטוט…"]};
+    const [ac,at] = !outCur ? ["ok","אושר"] : stuck==="stuck" ? STUCK : stuck==="checking" ? CHECKING : amap[ost];
+    const ready = outCur && !viewKey && ost==="updated", why = ready ? outlineBlock(o) : "";
     $("actDot").className="dot "+ac; $("actTxt").textContent = viewKey ? "שלב שהסתיים — לצפייה בלבד" : at + (why ? " · "+why : "");
     $("oApprove").disabled = !ready || !!why; $("oComments").disabled=!ready; $("oSelf").disabled=!ready || !comOpen();
     $("oSelf").querySelector("span").textContent = comOpen() ? "תיקנתי ושמרתי באוטוקד — אקרא את הקובץ ואמשיך" : SELF_OFF;
     $("cm").hidden=!(ready&&draft.open); $("oComments").setAttribute("aria-expanded",String(ready&&draft.open)); $("oComments").classList.toggle("on",ready&&draft.open);
-    const busy0 = ["analyzing","update_requested","comments","approve_requested","self_fixed"].includes(ost) && !viewKey;
-    paintBar(busy0 ? {status:"working", eta: job.outlineEta || {startedAt: o?.request?.at || o?.feedback?.at || job.source?.at || new Date().toISOString(), estSec: ost==="analyzing"?720:180}} : null);
-    $("actNote").hidden=true; renderTrace(); return;
+    const busy0 = outCur && !viewKey && O_WORK.includes(ost) && stuck!=="stuck"; // a stuck stage shows the button, not progress
+    paintBar(busy0 ? {status:"working", eta: outlineRun(ost).eta} : null);
+    $("actNote").textContent=stuckNote; $("actNote").hidden=!stuckNote; renderTrace(); return;
   }
   const key = viewKey || cur?.key || ROLES[ROLES.length-1].key; const r=ROLE[key], st=stages[key];
   // title + connection
@@ -939,14 +1003,14 @@ function renderDraw(){
   $("refresh").disabled=!!busyRf; $("refresh").textContent = busyRf ? "מרענן…" : "רענן ↻";
   // action panel
   const map={pending:["","ממתין"],working:["busy",`משרטט ${r.label}…`],ready:["","מוכן לבדיקה שלך"],comments:["busy","מתקן לפי ההערות…"],approved:["ok","אושר"],self_fixed:["ok","נקרא מהקובץ שערכת — אושר"]};
-  $("actNote").textContent=st.note||""; $("actNote").hidden=!st.note; // engine notes for this category (what was assumed / what to check)
-  paintBar(viewKey ? null : st);
-  const [ac,at]=map[st.status]||map.pending; $("actDot").className="dot "+ac; $("actTxt").textContent= viewKey ? "שלב שהסתיים — לצפייה בלבד" : (cur?at:"כל הקטגוריות אושרו");
+  $("actNote").textContent=stuckNote||st.note||""; $("actNote").hidden=!(stuckNote||st.note); // engine notes for this category (what was assumed / what to check)
+  paintBar(viewKey || stuck==="stuck" ? null : st);
+  const [ac,at] = stuck==="stuck" ? STUCK : stuck==="checking" ? CHECKING : (map[st.status]||map.pending); $("actDot").className="dot "+ac; $("actTxt").textContent= viewKey ? "שלב שהסתיים — לצפייה בלבד" : (cur?at:"כל הקטגוריות אושרו");
   if(oc.length && !viewKey && cur){ $("actDot").className="dot bad"; $("actTxt").textContent="קודם החלט מה לעשות עם השינויים בשלבים שאושרו"; }
   const can = !viewKey && cur && st.status==="ready" && !oc.length;
   ["oApprove","oComments"].forEach(id=>$(id).disabled=!can); $("oSelf").disabled = !can || !comOpen();
   $("cm").hidden=!(can&&draft.open); $("oComments").setAttribute("aria-expanded",String(can&&draft.open)); $("oComments").classList.toggle("on",can&&draft.open);
-  $("demoBar").hidden = live || !cur;
+  $("demoBar").hidden = !demo || !cur;
   $("demoReady").disabled = !cur || st.status!=="working" || !!viewKey;
 }
 function drawThumbs(){ const th=$("cmThumbs"); th.innerHTML=""; draft.imgs.forEach((im,j)=>{ const f=document.createElement("figure"); f.innerHTML=`<img alt="צילום מסך ${j+1}"><button aria-label="הסר">✕</button>`; f.querySelector("img").src=im.url; f.querySelector("button").onclick=()=>{ draft.imgs.splice(j,1); drawThumbs(); }; th.appendChild(f); }); }
@@ -971,10 +1035,10 @@ $("cmSend").onclick=async()=>{
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=stages[k], now=new Date().toISOString();
   await saveStage(k,{status:"comments",eta:etaNow(k,150),feedback:{at:now,text:draft.text.trim(),images:draft.imgs.map(x=>x.id).filter(Boolean)},history:[...st.history,{at:now,action:"comments",text:draft.text.trim(),images:draft.imgs.length}]});
   Object.assign(draft,{text:"",imgs:[],open:false}); $("cmText").value=""; $("cmText").blur(); drawThumbs(); wake("stage:"+k+":comments"); toast("ההערות נשלחו — מתקן");
-  if(!live) setTimeout(()=>{ stages[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
+  if(demo) setTimeout(()=>{ stages[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
 };
 $("refresh").onclick=async()=>{ const now=new Date().toISOString(); await saveJob({refresh:{at:now, key:currentStage()?.key||null}}); wake("refresh", $("refresh"));
-  if(!live) setTimeout(()=>{ job.refresh.doneAt=new Date().toISOString(); job.refreshTick=(job.refreshTick||0)+1; render(); toast("השרטוט רוענן"); },1000); };
+  if(demo) setTimeout(()=>{ job.refresh.doneAt=new Date().toISOString(); job.refreshTick=(job.refreshTick||0)+1; render(); toast("השרטוט רוענן"); },1000); };
 $("backCur").onclick=()=>{ viewKey=null; render(); };
 // default estimate (s) per category until the engine writes its own; empty categories are quick
 const EST={wall_ext:240,slab:180,column:60,window:240,door_ext:120,wall_view:180,wall_int:240,door_int:180,stairs:180,sanitary:180,furniture:60,kitchen:60,dims:180,text:180,sections:120};
@@ -992,12 +1056,12 @@ async function decideChange(cat, action){
   if(action==="show"){ toast("פתח את הקובץ באוטוקד — הישויות בשכבת הקטגוריה"); return; }
   await saveJob({changeDecisions:{...(job.changeDecisions||{}), [cat]:{action,at:now}}}); wake("change:"+cat+":"+action);
   toast(action==="adopt" ? "השינוי נקלט כבסיס החדש" : "משחזר את הישויות המקוריות");
-  if(!live) setTimeout(()=>{ job.changes.items=job.changes.items.filter(i=>i.cat!==cat); delete job.changeDecisions[cat]; job.refreshTick=(job.refreshTick||0)+1; render(); },1000);
+  if(demo) setTimeout(()=>{ job.changes.items=job.changes.items.filter(i=>i.cat!==cat); delete job.changeDecisions[cat]; job.refreshTick=(job.refreshTick||0)+1; render(); },1000);
 }
 $("openDwg").onclick=()=>{ const p=job.localHint; if(!p) return;
   navigator.clipboard?.writeText(p).then(()=>toast("הנתיב הועתק — פתח אותו באוטוקד, ערוך, שמור כ-DXF ולחץ \"ערכתי באוטוקד\""), ()=>toast(p)); };
 function sessInd(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_ok")==="1"; }catch(e){}
-  const t = !live ? "הדגמה" : sess==="available" ? (asked ? "Claude מחובר" : "Claude מחובר · בלחיצה הראשונה אשר \"שליחה ל-Claude\"") : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
+  const t = demo ? "הדגמה" : !live ? "" : sess==="available" ? (asked ? "Claude מחובר" : "Claude מחובר · בלחיצה הראשונה אשר \"שליחה ל-Claude\"") : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
   $("connDot").className="dot "+(!live?"":sess==="available"?"ok":sess==="unknown"?"":"bad"); $("connTxt").textContent=t; }
 // progress: engine writes stages/<role>.eta {startedAt, estSec, steps, step}; bar = max(time share, step share), held below 95% until "ready"
 let barSt=null;
@@ -1006,29 +1070,44 @@ function paintBar(st){ barSt=st; const i=document.querySelector("#pbar i"); if(!
   if(!busy){ i.style.width="0"; return; }
   const e=st.eta, t=(Date.now()-Date.parse(e.startedAt))/1000/(e.estSec||60), k=(e.steps? (e.step||0)/e.steps : 0);
   i.style.width=Math.min(95,Math.max(t,k)*100)+"%"; }
-setInterval(()=>paintBar(barSt),2000);
+// every 2 s: the progress bar, and whether the current stage stopped moving (the screen is redrawn only when that changes)
+setInterval(()=>{ paintBar(barSt); if(live && (viewStep||job.step)!=="layers" && curStuck()!==stuckShown) renderDraw(); },2000);
 setInterval(()=>{ if(live && (viewStep||job.step)==="draw") renderDraw(); }, 30000); // keeps the connection indicator current
 
 /* ---------- boot ---------- */
-render();
-(async()=>{
-  const cl=window.claude; if(!cl?.use){ $("modeBadge").textContent="הדגמה מקומית"; $("modeBadge").classList.add("demo"); return; }
-  const timer=setTimeout(()=>{ if(!live){ $("modeBadge").textContent="הדגמה מקומית"; $("modeBadge").classList.add("demo"); render(); } },10000);
-  try{ [db,assets,comments]=await Promise.all([cl.use("db"),cl.use("assets"),cl.use("comments")]); }catch(e){}
-  const chkSess=async()=>{ if(!comments) return; try{ sess=await comments.canSendToClaude(); }catch(e){ sess="off"; } render(); };
-  chkSess(); setInterval(chkSess,60000);
-  if(!db){ clearTimeout(timer); $("modeBadge").textContent="הדגמה מקומית"; $("modeBadge").classList.add("demo"); render(); return; }
+const badge=(t,warn)=>{ const b=$("modeBadge"); b.textContent=t; b.classList.toggle("demo",!!warn); };
+badge(demo ? "הדגמה מקומית" : "מתחבר…", true);
+render(); // demo: the example. Otherwise "connecting" — no plan is shown before the store answered
+if(!demo) (async()=>{
+  const cl=window.claude;
+  // each capability lights up when it answers; the job does not wait for the other two
+  Promise.resolve(cl.use("assets")).then(a=>{ assets=a; },()=>{});
+  Promise.resolve(cl.use("comments")).then(c=>{ comments=c; const chkSess=async()=>{ if(!comments) return; try{ sess=await comments.canSendToClaude(); }catch(e){ sess="off"; } render(); };
+    chkSess(); setInterval(chkSess,60000); },()=>{});
+  // loading is time-limited: after 10 s with no confirmed answer the page says so, and keeps listening (never the example data)
+  let noJob=false, late=false;
+  const say=()=>{ if(live) return; linkTxt = !late ? "מתחבר…" : noJob ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "החיבור מתעכב — ממתין לנתונים"; render(); };
+  const slow=setTimeout(()=>{ late=true; say(); },10000);
+  const off=()=>{ clearTimeout(slow); if(live) return; linkTxt="אין חיבור לנתונים"; linkBad=true; badge("אין חיבור",true); render(); };
+  try{ db=await cl.use("db"); }catch(e){ db=null; }
+  if(!db){ off(); return; }
   jobRef().onSnapshot(snap=>{
-    clearTimeout(timer);
-    if(!snap.exists){ $("modeBadge").textContent="הדגמה"; $("modeBadge").classList.add("demo"); render(); return; }
+    // a copy kept from an earlier visit is not the state of this job: until the store confirms, the page stays "connecting"
+    if(!live && snap.metadata?.fromCache) return;
+    if(!snap.exists){ if(!live){ noJob=true; say(); } return; } // the session has not written the job yet
+    clearTimeout(slow);
     live=true; const d=snap.data(); job={...JOB0,...d, layers:ensureRoles(d.layers)}; lastDrawn=""; // the stored job is the whole state — nothing kept from before
-    $("modeBadge").textContent = d.jobName ? d.jobName : "מחובר"; $("modeBadge").classList.remove("demo");
+    badge(d.jobName ? d.jobName : "מחובר", false);
     render(); // always: render never touches the comment text (a focused textarea on mobile used to freeze the page)
-  }, e=>{ clearTimeout(timer); toast("אין חיבור לנתונים: "+e.message); });
+  }, e=>{ off(); toast("אין חיבור לנתונים: "+e.message); });
   db.collection("plan2cad/job/stages").onSnapshot(q=>{
     stages=freshStages(); q.docs.forEach(doc=>{ if(stages[doc.id]) stages[doc.id]={...stages[doc.id],...doc.data()}; }); lastDrawn="";
     render();
-  });
+  }, ()=>{});
+  db.collection("cmds").onSnapshot(q=>{ const now=Date.now();
+    cmdDocs=q.docs.map(doc=>({id:doc.id,...doc.data()})); cmdDocs.forEach(c=>{ if(CMD_END.includes(c.local?.status) && !cmdSeen[c.id]) cmdSeen[c.id]=now; });
+    if(live && (viewStep||job.step)!=="layers") renderDraw();
+  }, ()=>{});
 })();
 })();
 </script>
