@@ -4,3 +4,4 @@ shapely
 opencv-python-headless
 ezdxf
 pillow
+pypdfium2

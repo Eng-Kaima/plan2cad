@@ -2,7 +2,20 @@
 reading JSON (px) -> cm + check image, skeleton with every reading that exists, previews, out/<cmd_id>.json.
 Idempotent: fix the reading JSON and run it again.
 usage: python stage_run.py <job> <category> <cmd_id> [--job-id=ID] [--heb=unicode|miryl] [--result=TEXT] [--no-draw]
-prints the check image(s), WARN lines and coverage CANDIDATEs (ink nothing drawn covers) to look at, then the path of out/<cmd_id>.json."""
+                           [--clarify=TEXT] [--chat-summary=TEXT] [--chat-begin]
+<job> is the floor's own folder (<job folder>/<plan id>) — every floor is drawn in its own folder.
+prints the check image(s), WARN lines and coverage CANDIDATEs (ink nothing drawn covers) to look at, then the path of out/<cmd_id>.json.
+
+The status of the category is written HERE and never typed by hand:
+  (default)            "ready" — the tool opens "מאשר"
+  --clarify=TEXT       the reading cannot be decided from the image and the answer changes the drawing: what is certain is
+                       drawn, the status is "clarify" and TEXT is the one-line question the tool shows ("הבהרה: …");
+                       the full question is asked in the chat
+  --chat-begin         the client and Claude agreed in the chat and the fix starts now: nothing is read or drawn, the status is
+                       "comments" with a new eta — the tool shows work on the stage and locks "מאשר" (needs --chat-summary)
+  --chat-summary=TEXT  what was agreed in the chat, one line; with a normal run the stage is "ready" and the tool shows "סוכם בשיחה: …"
+"chat" is written on every run — an object with all its fields, or null — because the store merges nested objects."""
+import datetime
 import glob
 import json
 import os
@@ -63,9 +76,31 @@ def draw(job, job_id, heb):
     return m, pv, os.path.join(od, "work.dxf")
 
 
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def chat(status, text=None, summary=None):
+    """the stage's chat state as the tool reads it — always every field, so a merge in the store leaves nothing of an earlier one"""
+    return {"status": status, "text": text, "summary": summary, "at": _now()}
+
+
 def main(argv):
     job, cat, cmd_id = argv[:3]
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv[3:] if a.startswith("--")}
+    s = lambda k: opt[k] if isinstance(opt.get(k), str) and opt[k].strip() else None  # an option given without "=value" carries nothing
+    if opt.get("chat-begin"):
+        if not s("chat-summary"):
+            raise SystemExit("--chat-begin needs --chat-summary=<what was agreed, one line>")
+        res = {"result": opt.get("result", ""), "job": {}, "previews": {}, "work_dxf": None, "bg": None, "check": [], "warnings": [],
+               "stages": {cat: {"status": "comments", "eta": {"startedAt": _now(), "estSec": 150, "steps": 0, "step": 0},
+                                "chat": chat("fixing", summary=s("chat-summary"))}}}
+        os.makedirs(os.path.join(job, "out"), exist_ok=True)
+        p = os.path.join(job, "out", f"{cmd_id}.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+        print("OUT", p)
+        return res
     imgs, warns = read_step(job, cat)
     res = {"result": opt.get("result", ""), "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None,
            "check": imgs, "warnings": warns}
@@ -73,7 +108,12 @@ def main(argv):
         m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
         note = "; ".join(warns + [i for i in m["issues"] if cat in i or READ.get(cat, "~") in i])
-        res["stages"][cat] = {"status": "ready", "note": note}
+        st = {"status": "ready", "note": note, "chat": None}
+        if s("clarify"):
+            st.update(status="clarify", chat=chat("asked", text=s("clarify")))
+        elif s("chat-summary"):
+            st["chat"] = chat("summarized", summary=s("chat-summary"))
+        res["stages"][cat] = st
         if _has(job, "work.jpg") and _has(job, "corr.json"):
             C, cp = rp.coverage(job, dxf)
             res["coverage"] = C; imgs = imgs + [cp]; res["check"] = imgs

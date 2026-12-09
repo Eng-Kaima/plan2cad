@@ -1,0 +1,267 @@
+"""The uploaded file as a sheet: its pages, what is drawn on each of them, and the crop of every plan.
+
+A client's file is one image, or a PDF of one or more pages. A sheet may hold several floor plans next to sections and
+elevations. Claude finds them on the page images this module makes (prompts/read-sheet.md) and writes sheet/sheet.json;
+this module checks that reading, numbers the plans and writes the update of job.sheet as a file. The tool opens its
+confirmation screen by job.sheet, so status and rev are written HERE and never typed by hand: send the file to the store
+as it is (ArtifactData update of plan2cad/job, file_path).
+
+usage: python sheet.py prep  <file> <job> [--rot=0|90|180|270]
+       python sheet.py zoom  <job> <page> <x0> <y0> <x1> <y1> [--k=3]
+       python sheet.py write <job> [--prev=<job.json>] [--out=<job>/out/<cmd_id>.json] [--result=TEXT]
+       python sheet.py crop  <job> <plan id>
+
+prep  -> <job>/sheet/page_<n>.jpg      the page at full resolution (a PDF page is rendered at 200 dpi, long side <= 9000 px)
+         <job>/sheet/view_<n>.jpg      the same page, long side <= 2400 px: the image the tool shows; every px below is in it
+         <job>/sheet/overview_<n>.jpg  the view with a labelled grid (the image Claude reads)
+         <job>/sheet/pages.json
+zoom  -> an enlarged crop of the full-resolution page (to read a title), grid labelled in view pixels
+write -> reads <job>/sheet/sheet.json, checks it, draws <job>/sheet/check_<n>.jpg (CHECK lines), and writes the update of
+         plan2cad/job: {"sheet": {"status": "ready", "rev", "pages", "items", "note", "selected": null, "confirmedAt": null}}
+         as <job>/sheet/sheet_update.json and, with --out, as <job>/out/<cmd_id>.job.json, named in the result file as
+         "job_file"; the result file also lists "sheet_views" — the images the session uploads (job.sheetViews = their asset ids)
+crop  -> <job>/<plan id>/src.jpg (the plan with its dimension chains, at full resolution) + floor.json:
+         the input of read_plan.py prep for that floor; <job>/<plan id> is the floor's own job folder from here on
+
+sheet.json (the reading, pixels of view_<n>.jpg):
+  {"items": [{"kind": "plan" | "section" | "elevation" | "other", "name": "<as written on the sheet>",
+              "page": 1, "px": [x0, y0, x1, y1]}, ...]}
+  plans in the order they are drawn, lowest floor first. "other" (title block, details, legends) is dropped."""
+import json
+import os
+import sys
+
+from PIL import Image, ImageDraw, ImageOps
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+KINDS = ("plan", "section", "elevation", "other")
+DEFAULT_NAME = {"plan": "תוכנית", "section": "חתך", "elevation": "חזית"}
+VIEW_SIDE, FULL_SIDE, PDF_DPI, MAX_PAGES = 2400, 9000, 200, 12
+MIN_SIDE = 0.02    # of the page's long side: anything smaller is not a drawing
+OUTSIDE = 0.05     # a frame may leave the page by this share of its own size (a hand-drawn frame is not exact)
+MARGIN = 0.04      # added around a plan's frame when it is cropped
+
+
+def _sd(job):
+    d = os.path.join(job, "sheet")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _dump(obj, path):
+    """write next to the file and replace it only after the dump succeeded"""
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def _is_pdf(path):
+    with open(path, "rb") as f:
+        return f.read(5) == b"%PDF-"
+
+
+def _pages(path):
+    """the pages of the file as RGB images at full resolution, and how many pages were left out"""
+    if _is_pdf(path):
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(path)
+        out = []
+        for i in range(min(len(pdf), MAX_PAGES)):
+            page = pdf[i]
+            w, h = page.get_size()  # points
+            out.append(page.render(scale=min(PDF_DPI / 72, FULL_SIDE / max(w, h))).to_pil().convert("RGB"))
+        return out, max(0, len(pdf) - MAX_PAGES)
+    return [ImageOps.exif_transpose(Image.open(path)).convert("RGB")], 0
+
+
+def prep(path, job, rot=0):
+    import read_plan as rp
+    sd = _sd(job)
+    ims, skipped = _pages(path)
+    P = []
+    for n, im in enumerate(ims, 1):
+        if rot:
+            im = im.rotate(rot, expand=True)
+        im.save(os.path.join(sd, f"page_{n}.jpg"), quality=95)
+        s = min(1.0, VIEW_SIDE / max(im.size))
+        v = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS) if s < 1 else im
+        v.save(os.path.join(sd, f"view_{n}.jpg"), quality=88)
+        rp.grid(v, step=50, label_every=100, scale=1.0).save(os.path.join(sd, f"overview_{n}.jpg"), quality=88)
+        P.append({"n": n, "w": v.width, "h": v.height, "full_w": im.width, "full_h": im.height, "scale": round(v.width / im.width, 6)})
+    doc = {"file": os.path.abspath(path), "rot": rot, "pages": P, "skipped_pages": skipped}
+    _dump(doc, os.path.join(sd, "pages.json"))
+    return doc
+
+
+def _load_pages(job):
+    return json.load(open(os.path.join(job, "sheet", "pages.json"), encoding="utf-8"))["pages"]
+
+
+def zoom(job, page, x0, y0, x1, y1, k=3):
+    """an enlarged crop taken from the full-resolution page; the grid labels are view pixels"""
+    import read_plan as rp
+    p = next(q for q in _load_pages(job) if q["n"] == int(page))
+    x0, y0 = max(0, int(x0)), max(0, int(y0)); x1, y1 = min(p["w"], int(x1)), min(p["h"], int(y1))
+    full = Image.open(os.path.join(job, "sheet", f"page_{p['n']}.jpg"))
+    s = p["scale"]
+    c = full.crop((round(x0 / s), round(y0 / s), round(x1 / s), round(y1 / s))).resize(((x1 - x0) * k, (y1 - y0) * k), Image.LANCZOS)
+    c = rp.grid(c, step=10, label_every=50, scale=k, x0=x0, y0=y0)
+    zd = os.path.join(job, "sheet", "zoom"); os.makedirs(zd, exist_ok=True)
+    out = os.path.join(zd, f"p{p['n']}_{x0}_{y0}.jpg")
+    c.save(out, quality=90)
+    return out
+
+
+def _iou(a, b):
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
+def check_reading(doc, pages):
+    """-> (items as the tool takes them, errors, warnings). An error means the reading must be fixed; nothing is written."""
+    E, W, items = [], [], []
+    by = {p["n"]: p for p in pages}
+    counts = {"plan": 0, "section": 0, "elevation": 0}
+    for i, it in enumerate(doc.get("items") or []):
+        kind, tag = it.get("kind"), f"items[{i}]"
+        if kind not in KINDS:
+            E.append(f"{tag}: kind {kind!r} — one of {', '.join(KINDS)}"); continue
+        if kind == "other":
+            continue
+        pg = by.get(int(it.get("page") or 1))
+        if not pg:
+            E.append(f"{tag}: page {it.get('page')!r} is not in the file ({len(pages)} pages)"); continue
+        px = it.get("px")
+        if not (isinstance(px, (list, tuple)) and len(px) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in px)):
+            E.append(f"{tag}: px must be [x0, y0, x1, y1]"); continue
+        x0, x1 = sorted((float(px[0]), float(px[2]))); y0, y1 = sorted((float(px[1]), float(px[3])))
+        w, h = x1 - x0, y1 - y0
+        if min(w, h) < MIN_SIDE * max(pg["w"], pg["h"]):
+            E.append(f"{tag}: the frame is {round(w)}x{round(h)} px — too small to be a drawing on a {pg['w']}x{pg['h']} page"); continue
+        if x0 < -OUTSIDE * w or y0 < -OUTSIDE * h or x1 > pg["w"] + OUTSIDE * w or y1 > pg["h"] + OUTSIDE * h:
+            E.append(f"{tag}: the frame leaves the page ({pg['w']}x{pg['h']} px) — px are pixels of view_{pg['n']}.jpg"); continue
+        box = [round(max(0, x0)), round(max(0, y0)), round(min(pg["w"], x1)), round(min(pg["h"], y1))]
+        counts[kind] += 1
+        name = str(it.get("name") or "").strip()
+        if not name:
+            name = DEFAULT_NAME[kind] + (f" {counts[kind]}" if kind == "plan" else "")
+            W.append(f"{tag}: no name written on the sheet — shown as \"{name}\"")
+        rec = {"id": f"{kind[0]}{counts[kind]}", "kind": kind, "name": name, "page": pg["n"], "px": box}
+        if kind == "plan":
+            rec["n"] = counts["plan"]
+        items.append(rec)
+    P = [x for x in items if x["kind"] == "plan"]
+    for a in range(len(P)):
+        for b in range(a + 1, len(P)):
+            if P[a]["page"] == P[b]["page"] and _iou(P[a]["px"], P[b]["px"]) > 0.3:
+                E.append(f"plans {P[a]['id']} and {P[b]['id']} cover the same area — one plan was framed twice, or two frames must be separated")
+    if not P and not E:
+        W.append("no floor plan was found in the file")
+    return items, E, W
+
+
+def check_images(job, pages, items):
+    out = []
+    for p in pages:
+        im = Image.open(os.path.join(job, "sheet", f"view_{p['n']}.jpg")).convert("RGB")
+        d = ImageDraw.Draw(im)
+        for it in (x for x in items if x["page"] == p["n"]):
+            plan = it["kind"] == "plan"
+            col = (14, 165, 233) if plan else (120, 120, 120)
+            d.rectangle(it["px"], outline=col, width=4 if plan else 2)
+            d.text((it["px"][0] + 6, it["px"][1] + 6), it["id"], fill=col)
+        f = os.path.join(job, "sheet", f"check_{p['n']}.jpg")
+        im.save(f, quality=85); out.append(f)
+    return out
+
+
+def _prev_rev(path):
+    if not path or not os.path.exists(path):
+        return 0
+    d = json.load(open(path, encoding="utf-8"))
+    return int(((d.get("sheet") if "sheet" in d else d) or {}).get("rev") or 0)
+
+
+def patch(items, pages, warnings, rev):
+    """fields of plan2cad/job to set. The store merges nested objects, so what an earlier confirmation left
+    (selected, confirmedAt) is replaced explicitly — null replaces a field, arrays are replaced whole."""
+    return {"sheet": {"status": "ready", "rev": rev, "pages": [{"n": p["n"], "w": p["w"], "h": p["h"]} for p in pages],
+                      "items": items, "note": "; ".join(warnings), "selected": None, "confirmedAt": None}}
+
+
+def write(job, prev=None, out=None, result=None):
+    pages = _load_pages(job)
+    doc = json.load(open(os.path.join(job, "sheet", "sheet.json"), encoding="utf-8"))
+    items, E, W = check_reading(doc, pages)
+    if E:
+        raise SystemExit("sheet.json — fix and run again:\n" + "\n".join("ERROR " + e for e in E))
+    upd = patch(items, pages, W, _prev_rev(prev) + 1)
+    _dump(upd, os.path.join(job, "sheet", "sheet_update.json"))
+    checks = check_images(job, pages, items)
+    jf = os.path.join(job, "sheet", "sheet_update.json")
+    if out:
+        res = {"result": "", "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None}
+        if os.path.exists(out):
+            res.update(json.load(open(out, encoding="utf-8")))
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        jf = os.path.splitext(out)[0] + ".job.json"
+        _dump(upd, jf)
+        res.update(job_file=jf, sheet_views=[os.path.join(job, "sheet", f"view_{p['n']}.jpg") for p in pages], check=checks, warnings=W)
+        if result is not None:
+            res["result"] = result
+        _dump(res, out)
+    for c in checks:
+        print("CHECK", c)
+    for w in W:
+        print("WARN", w)
+    n = sum(1 for x in items if x["kind"] == "plan")
+    print("SHEET", "status=ready", f"rev={upd['sheet']['rev']}", f"plans={n}", f"other={len(items) - n}", "job_file", jf)
+    return upd
+
+
+def crop(job, pid):
+    """the plan at full resolution, with a margin, as the source image of its floor"""
+    items = json.load(open(os.path.join(job, "sheet", "sheet_update.json"), encoding="utf-8"))["sheet"]["items"]
+    it = next((x for x in items if x["id"] == pid and x["kind"] == "plan"), None)
+    if not it:
+        raise SystemExit(f"no plan {pid!r} in sheet/sheet_update.json — plans: {[x['id'] for x in items if x['kind'] == 'plan']}")
+    p = next(q for q in _load_pages(job) if q["n"] == it["page"])
+    x0, y0, x1, y1 = it["px"]; s = p["scale"]
+    mx, my = MARGIN * (x1 - x0), MARGIN * (y1 - y0)
+    box = [max(0, round((x0 - mx) / s)), max(0, round((y0 - my) / s)), min(p["full_w"], round((x1 + mx) / s)), min(p["full_h"], round((y1 + my) / s))]
+    fd = os.path.join(job, pid); os.makedirs(fd, exist_ok=True)
+    src = os.path.join(fd, "src.jpg")
+    Image.open(os.path.join(job, "sheet", f"page_{p['n']}.jpg")).crop(box).save(src, quality=95)
+    _dump({"id": pid, "n": it["n"], "name": it["name"], "page": it["page"], "px_view": it["px"], "px_full": box}, os.path.join(fd, "floor.json"))
+    return src
+
+
+def main(argv):
+    pos = [a for a in argv if not a.startswith("--")]
+    opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv if a.startswith("--")}
+    s = lambda k: opt[k] if isinstance(opt.get(k), str) else None  # an option given without "=value" carries nothing
+    cmd = pos[0] if pos else ""
+    if cmd == "prep" and len(pos) == 3:
+        d = prep(pos[1], pos[2], int(s("rot") or 0))
+        for p in d["pages"]:
+            print("PAGE", p["n"], f"view {p['w']}x{p['h']}", f"full {p['full_w']}x{p['full_h']}", os.path.join(pos[2], "sheet", f"overview_{p['n']}.jpg"))
+        if d["skipped_pages"]:
+            print("WARN", f"{d['skipped_pages']} pages after page {MAX_PAGES} were left out")
+    elif cmd == "zoom" and len(pos) == 7:
+        print(zoom(pos[1], pos[2], *map(float, pos[3:7]), k=int(s("k") or 3)))
+    elif cmd == "write" and len(pos) == 2:
+        write(pos[1], prev=s("prev"), out=s("out"), result=s("result"))
+    elif cmd == "crop" and len(pos) == 3:
+        print(crop(pos[1], pos[2]))
+    else:
+        print(__doc__); return 64
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

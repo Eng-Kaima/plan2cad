@@ -6,7 +6,10 @@ job (dict, kept in the tool db as plan2cad/job):
 
 Every write is a NEW file (work_v{N}.dxf): the Drive connector cannot overwrite content, and a new
 name never collides with a copy that is open in AutoCAD. Reads take the newest version, which may be
-the same file AutoCAD saved over (same file_id, newer modified time)."""
+the same file AutoCAD saved over (same file_id, newer modified time).
+
+Every floor has its own DXF: the kind of a floor's file carries the floor's number — floor_kind("work", 2) = "work_2",
+so the files are work_2_v1.dxf, work_2_v2.dxf, ... and final_2_v1.dxf; job["files"] keeps one list per kind."""
 import time
 
 PROVIDERS = {
@@ -15,6 +18,11 @@ PROVIDERS = {
     "onedrive": {"label": "OneDrive", "write": False, "local_root": r"%USERPROFILE%\OneDrive"},  # connector: no upload seen
 }
 MIME = {"dxf": "application/dxf", "json": "application/json", "jpg": "image/jpeg", "png": "image/png"}
+
+
+def floor_kind(base, floor=None):
+    """the file kind of one floor ("work", 2 -> "work_2"); without a floor number, the kind itself"""
+    return base if floor in (None, "") else f"{base}_{floor}"
 
 
 def _versions(job, kind):
@@ -39,8 +47,9 @@ def latest(job, kind):
     return max(vs, key=lambda e: e["v"]) if vs else None
 
 
-def local_hint(job, root=None):
-    """Path the user opens in AutoCAD (shown in the tool). `root` overrides the provider default."""
+def local_hint(job, root=None, kind="work"):
+    """Path the user opens in AutoCAD (shown in the tool). `root` overrides the provider default;
+    `kind` is the floor's file kind — floor_kind("work", <floor number>)."""
     r = root or PROVIDERS[job["provider"]]["local_root"]
-    e = latest(job, "work")
+    e = latest(job, kind)
     return "\\".join([r, "plan2cad", job["id"]] + ([e["title"]] if e else []))

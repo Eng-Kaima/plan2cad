@@ -606,8 +606,103 @@ def test_tool_state_is_what_the_page_shows():
     r = run("--expect=approve"); assert r.returncode == 0 and "approve=open" in r.stdout and "verdict=waiting_approval" in r.stdout, r.stdout
 
 
+def test_sheet_pages_reading_and_crop():
+    """engine/sheet.py: the uploaded file as pages (an image or a PDF), the checked reading as the update of job.sheet
+    (status and rev come from the script), and the crop of a plan as the source image of its floor"""
+    import json, tempfile, sheet as SH, read_plan
+    from PIL import Image
+    R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples")
+    a = Image.open(os.path.join(R, "run2", "source.png")).convert("RGB"); b = Image.open(os.path.join(R, "run3", "source_rot.jpg")).convert("RGB")
+    W, H = 6000, 4200
+    page = Image.new("RGB", (W, H), "white")
+    a2 = a.resize((2200, round(a.height * 2200 / a.width))); b2 = b.resize((2200, round(b.height * 2200 / b.width)))
+    page.paste(a2, (400, 300)); page.paste(b2, (3200, 300))
+    d = tempfile.mkdtemp(); png = os.path.join(d, "sheet.png"); pdf = os.path.join(d, "sheet.pdf")
+    page.save(png); small = page.resize((3000, 2100)); small.save(pdf, "PDF", resolution=100.0, save_all=True, append_images=[small])
+    # an image: one page; the view (what the tool shows, and what every px refers to) is capped at 2400 px
+    J = os.path.join(d, "job"); P = SH.prep(png, J)["pages"]
+    assert len(P) == 1 and (P[0]["w"], P[0]["h"]) == (2400, 1680) and P[0]["full_w"] == W, P
+    assert all(os.path.exists(os.path.join(J, "sheet", f)) for f in ("page_1.jpg", "view_1.jpg", "overview_1.jpg", "pages.json"))
+    # a PDF: every page is rendered, at more than the view's resolution
+    P2 = SH.prep(pdf, os.path.join(d, "job2"))["pages"]
+    assert len(P2) == 2 and P2[0]["w"] == 2400 and P2[0]["full_w"] >= 5900, P2
+    s = P[0]["scale"]; fa = [round(v * s) for v in (400, 300, 400 + a2.width, 300 + a2.height)]; fb = [round(v * s) for v in (3200, 300, 3200 + b2.width, 300 + b2.height)]
+    sec = [200, 1300, 900, 1600]
+    put = lambda items: json.dump({"items": items}, open(os.path.join(J, "sheet", "sheet.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    put([{"kind": "plan", "name": "קומת קרקע", "page": 1, "px": fa}, {"kind": "plan", "name": "", "page": 1, "px": fb},
+         {"kind": "section", "name": "חתך A-A", "page": 1, "px": sec}, {"kind": "other", "name": "כותרת", "page": 1, "px": [2000, 1500, 2390, 1670]}])
+    out = os.path.join(J, "out", "c1.json")
+    u = SH.write(J, out=out, result="r")["sheet"]
+    assert u["status"] == "ready" and u["rev"] == 1 and u["selected"] is None and u["confirmedAt"] is None
+    assert [(i["id"], i["kind"], i["name"], i.get("n")) for i in u["items"]] == [("p1", "plan", "קומת קרקע", 1), ("p2", "plan", "תוכנית 2", 2), ("s1", "section", "חתך A-A", None)]
+    assert u["pages"] == [{"n": 1, "w": 2400, "h": 1680}] and "items[1]" in u["note"]
+    res = json.load(open(out, encoding="utf-8"))
+    assert res["result"] == "r" and json.load(open(res["job_file"], encoding="utf-8")) == {"sheet": u}   # the file the session sends as it is
+    assert res["sheet_views"] == [os.path.join(J, "sheet", "view_1.jpg")] and os.path.exists(res["check"][0])
+    # the crop of a plan: full resolution with a margin — the floor's own folder, ready for read_plan.py prep
+    src = SH.crop(J, "p2"); im = Image.open(src)
+    assert src == os.path.join(J, "p2", "src.jpg") and abs(im.width - b2.width * (1 + 2 * SH.MARGIN)) < 12, im.size
+    fl = json.load(open(os.path.join(J, "p2", "floor.json"), encoding="utf-8")); assert fl["n"] == 2 and fl["name"] == "תוכנית 2"
+    read_plan.prep(src, os.path.join(J, "p2")); assert os.path.exists(os.path.join(J, "p2", "overview.jpg"))
+    assert Image.open(SH.zoom(J, 1, fa[0], fa[1], fa[0] + 200, fa[1] + 100)).size == (600, 300)
+    try: SH.crop(J, "s1"); assert False, "a section is not cropped"
+    except SystemExit: pass
+    # a second detection (the client wrote in the chat): rev advances and an earlier selection is replaced
+    prev = os.path.join(d, "job.json"); json.dump({"step": "upload", "sheet": {**u, "status": "confirmed", "selected": ["p1"]}}, open(prev, "w"))
+    u2 = SH.write(J, prev=prev)["sheet"]; assert u2["rev"] == 2 and u2["status"] == "ready" and u2["selected"] is None
+    # readings that must be fixed: nothing is written
+    def bad(items):
+        put(items)
+        try: SH.write(J); return False
+        except SystemExit as e: return "ERROR" in str(e)
+    assert bad([{"kind": "plan", "name": "a", "px": fa}, {"kind": "plan", "name": "b", "px": [fa[0] + 20, fa[1] + 10, fa[2] + 20, fa[3] + 10]}])  # one plan framed twice
+    assert bad([{"kind": "plan", "name": "a", "px": [2300, 100, 3300, 900]}])   # leaves the page
+    assert bad([{"kind": "plan", "name": "a", "px": [100, 100, 120, 130]}])     # too small to be a drawing
+    assert bad([{"kind": "floor", "name": "a", "px": fa}])                      # a kind the tool does not know
+    assert bad([{"kind": "plan", "name": "a", "page": 3, "px": fa}])            # a page the file does not have
+    assert json.load(open(os.path.join(J, "sheet", "sheet_update.json"), encoding="utf-8"))["sheet"]["rev"] == 2
+    # a file with no plan is not an error — the tool tells the client
+    put([{"kind": "section", "name": "חתך", "px": sec}])
+    u3 = SH.write(J)["sheet"]; assert [i["kind"] for i in u3["items"]] == ["section"] and "no floor plan" in u3["note"]
+
+
+def test_stage_status_for_chat_written_by_script():
+    """a stage that waits for the client in the chat, is fixed after it, or carries what was agreed: the status and the
+    chat state are written by stage_run.py / outline_stage.py — complete, because the store merges nested objects"""
+    import json, shutil, tempfile, stage_run, outline_stage as OS
+    R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    d = tempfile.mkdtemp()
+    shutil.copy(os.path.join(R, "rooms.json"), d)
+    json.dump(json.load(open(os.path.join(R, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    st = stage_run.main([d, "window", "c1", "--job-id=t"])["stages"]["window"]
+    assert st["status"] == "ready" and st["chat"] is None                       # every run writes chat: null replaces an earlier one
+    r = stage_run.main([d, "window", "c2", "--job-id=t", "--clarify=שני חלונות לא ברורים בסריקה"]); st = r["stages"]["window"]
+    assert st["status"] == "clarify" and st["chat"]["status"] == "asked" and st["chat"]["text"].startswith("שני") and st["chat"]["summary"] is None and r["work_dxf"]
+    r = stage_run.main([d, "window", "c3", "--chat-begin", "--chat-summary=החלון בחדר השינה ברוחב 120"]); st = r["stages"]["window"]
+    assert st["status"] == "comments" and st["chat"]["status"] == "fixing" and st["eta"]["estSec"] == 150 and r["work_dxf"] is None
+    assert json.load(open(os.path.join(d, "out", "c3.json"), encoding="utf-8"))["stages"]["window"]["chat"]["summary"].endswith("120")
+    try: stage_run.main([d, "window", "c4", "--chat-begin"]); assert False, "the fix needs what was agreed"
+    except SystemExit: pass
+    r = stage_run.main([d, "window", "c5", "--job-id=t", "--chat-summary=החלון בחדר השינה ברוחב 120"]); st = r["stages"]["window"]
+    assert st["status"] == "ready" and st["chat"]["status"] == "summarized" and st["chat"]["text"] is None and set(st["chat"]) == {"status", "text", "summary", "at"}
+    assert "chat" not in r["stages"]["door_ext"]                                # another category of the same reading keeps its own
+    # stage 0: the fix agreed in the chat starts (only status, feedback and chat are sent), then the new outline carries the line
+    out = os.path.join(d, "out", "o1.json"); p = OS.chat_begin("המידה 420 היא 402", out)
+    assert set(p["outline"]) == {"status", "feedback", "chat"} and p["outline"]["status"] == "comments" and p["outline"]["chat"]["status"] == "fixing"
+    assert p["outline"]["feedback"]["text"] == "המידה 420 היא 402" and p["outline"]["feedback"]["images"] == []
+    assert json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8")) == p
+    ex = os.path.join(R, "rooms.json"); dr = os.path.join(d, "draw0")
+    o = OS.write(ex, dr, "J")["outline"]; assert o["chat"] is None
+    prev = os.path.join(d, "floor.json"); json.dump({"step": "trace", "outline": {**o, **p["outline"]}}, open(prev, "w"))
+    o2 = OS.write(ex, dr, "J", prev=prev, chat_summary="המידה 420 היא 402")["outline"]
+    assert o2["status"] == "updated" and o2["rev"] == 2 and o2["chat"]["status"] == "summarized" and o2["chat"]["summary"].endswith("402")
+    json.dump({"step": "trace", "outline": o2}, open(prev, "w"))
+    assert OS.write(ex, dr, "J", prev=prev)["outline"]["chat"] is None          # a later revision does not keep the chat line
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
-              test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows]:
+              test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
+              test_sheet_pages_reading_and_crop, test_stage_status_for_chat_written_by_script]:
         t()
         print("ok", t.__name__)

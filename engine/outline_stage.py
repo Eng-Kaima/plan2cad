@@ -3,21 +3,30 @@ and the complete update of job.outline as a file. The tool opens "מאשר" by o
 HERE and never typed by hand: send the file to the store as it is (ArtifactData update, file_path).
 
 usage: python outline_stage.py write <rooms.json | outline.json> <out_dir> [job_id]
-                                     [--prev=<job.json | outline.json>] [--approve] [--note=TEXT]
-                                     [--out=<job>/out/<cmd_id>.json] [--result=TEXT]
+                                     [--prev=<floor.json | outline.json>] [--approve] [--note=TEXT] [--chat-summary=TEXT]
+                                     [--out=<floor folder>/out/<cmd_id>.json] [--result=TEXT]
        python outline_stage.py read  <work.dxf> <model.json> [--prev=...] [--out=...] [--result=TEXT]
+       python outline_stage.py chat-begin --chat-summary=TEXT --out=<floor folder>/out/<cmd_id>.json
 
-write -> work.dxf + model.json + the update of plan2cad/job: {"outline": {...}} — the solve's fields, the client's own
-         fields from --prev (choice, answers, chainEdits, sections, feedback), rev = previous + 1, status "updated".
+The outline belongs to a FLOOR: the update is sent to the floor's document, plan2cad/job/floors/<plan id>
+(every floor is drawn in its own folder, <job folder>/<plan id>).
+
+write -> work.dxf + model.json + the update of the floor document: {"outline": {...}} — the solve's fields, the client's
+         own fields from --prev (choice, answers, chainEdits, sections, feedback), rev = previous + 1, status "updated".
          --approve (the client asked to approve with changes): status "final" and step "draw" when the outline closes
          and every question is answered — the page's own rule; otherwise "updated" and the tool shows what is missing.
-         The update is saved as <out_dir>/outline_update.json and, with --out, as <job>/out/<cmd_id>.job.json, named in
+         --chat-summary: what was agreed in the chat, one line — the tool shows "סוכם בשיחה: …" on this outline.
+         The update is saved as <out_dir>/outline_update.json and, with --out, as <out>/<cmd_id>.job.json, named in
          the result file as "job_file".
 read  -> prints the closed A-FLOR-OTLN polyline + section lines (cm) of the file the client saved;
          with --out: the update after "ערכתי באוטוקד" (status "final", step "draw"), as "job_file" too.
+chat-begin -> the client and Claude agreed in the chat and the fix of the outline starts now: a job_file that sets only
+         status "comments", the agreed line as feedback and chat — the tool shows work on stage 0 and locks "מאשר".
 The store MERGES nested objects on update — it does not replace them — so the update carries {"__delete__": true} for the
-fields the new outline consumed (dirty, request, lengths); typed by hand, they would stay in the store.
---prev  the job document as read from the store (ArtifactData get ... out_dir=<job>/db/<cmd_id> -> .../plan2cad/job.json), or an outline
+fields the new outline consumed (dirty, request, lengths); typed by hand, they would stay in the store. "chat" is written
+on every update, as an object with all its fields or null (null replaces a field).
+--prev  the floor document as read from the store (ArtifactData get ... out_dir=<job>/db/<cmd_id> ->
+        .../plan2cad/job/floors/<plan id>.json), or an outline
 --out   the command's result file: the update is merged into its "job" (the file is created when missing)"""
 import datetime
 import json
@@ -31,11 +40,20 @@ import tool_state  # noqa: E402
 # what a solve (read_plan.solve -> rooms.json) or the outline engine gives; each replaces the previous value
 SOLVED = ("chains", "rooms", "gaps", "vertices", "questions", "unassigned", "maxres", "seg", "ang", "sections")
 # fields of the previous outline that a new one consumes: the page's request flags, and edge lengths typed over the old geometry
-CONSUMED = ("dirty", "request", "lengths", "status", "rev", "note")
+CONSUMED = ("dirty", "request", "lengths", "status", "rev", "note", "chat")
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def chat(status, text=None, summary=None):
+    """the outline's chat state as the tool reads it — always every field, so a merge in the store leaves nothing of an earlier one"""
+    return {"status": status, "text": text, "summary": summary, "at": _now()}
 
 
 def prev_outline(path):
-    """job.outline as it is in the store: from the job document, or from an outline file"""
+    """the outline as it is in the store: from the floor's document, or from an outline file"""
     if not path or not os.path.exists(path):
         return {}
     d = tool_state.load_doc(path)
@@ -44,8 +62,8 @@ def prev_outline(path):
     return d.get("outline") or {}
 
 
-def update(solved, prev=None, status="updated", note=None):
-    """the complete job.outline after Claude computed it again"""
+def update(solved, prev=None, status="updated", note=None, chat_summary=None):
+    """the complete outline after Claude computed it again"""
     prev = prev or {}
     o = {k: v for k, v in prev.items() if k not in CONSUMED}
     for k in SOLVED:
@@ -54,6 +72,7 @@ def update(solved, prev=None, status="updated", note=None):
     o["note"] = note if note is not None else "; ".join(solved.get("warnings") or [])
     o["rev"] = int(prev.get("rev") or 0) + 1
     o["status"] = status
+    o["chat"] = chat("summarized", summary=chat_summary) if chat_summary else None
     return o
 
 
@@ -101,10 +120,28 @@ def merge_out(out_path, patch, work_dxf=None, result=None):
     return res
 
 
-def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=None, out=None, result=None):
+def chat_begin(summary, out, result=None):
+    """the fix agreed in the chat starts: only status, feedback and chat change — the store merges them into the outline that is there"""
+    if not summary or not out:
+        raise SystemExit("chat-begin needs --chat-summary=<what was agreed, one line> and --out=<result file>")
+    patch = {"outline": {"status": "comments", "feedback": {"at": _now(), "text": summary, "images": []}, "chat": chat("fixing", summary=summary)}}
+    res = {"result": "", "job": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None}
+    if os.path.exists(out):
+        res.update(json.load(open(out, encoding="utf-8")))
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    res["job_file"] = os.path.splitext(out)[0] + ".job.json"
+    _dump(patch, res["job_file"])
+    if result is not None:
+        res["result"] = result
+    _dump(res, out)
+    print("OUTLINE", "status=comments", "chat=fixing", "job_file", res["job_file"])
+    return patch
+
+
+def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=None, out=None, result=None, chat_summary=None):
     import cad
     o = json.load(open(outline_path, encoding="utf-8")); od = Path(od); od.mkdir(parents=True, exist_ok=True)
-    upd = update(o, prev_outline(prev), note=note)
+    upd = update(o, prev_outline(prev), note=note, chat_summary=chat_summary)
     patch = job_patch(upd, approve)
     doc = cad.new_doc(job_id); msp = doc.modelspace()
     e = cad.add_closed(msp, upd["vertices"], "A-FLOR-OTLN")
@@ -150,12 +187,15 @@ def read(dxf_path, model_path, prev=None, out=None, result=None):
 def main(argv):
     pos = [a for a in argv if not a.startswith("--")]
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv if a.startswith("--")}
+    s = lambda k: opt[k] if isinstance(opt.get(k), str) else None  # an option given without "=value" carries nothing
+    if pos[:1] == ["chat-begin"]:
+        chat_begin(s("chat-summary"), s("out"), result=s("result"))
+        return 0
     if len(pos) < 3 or pos[0] not in ("write", "read"):
         print(__doc__); return 64
-    s = lambda k: opt[k] if isinstance(opt.get(k), str) else None  # an option given without "=value" carries nothing
     if pos[0] == "write":
         write(pos[1], pos[2], pos[3] if len(pos) > 3 else "plan2cad", prev=s("prev"), approve=bool(opt.get("approve")),
-              note=s("note"), out=s("out"), result=s("result"))
+              note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"))
     else:
         read(pos[1], pos[2], prev=s("prev"), out=s("out"), result=s("result"))
     return 0
