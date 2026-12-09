@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>תוכנית ישנה ל-DWG</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="plan2cad: כלי שהופך תוכנית אדריכלית סרוקה לשרטוט DXF לפי המידות הכתובות. מעלים תמונה או PDF, מסמנים אילו תוכניות בגיליון לשרטט, ואז מאשרים כל שלב שרטוט — קונטור, קירות, פתחים, מידות — ומעבירים לשכבות של המשרד. A scanned floor plan to CAD tool with step-by-step review.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -312,55 +313,176 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .toast.show{opacity:1}
 .upload{display:inline-flex}
 .upload input{position:absolute;width:1px;height:1px;opacity:0}
+/* ---- 1.1.0 frame: general step rail, upload, plans confirmation, floor tabs, progress banner, one action panel ---- */
+:root{--note-bg:#FEF3E2;--note-ink:#92400E}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--note-bg:#3A2A10;--note-ink:#FBBF24}}
+:root[data-theme="dark"]{--note-bg:#3A2A10;--note-ink:#FBBF24}
+.rail .on .t::after{display:none}
+.rail button:disabled{cursor:default}
+.rail button.off{opacity:.5}
+.rail .done{color:#CBD5E1}
+/* upload */
+.upzone{display:flex;flex-direction:column;align-items:center;gap:14px;padding-block:8px 4px}
+.updrop{position:relative;overflow:hidden;width:100%;max-width:720px;border:2px dashed var(--line);border-radius:10px;padding:44px 24px;display:flex;flex-direction:column;align-items:center;gap:18px;background:var(--paper)}
+.updrop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--paper))}
+.updrop .upicon{color:var(--accent)}
+.uptitle{font-size:1.25rem;text-align:center;display:block}
+.uptitle::before{display:none}
+.btn.big{padding:11px 28px}
+.btn.big::after,.upzone .btn::after,.banner .btn::after,.btn.plus::after{display:none}
+.updrop .pbar{position:absolute;inset:auto 0 0 0;height:4px}
+.upzone .actnote{width:100%;max-width:720px}
+/* plans confirmation */
+.confirm{display:flex;flex-direction:column;gap:12px}
+.sheet{background:#FFFFFF;display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;max-height:min(78vh,700px);overflow:auto}
+.sheet svg{display:block;width:100%;max-width:880px;height:auto;direction:ltr;border:1px solid #CBD5E1;flex:none}
+.sh-blank{fill:#F1F5F9}
+#cfFile{font-family:var(--f-body);font-size:.88rem}
+.sh-frame{fill:none;stroke:#0EA5E9;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke}
+.sh-dot{fill:#0EA5E9}
+.sh-num{fill:#FFFFFF;font-weight:700;text-anchor:middle;font-family:var(--f-body)}
+.sh-plan.off .sh-frame{stroke:#94A3B8}
+.sh-plan.off .sh-dot{fill:#94A3B8}
+.sh-off{fill:none;stroke:#94A3B8;stroke-width:1.5;stroke-dasharray:4 5;vector-effect:non-scaling-stroke}
+.sh-offtx{fill:#475569;text-anchor:middle;font-family:var(--f-body);paint-order:stroke;stroke:#FFFFFF;stroke-width:3px}
+.ask{border:1px solid var(--accent);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:12px;background:color-mix(in srgb,var(--accent) 6%,var(--sheet))}
+.ask > b{font-size:1.05rem}
+.picks{display:flex;flex-wrap:wrap;gap:8px}
+.pick{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;flex:1 1 150px;min-height:44px;min-width:0;background:var(--sheet);cursor:pointer}
+.pick input{width:18px;height:18px;accent-color:var(--accent);flex:none;margin:0}
+.pick.off{border-style:dashed;color:var(--muted);background:var(--paper);cursor:default}
+/* floor tabs */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.tab{font:inherit;font-size:.93rem;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--sheet);color:var(--ink);cursor:pointer;display:flex;gap:8px;align-items:center}
+.tab.on{background:var(--ink);border-color:var(--ink);color:var(--sheet);font-weight:600}
+.tab:disabled{cursor:default;color:var(--muted)}
+.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chip2{font-size:.8rem;font-weight:500;padding:1px 8px;border-radius:999px}
+.chip2.work{background:var(--note-bg);color:var(--note-ink)}
+.chip2.wait{background:var(--soft);color:var(--muted)}
+.chip2.ok{background:color-mix(in srgb,var(--ok) 20%,var(--sheet));color:var(--ok)}
+/* stage list: one line per stage */
+.cgrp{display:block;padding:9px 4px 3px}
+.cat button{display:flex;align-items:center;gap:8px;padding:4px 10px}
+.cat .ic{flex:none}
+.cat .ly{margin-inline-start:auto;text-align:start}
+.cat.cur.s-clarify .ic{border-color:var(--accent);color:var(--accent)}
+/* progress banner */
+.banner{border:1px solid var(--line);border-radius:8px;padding:10px 14px;display:flex;flex-direction:column;gap:8px;background:var(--soft)}
+.bn-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:30px}
+.bn-top .note{margin-inline-start:auto}
+.bn-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.bn-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .8s linear}
+/* one action panel */
+.actnote{margin:0;font-size:.9rem;color:var(--muted);padding:8px 10px;border-radius:6px;background:var(--note-bg)}
+.actnote b{color:var(--note-ink)}
+.act-main{display:flex;flex-wrap:wrap;gap:8px}
+.act-main .opt{flex:1 1 220px;min-height:44px}
+.opt.main.send{background:var(--accent);border-color:var(--accent);justify-content:center}
+.opt.main.send b{color:var(--accent-ink)}
+.opt.ask:not(:disabled){background:var(--accent);border-color:var(--accent)}
+.opt.ask:not(:disabled) b{color:var(--accent-ink)}
+.swb{all:unset;box-sizing:border-box;flex:0 1 clamp(220px,37%,310px);min-height:44px;border:1px dashed var(--line);border-radius:8px;background:var(--sheet);color:var(--ink);padding:8px 12px;display:flex;align-items:center;gap:10px}
+.swb:disabled{opacity:.45;cursor:not-allowed}
+.sw{flex:none;width:40px;height:22px;border-radius:999px;background:#94A3B8;position:relative}
+.sw .kn{position:absolute;top:3px;inset-inline-start:3px;width:16px;height:16px;border-radius:50%;background:#FFFFFF}
+.swt{display:flex;flex-direction:column;min-width:0}
+.swt b{font-size:.93rem}
+.swt span{font-size:.82rem;color:var(--muted)}
+.cm{display:flex;flex-direction:column;gap:8px}
+.cmrow{display:flex;gap:8px;align-items:flex-start}
+.cmrow textarea{flex:1 1 auto;min-width:0;min-height:76px}
+.btn.plus{flex:0 0 auto;width:40px;height:40px;padding:0;font-size:1.3rem;line-height:1}
+/* widths: beside the chat the tool is about 800px wide — the stage list stays beside the drawing there, without the layer codes */
+@media (min-width:700px){.dlayout{grid-template-columns:250px minmax(0,1fr)}.cats{position:sticky;top:calc(12px + env(safe-area-inset-top,0px))}}
+@media (min-width:700px) and (max-width:960px){.dlayout{grid-template-columns:172px minmax(0,1fr);gap:12px}.cat .ly{display:none}.cat button{padding-inline:6px}}
+@media (max-width:640px){.topbar-in{flex-direction:row;align-items:center}.rail{justify-content:flex-start;gap:2px}.rail button{padding:8px 6px}.rail button:not(.on) .t{display:none}}
+@media (max-width:380px){.topbar .logo{width:112px;height:auto}}
 </style>
 
 <header class="topbar" dir="rtl">
   <div class="topbar-in">
     <nav class="rail" aria-label="שלבים">
-      <button id="r1" data-step="trace" hidden><span class="n">0</span><span class="t">קונטור וחתכים <small>בדיקת מידות וזוויות</small></span></button>
-      <button id="r2" data-step="draw"><span class="n">1</span><span class="t">שרטוט <small>קונטור, ואז בדיקה שלב אחר שלב</small></span></button>
-      <button id="r3" data-step="layers"><span class="n">2</span><span class="t">שכבות <small>העברה לשכבות שלך</small></span></button>
+      <button id="r1" data-step="upload"><span class="n">1</span><span class="t">העלאה</span></button>
+      <button id="r2" data-step="draw"><span class="n">2</span><span class="t">שרטוט</span></button>
+      <button id="r3" data-step="notes" disabled><span class="n">3</span><span class="t">הערות</span></button>
+      <button id="r4" data-step="layers"><span class="n">4</span><span class="t">שכבות</span></button>
     </nav>
     <svg class="logo" style="direction:ltr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" width="150" height="37" role="img" aria-label="kaima.md"><rect x="2" y="4" width="56" height="56" rx="13" fill="#18364F" stroke="#264E70" stroke-width="1.5"/><polygon points="27,18 41,32 27,46" fill="#0EA5E9"/><polygon points="37,18 51,32 37,46" fill="#10B981"/><path d="M15,15 H20.5 V31.5 L29.5,22 H36 L26,32 L36.5,45 H29.8 L20.5,33.5 V45 H15 Z" fill="#FFFFFF"/><text x="72" y="43" font-family="'Segoe UI','Inter','Helvetica Neue',Arial,sans-serif" font-size="31" font-weight="700" letter-spacing="-0.5" fill="#FFFFFF">kaima.md</text></svg>
   </div>
 </header>
 <div class="wrap" dir="rtl">
   <div class="row spread">
-    <div>
-      <h1>תוכנית ישנה ל-DWG</h1>
-      <p class="sub" id="jobline">משרטוט סרוק לקובץ CAD: קונטור וחתכים (שלב 0), שרטוט שלב אחר שלב, והעברה לשכבות שלך</p>
-    </div>
+    <h1>תוכנית ישנה ל-DWG</h1>
     <span class="badge" id="modeBadge">טוען…</span>
   </div>
 
-  <!-- STEP 2: drawing -->
-  <section class="panel" id="s-draw" hidden>
-    <div class="dlayout">
-      <aside class="cats" aria-label="קטגוריות שרטוט">
-        <div class="cats-head"><h2>שרטוט</h2><span class="note" id="catProg"></span></div>
-        <ol id="catList"></ol>
-        <div class="row" id="toLayers" hidden>
-          <span class="note">כל הקטגוריות אושרו.</span>
-          <button class="btn primary" id="goLayers">המשך לשכבות ←</button>
+  <!-- STEP 1: upload — the file, then the plans found in it -->
+  <section class="panel" id="s-upload" hidden>
+    <div class="upzone" id="upZone">
+      <div class="updrop" id="drop">
+        <svg class="upicon" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+        <h2 class="uptitle" id="upTitle">העלה תמונה או PDF של התוכנית</h2>
+        <span class="note" id="upFile" hidden></span>
+        <label class="btn primary big upload" id="upWrap">העלה תמונה/PDF<input type="file" id="upSrc" accept="image/*,application/pdf"></label>
+        <button class="btn primary" id="upStuck" hidden>בדוק מצב</button>
+        <span class="note" id="upHint">אפשר גם לגרור קובץ לכאן</span>
+        <div class="pbar" id="upBar" aria-hidden="true"><i></i></div>
+      </div>
+      <p class="actnote" id="upNote" hidden></p>
+      <div class="retry" id="upRetry" hidden><span id="upRetryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
+      <span class="conn"><span class="dot" id="upDot"></span><span id="upConn"></span></span>
+    </div>
+    <div class="confirm" id="cfZone" hidden>
+      <div class="dview">
+        <div class="dbar">
+          <div class="dtitle"><b id="cfTitle"></b><span class="note" id="cfFile"></span></div>
+          <div class="row dtools">
+            <span class="conn"><span class="dot" id="cfDot"></span><span id="cfConn"></span></span>
+            <button class="btn small" id="cfBack">חזור</button>
+          </div>
         </div>
+        <div class="sheet" id="cfSheet"></div>
+      </div>
+      <div class="ask">
+        <b id="cfQ"></b>
+        <div class="picks" id="cfPicks"></div>
+      </div>
+      <div class="act">
+        <div class="retry" id="cfRetry" hidden><span id="cfRetryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
+        <div class="act-main">
+          <button class="opt main" id="cfApprove"><b>מאשר</b><span id="cfSub"></span></button>
+          <button class="swb" role="switch" aria-checked="false" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>עוצר אחרי כל שלב לאישורך או הערותיך</span></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEP 2: drawing — one screen for every floor and every stage -->
+  <section class="panel" id="s-draw" hidden>
+    <div class="tabs" role="tablist" aria-label="קומות" id="tabs" hidden></div>
+    <div class="dlayout">
+      <aside class="cats" aria-label="שלבי השרטוט">
+        <ol id="catList"></ol>
       </aside>
       <div class="dmain">
+        <div class="banner" id="banner">
+          <div class="bn-top"><b id="bnTitle"></b><button class="btn primary small" id="stuckBtn" hidden>בדוק מצב</button><span class="note" id="bnMeta"></span></div>
+          <div class="bn-bar" aria-hidden="true"><i id="bnFill"></i></div>
+        </div>
         <div class="dview">
           <div class="dbar">
             <div class="dtitle"><b id="viewTitle"></b><span class="note" id="viewSub"></span></div>
             <div class="row dtools">
               <span class="conn" id="conn"><span class="dot" id="connDot"></span><span id="connTxt"></span></span>
-              <label class="btn small upload" id="upWrap">העלה תמונה/PDF<input type="file" id="upSrc" accept="image/*,application/pdf"></label>
-              <button class="btn small" id="zOut" aria-label="הקטן">−</button>
               <button class="btn small" id="bgTog" aria-pressed="false" title="הצג את התמונה המקורית מתחת לשרטוט">תמונת רקע</button>
               <span class="bgctl" id="bgCtl" hidden><label for="bgOp">שקיפות</label><input type="range" id="bgOp" min="0" max="100" value="40"></span>
+              <button class="btn small" id="zOut" aria-label="הקטן">−</button>
               <button class="btn small" id="zFit">התאם</button>
               <button class="btn small" id="zIn" aria-label="הגדל">+</button>
               <button class="btn small" id="openDwg">פתח באוטוקד</button>
-              <button class="btn small" id="refresh">רענן ↻</button>
             </div>
           </div>
-          <div class="pbar" id="pbar" aria-hidden="true"><i></i></div>
           <div class="canvas" id="canvas">
             <svg id="dsvg" aria-label="השרטוט"></svg>
             <div class="cover" id="cover" hidden></div>
@@ -373,36 +495,38 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
         </div>
         <div class="oact" id="oact" hidden>
           <div class="box qbox" id="qBox" hidden><div id="qList"></div></div>
-          <div hidden><span class="dot" id="trDot"></span><span id="trStatus"></span><span id="revBadge"></span><p id="trNote"></p><span id="srcInfo"></span>
-            <div id="chkClose"></div><div id="chkAng"></div><div id="chkEdit"></div><div id="secList"></div><p id="secMove"></p></div>
         </div>
         <div class="act" id="act">
-          <div class="act-state"><span class="dot" id="actDot"></span><span id="actTxt"></span><button class="btn primary small" id="stuckBtn" hidden>בדוק מצב</button></div>
-          <p class="note" id="actNote" hidden></p>
-          <div class="retry" id="retry" hidden><span id="retryTxt">ההודעה ל-Claude לא נשלחה מהלחיצה הקודמת</span><button class="btn primary small" id="retryBtn">שלח ל-Claude</button></div>
-          <div class="act-opts" role="radiogroup" aria-label="תגובה לשלב">
-            <button class="opt ok" data-a="approve" id="oApprove"><b>מאשר</b><span>השלב תקין, המשך לקטגוריה הבאה</span></button>
-            <button class="opt" data-a="comments" id="oComments" aria-expanded="false"><b>הערות</b><span>כתוב מה לתקן, אפשר להדביק צילום מסך</span></button>
-            <button class="opt" data-a="self" id="oSelf"><b>ערכתי באוטוקד, תתקדם</b><span>אקרא את הקובץ כפי שהוא עכשיו ואמשיך ממנו</span></button>
+          <p class="actnote" id="actNote" hidden><b id="actNoteK"></b><span id="actNoteT"></span></p>
+          <div class="retry" id="retry" hidden><span id="retryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
+          <div class="act-main">
+            <button class="opt main" data-a="main" id="oApprove"><b id="oMainT">מאשר</b><span id="oMainS"></span></button>
+            <button class="swb" role="switch" aria-checked="false" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>עוצר אחרי כל שלב לאישורך או הערותיך</span></span></button>
           </div>
+          <div class="act-opts">
+            <button class="opt" data-a="comments" id="oComments" aria-expanded="false"><b>הערות</b></button>
+            <button class="opt" data-a="self" id="oSelf"><b>ערכתי באוטוקד</b></button>
+            <button class="opt" data-a="chat" id="oChat"><b>הבהרה בשיחה</b></button>
+          </div>
+          <p class="note" id="chatLine" role="status" hidden>כתוב ל-Claude בחלון השיחה</p>
           <div class="cm" id="cm" hidden>
-            <label class="note" for="cmText">מה לתקן? Ctrl+V מדביק צילום מסך עם סימונים</label>
-            <textarea id="cmText" placeholder="למשל: הדלת לחדר הרחצה נפתחת החוצה, לא פנימה"></textarea>
+            <div class="cmrow">
+              <textarea id="cmText" aria-label="הערות לשלב" placeholder="מה לתקן? אפשר להדביק צילום מסך (Ctrl+V)"></textarea>
+              <label class="btn plus upload" title="צרף תמונה" aria-label="צרף תמונה">+<input type="file" id="cmFile" accept="image/*" multiple></label>
+            </div>
             <div class="thumbs" id="cmThumbs"></div>
-            <div class="row"><label class="btn small upload">צרף תמונה<input type="file" id="cmFile" accept="image/*" multiple></label><button class="btn primary small" id="cmSend">שלח הערות</button></div>
           </div>
         </div>
         <div class="demo-bar" id="demoBar" hidden>
           הדגמה: אין סשן Claude מחובר —
           <button class="btn small warn" id="demoReady">דמה סיום שרטוט הקטגוריה</button>
-          <button class="btn small warn" id="demoMode">דמה: פתח / סגור את הקובץ באוטוקד</button>
           <button class="btn small warn" id="demoChg">דמה: שינוי באוטוקד בשלב שאושר</button>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- STEP 3: layers -->
+  <!-- STEP 4: layers -->
   <section class="panel" id="s-layers" hidden>
     <div class="row spread">
       <div>
@@ -488,12 +612,14 @@ let db=null, assets=null, comments=null, live=false, sess="unknown";
 // With a store, the page is "connecting" (!live && !demo) until the store's first confirmed answer, and shows nothing of any plan.
 const demo = !window.claude?.use;
 let linkTxt="מתחבר…", linkBad=false; // what the connecting state says
-let pendingWake=null; // a command whose comment the platform refused (no user gesture, e.g. after a file picker) — sent again from the retry button
+let pendingWake=null; // {cmd, floor}: a command whose comment the platform refused (no user gesture, e.g. after a file picker) — sent again from the retry button
 // every action that needs the engine: write cmds/<id>, then send a comment to Claude, which wakes the session that published this tool.
 // The result the page trusts is cmds/<id>.local (written by that session); a second session opened by a phone may also react — ignored.
 async function wakeLog(id, step, e, extra){ try{ await db.doc("wakelog/"+id).set({cmd:extra?.cmd||"", step, code:String(e?.code||""), message:String(e?.message||e||""), sess, ua:navigator.userAgent.slice(0,160), at:new Date().toISOString(), ...(extra||{})}); }catch(_){} }
-// resolves true once the command is recorded (the comment left and cmds/<id> is written)
-async function wake(cmd, el){
+// where the comment is anchored when the pressed control is not on screen: the action area of the screen that is shown
+const anchorEl = () => { const s=stepOf(); return s==="upload" ? ($("cfZone").hidden ? $("drop") : $("cfApprove")) : s==="draw" ? $("act") : $("layersNext"); };
+// resolves true once the command is recorded (the comment left and cmds/<id> is written). fid = the floor the command is about
+async function wake(cmd, el, fid){
   if(!live) return false;
   if(!comments){ wakeLog(String(Date.now()),"no-comments",{code:"null"},{cmd}); toast("אין חיבור ל-Claude בתצוגה הזו"); return false; }
   waking++;
@@ -503,49 +629,81 @@ async function wake(cmd, el){
   const id=String(Date.now()), ref=db.doc("cmds/"+id);
   try{
     // the comment must leave while the click is still "recent": send first, record the command after
-    const target=(el && el.offsetParent) ? el : $("act"); let step="anchor";
+    const target=(el && el.offsetParent) ? el : anchorEl(); let step="anchor";
     try{
     const anchor=await comments.anchorFor(target); step="send";
-    await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
+    await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+(fid ? " ["+fid+"]" : "")+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
     }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName});
-      if(step==="send"){ pendingWake=cmd; $("retryTxt").textContent=cmd==="source"?"הקובץ הועלה — לחץ כדי להתחיל את הניתוח":"ההודעה ל-Claude לא נשלחה — לחץ כדי לשלוח"; $("retry").hidden=false; $("act").hidden=false; $("act").scrollIntoView({block:"nearest"}); return false; }
+      if(step==="send"){ pendingWake={cmd, floor:fid||null}; render(); return false; }
       throw e; }
-    pendingWake=null; $("retry").hidden=true;
+    pendingWake=null;
     try{ localStorage.setItem("p2c_wake_ok","1"); }catch(e){}
-    await ref.set({cmd, t0:Number(id), status:"sent"});
+    await ref.set({cmd, ...(fid ? {floor:fid} : {}), t0:Number(id), status:"sent"});
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
       if(l.status==="error") toast("שגיאה: "+(l.result||"")); if(l.status!=="working") un(); }, ()=>{});
     setTimeout(()=>{ if(!seen){ un(); toast("הסשן לא הגיב — בדוק שסשן plan2cad פתוח"); } },90000);
-    return true;
+    render(); return true;
   }catch(e){ toast("השליחה ל-Claude נכשלה: "+(e.code||e.message)); return false; }
   }finally{ waking--; }
 }
-const JOB0 = {step:"trace", layers:[], outline:null, source:null, claude:{state:"idle",text:""}, dwgPath:""};
-let job = {...JOB0, layers:ensureRoles(demo ? DEMO_LAYERS : [])};
+// job = the whole work: the uploaded file, the plans found in it (job.sheet), the layers. A floor = one plan the client marked:
+// its outline (stage 0), its 15 categories and its own DXF live in plan2cad/job/floors/<plan id> and .../stages/<category>.
+const JOB0 = {step:"upload", layers:[], source:null, sheet:null};
+const FLOOR0 = {step:"trace", outline:null};
+const DEMO_FLOOR = {id:"demo", n:1, name:"הדגמה"};
+let job = {...JOB0, layers:ensureRoles(demo ? DEMO_LAYERS : []), ...(demo ? {step:"draw"} : {})};
 const freshStages = () => Object.fromEntries(ROLES.map((r,i)=>[r.key,{order:i, status:"pending", history:[], previewAssetId:null}]));
-let stages = freshStages();
-let viewStep = null;
+let floors = demo ? {demo:{...FLOOR0}} : {};   // plan id -> the floor's document (only a floor that started has one)
+let stagesBy = {};                            // plan id -> its 15 categories
+let viewStep = null, viewFloor = null;        // a reached step / a finished floor the viewer is looking back at
 const jobRef = () => db.doc("plan2cad/job");
-const stRef = k => db.collection("plan2cad/job/stages").doc(k);
+const floorRef = fid => db.doc("plan2cad/job/floors/"+fid);
+const stRef = (fid,k) => db.collection("plan2cad/job/floors/"+fid+"/stages").doc(k);
+const aid = v => typeof v==="string" ? v.replace(/[^\w.-]/g,"") : null;   // an asset id from the store joins a URL: only an id's own characters are kept
+
+const plans = () => (job.sheet?.items||[]).filter(i=>i.kind==="plan");
+// the floors of this work, in drawing order: the plans the client marked on the confirmation screen
+const floorList = () => { if(demo) return [DEMO_FLOOR]; const sel=job.sheet?.selected;
+  return plans().filter(p=>!sel || sel.includes(p.id)).map((p,i)=>({id:p.id, n:p.n||i+1, name:p.name||("תוכנית "+(i+1))})); };
+const stOf = fid => stagesBy[fid] || (stagesBy[fid]=freshStages());
+const floorDone = fid => ROLES.every(r=>DONE_ST.includes(stOf(fid)[r.key].status));
+// the floor being worked on: the first one that is not finished — decided from its stages, never stored
+const activeFloorId = () => { const L=floorList(); return (L.find(f=>!floorDone(f.id)) || L[L.length-1])?.id || null; };
+const allDone = () => { const L=floorList(); return L.length>0 && L.every(f=>floorDone(f.id)); };
+const curFid = () => (viewFloor && floorList().some(f=>f.id===viewFloor)) ? viewFloor : activeFloorId();
+const onActive = () => curFid()===activeFloorId();
+const F = () => floors[curFid()] || FLOOR0;   // the floor on screen
+const S = () => stOf(curFid());               // ... and its categories
 
 async function saveJob(patch){ Object.assign(job,patch); if(live){ try{ await jobRef().update(patch); }catch(e){ toast("השמירה נכשלה: "+(e.message||e.code)); } } render(); }
-async function saveStage(k,patch){ Object.assign(stages[k],patch); if(live){ try{ await stRef(k).set(stages[k]); }catch(e){ toast("השמירה נכשלה: "+(e.message||e.code)); } } render(); }
+async function saveFloor(patch, fid=activeFloorId()){ if(!fid) return; floors[fid]={...(floors[fid]||FLOOR0), ...patch};
+  if(live){ try{ await floorRef(fid).update(patch); }
+    catch(e){ try{ await floorRef(fid).set(floors[fid]); }catch(e2){ toast("השמירה נכשלה: "+(e2.message||e2.code)); } } } // update needs the document: a floor whose document is missing is written whole
+  render(); }
+async function saveStage(k,patch, fid=activeFloorId()){ if(!fid) return; const st=stOf(fid); Object.assign(st[k],patch); if(live){ try{ await stRef(fid,k).set(st[k]); }catch(e){ toast("השמירה נכשלה: "+(e.message||e.code)); } } render(); }
+// a floor starts: its document is created now, so the tool shows "מנתח את התמונה…" on it from this moment
+async function startFloor(fid, now){ const f=floorList().find(x=>x.id===fid); if(!f || floors[fid]) return;
+  const d={n:f.n, name:f.name, step:"trace", startedAt:now}; floors[fid]={...d};
+  if(live){ try{ await floorRef(fid).set(d); }catch(e){ toast("השמירה נכשלה: "+(e.message||e.code)); } } render(); }
 
-/* ---------- rail ---------- */
-const ORDER=["trace","draw","layers"];
+/* ---------- rail: העלאה · שרטוט · הערות · שכבות ---------- */
+const ORDER=["upload","draw","notes","layers"];   // "notes" opens in a later version: shown, never reached
+const stepOf = () => ["draw","layers"].includes(job.step) ? job.step : "upload";
+const visStep = () => { const step=stepOf(); return (step!=="upload" && ["draw","layers"].includes(viewStep) && ORDER.indexOf(viewStep)<=ORDER.indexOf(step)) ? viewStep : step; };
 function render(){
-  const step = viewStep || job.step, vis = step==="trace" ? "draw" : step; // the outline is stage 0 of the drawing screen
-  const reached = Math.max(1, ORDER.indexOf(job.step));
-  ["draw","layers"].forEach(s=>{ const i=ORDER.indexOf(s);
-    const b=$("r"+(i+1)); b.classList.toggle("on",s===vis); b.classList.toggle("done",i<ORDER.indexOf(job.step));
-    b.disabled = i>reached; b.style.opacity = i>reached ? .5 : 1;
-    $("s-"+s).hidden = s!==vis;
+  const step=stepOf(), vis=visStep(), at=ORDER.indexOf(step);
+  ORDER.forEach((s,i)=>{ const b=$("r"+(i+1)), done = i<at && s!=="notes";
+    b.classList.toggle("on",s===vis); b.classList.toggle("done",done); b.querySelector(".n").textContent = done ? "✓" : String(i+1);
+    b.classList.toggle("off", s==="notes" || i>at);
+    b.disabled = s==="notes" || s==="upload" || i>at;             // back to the upload is the "חזור" of the confirmation screen
+    if(s===vis) b.setAttribute("aria-current","step"); else b.removeAttribute("aria-current");
   });
-  renderLayers(); renderDraw();
+  $("s-upload").hidden = vis!=="upload"; $("s-draw").hidden = vis!=="draw"; $("s-layers").hidden = vis!=="layers";
+  retryRows(); sessInd();
+  renderUpload(); renderLayers(); renderDraw();
 }
 document.querySelectorAll(".rail button").forEach(b=>b.onclick=()=>{ if(!b.disabled){ viewStep=b.dataset.step; render(); }});
-
-/* ---------- step 1: layers ---------- */
+/* ---------- step 4: layers ---------- */
 function chipEl(key, fromIdx){
   const r=ROLE[key], c=document.createElement("span"); c.className="chip"+(fromIdx==null?" pal":""); c.dataset.role=key;
   c.innerHTML=`<span class="sn">${stageNo(r.stage)}</span><span class="tx"></span>`; c.querySelector(".tx").textContent=r.label;
@@ -560,7 +718,7 @@ function renderLayers(){
   else if(live && !job.layersSource){ msg.hidden=false; msg.className="lmsg"; msg.textContent="ממתין לקריאת השכבות מהקובץ שלך באוטוקד. אם אין לך קובץ עם שכבות — לחץ \"העבר לשכבות וסיים\" והשרטוט יישאר בשכבות ברירת המחדל."; }
   else if(nOrig && job.layers.some(l=>l.isNew&&rolesOf(l).length)){ msg.hidden=false; msg.className="lmsg"; msg.textContent="לחלק מהתפקידים לא מצאתי שכבה מתאימה אצלך, אז הם נשארים בשכבת ברירת מחדל. אפשר לגרור אותם לשכבות שלך."; }
   else msg.hidden=true;
-  const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok","הועבר — הקובץ מוכן"]}[job.layersStatus]||["",""];
+  const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok", floorList().length>1 ? "הועבר — הקבצים מוכנים" : "הועבר — הקובץ מוכן"]}[job.layersStatus]||["",""];
   $("lyDot").className="dot "+lys[0]; $("lyStatus").textContent=lys[1]; $("lyDot").hidden=!lys[1];
   job.layers.forEach((l,i)=>{
     const tr=document.createElement("tr"); tr.dataset.i=i; const emptyNew=l.isNew&&!rolesOf(l).length; if(emptyNew) tr.className="off";
@@ -599,7 +757,7 @@ $("sugOnly").onclick=()=>{ job.layers.forEach(l=>{ l.roles=[...(l.sugRoles||[])]
 $("layersNext").onclick=async()=>{ await saveJob({layersStatus:"apply_requested", layersConfirmedAt:new Date().toISOString()}); wake("layers:apply_requested", $("layersNext")); toast("מעביר לשכבות שלך");
   if(demo) setTimeout(()=>{ job.layersStatus="applied"; render(); },1600); };
 
-/* ---------- step 1: outline + sections ---------- */
+/* ---------- stage 0 of a floor: outline + sections ---------- */
 // Example only — replaced by my analysis of the client's image. Units: cm, y up.
 const DEMO_OUTLINE = {rev:1, status:"updated", note:"(הדגמה) קונטור שזוהה מהתמונה לדוגמה.",
   vertices:[[0,0],[1240,0],[1240,520],[1050,710],[600,712],[560,980],[0,980]],
@@ -609,7 +767,6 @@ function autoSections(P){ const xs=P.map(p=>p[0]), ys=P.map(p=>p[1]); const x0=M
   return [{label:"A",auto:true,pts:[[x0-140,my],[x1+140,my]]},{label:"B",auto:true,pts:[[mx,y0-140],[mx,y1+140]]}]; }
 function secNormal(s){ const [a,b]=s.pts; const dx=b[0]-a[0], dy=b[1]-a[1], l=Math.hypot(dx,dy)||1; return [-dy/l, dx/l]; }
 let secDrag=null;
-let srcLocal=null; // {name,type,url} for the file chosen in this view
 const okAngle = a => { const r=Math.round(a); return r%30===0 || r%45===0; };
 const SRC={written:"כתובה בתוכנית",derived:"נגזרת מהמידות",measured:"נמדדה בתמונה",estimated:"משוערת מהתמונה",client:"נבחרה על ידך"};
 const SRCL={derived:"נ",measured:"מ",estimated:"?",client:"✓"};
@@ -628,23 +785,39 @@ function geom(o){
 // Same frame as the engine's previews (render.frame / frame_bg.py): outline bbox +120, 650 below and 300 above for dims and title.
 function frameFrom(P,W=2200,pad=80){ const xs=P.map(p=>p[0]), ys=P.map(p=>p[1]); const mn=[Math.min(...xs)-120, Math.min(...ys)-120-650], mx=[Math.max(...xs)+120, Math.max(...ys)+120+300];
   const sc=(W-2*pad)/(mx[0]-mn[0]); return {mn,mx,sc,W,pad,H:Math.round((mx[1]-mn[1])*sc+2*pad)}; }
-// ---- what stage 0 shows — decided in ONE place (engine/tool_state.py applies the same rule before Claude writes in the chat) ----
-const curOutline = () => job.outline || (demo ? DEMO_OUTLINE : null);
+// ---- what stage 0 of a floor shows — decided in ONE place (engine/tool_state.py applies the same rule before Claude writes in the chat) ----
+const curOutline = () => F().outline || (demo ? DEMO_OUTLINE : null);
 const O_BUSY=["analyzing","update_requested","comments","approve_requested","self_fixed"]; // a request Claude has not answered yet
-const O_WORK=[...O_BUSY,"final"];                                                           // "final" with the step still on stage 0: Claude is moving on
+const O_WORK=[...O_BUSY,"final"];                                                           // "final" with the floor still on stage 0: Claude is moving on
+const CHAT_FIX="מתקן לפי מה שסוכם בשיחה…";
 function outlineState(){
   if(!live && !demo) return "connecting";
   const o=curOutline(), s=o?.status;
   if(O_BUSY.includes(s)) return s;
   if(o?.vertices?.length) return s==="final" ? "final" : "updated"; // an outline with no status (or one the page does not know) is ready for review
-  return (srcLocal||job.source) ? "analyzing" : "none";              // no file yet: waiting, nothing is working
+  return "analyzing";                                               // a floor on the drawing screen has its plan: without an outline, Claude is reading it
 }
-// when the work shown in stage 0 began, and its estimate. job.outlineEta counts only when Claude wrote it for this run.
+// when the work shown in stage 0 began, and its estimate. outlineEta counts only when Claude wrote it for this run.
 function outlineRun(st){
-  const o=curOutline(), at = st==="analyzing" ? job.source?.at : st==="comments" ? o?.feedback?.at : st==="final" ? (job.traceFinalAt||o?.request?.at) : o?.request?.at;
-  const t0=Date.parse(at||"")||0, e=job.outlineEta;
+  const fl=F(), o=curOutline(), at = st==="analyzing" ? fl.startedAt : st==="comments" ? o?.feedback?.at : st==="final" ? (fl.traceFinalAt||o?.request?.at) : o?.request?.at;
+  const t0=Date.parse(at||"")||0, e=fl.outlineEta;
   if(e && Date.parse(e.startedAt)>=t0-5000) return {t0:Date.parse(e.startedAt), eta:e};
   return {t0, eta:{startedAt:at||new Date().toISOString(), estSec:st==="analyzing"?720:180}};
+}
+// ---- what the upload step shows — ONE place as well (engine/tool_state.py: sheet_state) ----
+let srcLocal=null; // {name,type} of the file chosen in this view, while it uploads
+function uploadState(){
+  if(!live && !demo) return "connecting";
+  const sh=job.sheet;
+  if(sh?.status==="confirmed") return "confirmed";                  // the step moves on in the same write; a job left here is work Claude is asked to check
+  if(sh?.items?.length) return sh.items.some(i=>i.kind==="plan") ? "confirm" : "empty";
+  return (srcLocal||job.source) ? "detecting" : "none";             // no file yet: waiting, nothing is working
+}
+const U_TXT={none:"העלה תמונה או PDF של התוכנית", detecting:"מזהה את התוכניות בקובץ…", empty:"לא נמצאה תוכנית בקובץ — העלה קובץ אחר", confirmed:"ממשיך לשרטוט…"};
+function sheetRun(st){
+  const at = st==="confirmed" ? job.sheet?.confirmedAt : job.source?.at, t0=Date.parse(at||"")||0, e=job.sheetEta;
+  if(e && Date.parse(e.startedAt)>=t0-5000) return {t0:Date.parse(e.startedAt), eta:e};
+  return {t0, eta:{startedAt:at||new Date().toISOString(), estSec:120}};
 }
 // ---- a stage that stopped moving ----
 // cmds/<id>.local is the session's answer to each click. The page reads the collection only to notice that a stage still shows
@@ -652,9 +825,9 @@ function outlineRun(st){
 // work runs past twice its estimate. Then the indicator gives way to "בדוק מצב", which wakes Claude to sync (cmd "check").
 const CMD_END=["done","error"], GRACE=20000, CHECK_WAIT=120000, CMD_LOST=300000;
 const STUCK=["","העבודה מתעכבת"], CHECKING=["busy","בודק מצב…"];
-let cmdDocs=[], cmdSeen={}, waking=0, checkAt=0, stuckShown=null, stuckT0=0;
+let cmdDocs=[], cmdSeen={}, cmdsKnown=false, waking=0, checkAt=0, stuckShown=null, stuckT0=0; // cmdsKnown: the store answered for the commands (or 10 s passed)
 function stuckOf(t0, eta){
-  if(!live || waking || pendingWake || srcLocal) return null;
+  if(!live || !cmdsKnown || waking || pendingWake || srcLocal) return null;      // before the commands are known, nothing is called stuck
   const now=Date.now(), ended=c=>CMD_END.includes(c.local?.status);
   if(now-checkAt<15000 || cmdDocs.some(c=>c.cmd==="check" && !ended(c) && now-Number(c.id)<CHECK_WAIT)) return "checking";
   const open=cmdDocs.filter(c=>!ended(c) && (c.local || now-Number(c.id)<CMD_LOST)); // a command nobody picked up in 5 minutes is lost
@@ -664,40 +837,100 @@ function stuckOf(t0, eta){
   return idle||over ? "stuck" : null;
 }
 function curStuck(){
-  stuckT0=0; if(!live || viewKey) return null;
-  if(job.step==="trace"){ const s=outlineState(); if(!O_WORK.includes(s)) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
-  if(job.step!=="draw") return null;
-  const st=stages[currentStage()?.key]; if(!st || !["working","comments"].includes(st.status)) return null;
+  stuckT0=0; if(!live) return null;
+  const step=visStep();
+  if(step==="upload"){ const s=uploadState(); if(s!=="detecting" && s!=="confirmed") return null; const r=sheetRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
+  if(step!=="draw" || job.step!=="draw" || viewKey || !onActive() || allDone()) return null;
+  if(F().step!=="draw"){ const s=outlineState(); if(!O_WORK.includes(s)) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
+  const st=S()[currentStage()?.key]; if(!st || !["working","comments"].includes(st.status)) return null;
   stuckT0=Date.parse(st.eta?.startedAt||"")||0; return stuckOf(stuckT0, st.eta);
 }
 // the line Claude left on the last command that ended in this run — a check's answer, or an error (a toast alone is gone in 2 s)
 const checkNote = () => { const c=[...cmdDocs].reverse().find(c=>CMD_END.includes(c.local?.status) && Math.min(Number(c.local.t_done)||Infinity, cmdSeen[c.id]||Infinity)>stuckT0);
   return c && (c.cmd==="check" || c.local.status==="error") ? (c.local.result||"") : ""; };
+
+/* ---------- step 1: upload, and the plans found in the file ---------- */
+function retryRows(){ const t = pendingWake ? (pendingWake.cmd==="source" ? "הקובץ הועלה — לחץ כדי להתחיל את הניתוח" : "ההודעה ל-Claude לא נשלחה — לחץ כדי לשלוח") : "";
+  [["upRetry","upRetryTxt"],["cfRetry","cfRetryTxt"],["retry","retryTxt"]].forEach(([r,x])=>{ $(r).hidden=!pendingWake; $(x).textContent=t; }); }
+function sessText(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_ok")==="1"; }catch(e){}
+  const t = demo ? "הדגמה" : !live ? "" : sess==="available" ? (asked ? "Claude מחובר" : "Claude מחובר · בלחיצה הראשונה אשר \"שליחה ל-Claude\"") : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
+  return [!live ? "" : sess==="available" ? "ok" : sess==="unknown" ? "" : "bad", t]; }
+function sessInd(){ const [c,t]=sessText(); [["connDot","connTxt"],["cfDot","cfConn"]].forEach(([d,x])=>{ $(d).className="dot "+c; $(x).textContent=t; }); }
+let upEta=null;
+function paintUpBar(e){ if(e!==undefined) upEta=e; const i=document.querySelector("#upBar i"); if(i) i.style.width = upEta ? Math.round(etaShare(upEta)*1000)/10+"%" : "0"; }
+let cfSig="", pick=null; // the marks on the confirmation screen, before "מאשר": every plan is marked to begin with
+function selection(){ const P=plans(), sig=(job.sheet?.rev||0)+":"+P.map(p=>p.id).join();
+  if(!pick || pick.sig!==sig) pick={sig, ids:new Set(P.map(p=>p.id))};
+  return P.filter(p=>pick.ids.has(p.id)); }
+function renderUpload(){
+  if(visStep()!=="upload") return;
+  const st=uploadState(), stuck = stuckShown = curStuck(), conf = st==="confirm";
+  $("upZone").hidden=conf; $("cfZone").hidden=!conf;
+  if(conf){ renderConfirm(); return; }
+  const busy = st==="detecting" || st==="confirmed", canUp = st==="none" || st==="empty";
+  $("upTitle").textContent = st==="connecting" ? linkTxt : stuck==="stuck" ? STUCK[1] : stuck==="checking" ? CHECKING[1] : U_TXT[st];
+  const src=srcLocal||job.source; $("upFile").hidden=!(busy&&src); $("upFile").textContent = src ? src.name : "";
+  $("upWrap").hidden=!canUp; $("upSrc").disabled=!canUp; $("upHint").hidden=!canUp;   // nothing is uploaded before the store answered, or while a file is read
+  $("upStuck").hidden = stuck!=="stuck";                                              // the button takes the place of the progress
+  const note = stuck==="stuck" ? checkNote() : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
+  paintUpBar(busy && stuck!=="stuck" ? sheetRun(st).eta : null);
+  const [c,t]=sessText(); $("upDot").className="dot "+(st==="connecting" ? (linkBad?"bad":"busy") : busy && stuck!=="stuck" ? "busy" : c);
+  $("upConn").textContent = st==="connecting" ? "" : st==="none" && t==="Claude מחובר" ? t+" · ממתין לקובץ" : t;
+}
+function renderConfirm(){
+  const sh=job.sheet, P=plans(), others=sh.items.filter(i=>i.kind==="section"||i.kind==="elevation"), sel=selection(), many=P.length>1;
+  $("cfTitle").textContent = many ? "הגיליון שהועלה" : "הקובץ שהועלה"; $("cfFile").textContent = job.source?.name ? " · "+job.source.name : "";
+  $("cfQ").textContent = many ? `בגיליון נמצאו ${P.length} תוכניות. מה לשרטט?` : "בקובץ נמצאה תוכנית אחת";
+  const sig=pick.sig+"|"+(job.sheetViews||[]).join();
+  if(sig!==cfSig){ cfSig=sig; buildSheet(sh,P,others); buildPicks(P,others); }   // built once per reading: a redraw would take the marks' focus
+  document.querySelectorAll("#cfSheet [data-plan]").forEach(g=>g.classList.toggle("off", !pick.ids.has(g.dataset.plan)));
+  $("cfSub").textContent = !sel.length ? "סמן תוכנית אחת לפחות" : P.length===1 ? "שרטט את התוכנית" : sel.length===1 ? "שרטט את התוכנית המסומנת" : `שרטט את ${sel.length} התוכניות המסומנות`;
+  $("cfApprove").disabled = !sel.length;
+}
+// the page(s) of the file with a frame on everything that was found: plans numbered, sections and elevations marked as not drawn
+function buildSheet(sh,P,others){
+  const box=$("cfSheet"), NS="http://www.w3.org/2000/svg"; box.innerHTML="";
+  (sh.pages||[]).forEach((pg,pi)=>{ const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox",`0 0 ${pg.w} ${pg.h}`); svg.setAttribute("role","img"); svg.setAttribute("aria-label","הקובץ שהועלה, עמוד "+pg.n);
+    const add=(t,a,par=svg)=>{ const e=document.createElementNS(NS,t); for(const k in a) e.setAttribute(k,a[k]); par.appendChild(e); return e; };
+    const id=(job.sheetViews||[])[pi], u=Math.max(pg.w,pg.h)/100;   // u = 1% of the page: marks keep their size on any sheet
+    if(id) add("image",{href:"/_blob/"+id,x:0,y:0,width:pg.w,height:pg.h,preserveAspectRatio:"none"}); else add("rect",{x:0,y:0,width:pg.w,height:pg.h,class:"sh-blank"});
+    others.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px; add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-off"});
+      const t=add("text",{x:(x0+x1)/2,y:y1-u*0.7,class:"sh-offtx",style:`font-size:${u*1.5}px`}); t.textContent=i.name+" · לא נתמך"; });
+    P.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px, g=add("g",{"data-plan":i.id,class:"sh-plan"});
+      add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-frame"},g); add("circle",{cx:x0,cy:y0,r:u*1.7,class:"sh-dot"},g);
+      const t=add("text",{x:x0,y:y0+u*0.65,class:"sh-num",style:`font-size:${u*1.9}px`},g); t.textContent=i.n; });
+    svg.dataset.r=pg.w/pg.h; box.appendChild(svg); });
+  fitSheet();
+}
+// a page is shown whole: as wide as the box allows, and no taller than half the window, so the question and "מאשר" stay in sight
+function fitSheet(){ const H=Math.max(240, Math.min(520, innerHeight*0.5));
+  document.querySelectorAll("#cfSheet svg").forEach(s=>{ s.style.maxWidth=Math.round(Math.min(880, H*(+s.dataset.r||1.4)))+"px"; }); }
+addEventListener("resize", fitSheet);
+function buildPicks(P,others){
+  const box=$("cfPicks"); box.innerHTML="";
+  P.forEach(p=>{ const l=document.createElement("label"), c=document.createElement("input"), s=document.createElement("span"), b=document.createElement("b");
+    l.className="pick"; c.type="checkbox"; c.id="pick-"+p.id; c.checked=pick.ids.has(p.id);
+    c.onchange=()=>{ if(c.checked) pick.ids.add(p.id); else pick.ids.delete(p.id); renderConfirm(); };
+    b.textContent=p.n; s.append(b," · "+(p.name||"")); l.append(c,s); box.appendChild(l); });
+  others.forEach(o=>{ const d=document.createElement("div"), s=document.createElement("span"), b=document.createElement("b");
+    d.className="pick off"; b.textContent=o.name; s.append(b," · זוהה, לא נתמך בגרסה זו"); d.appendChild(s); box.appendChild(d); });
+}
 function renderTrace(){
-  const o = curOutline();
+  const o = curOutline(), fl = F();
   const svg=$("dsvg"), empty=$("cover");
-  // source file line
-  const src = srcLocal || job.source; const si=$("srcInfo"); si.innerHTML="";
-  if(src){ if(src.type?.startsWith("image/")){ const im=document.createElement("img"); im.alt="התמונה שהועלתה"; im.src=src.url||("/_blob/"+src.assetId); si.appendChild(im); }
-    const t=document.createElement("span"); t.textContent=src.name+(src.type==="application/pdf"?" (PDF)":""); si.appendChild(t); }
-  else si.textContent = demo ? "הדגמה: מוצג קונטור לדוגמה" : "לא הועלה קובץ";
-  $("revBadge").textContent="גרסה "+(o?.rev||1);
   const st = outlineState();
-  const map={connecting:["busy",linkTxt],none:["","העלה תמונה או PDF של התוכנית"],analyzing:["busy","מנתח את התמונה…"],update_requested:["busy","נשלח — מעדכן לפי התיקונים"],updated:["ok","מוכן לבדיקה"],final:["ok","אושר — הבנייה התחילה"],comments:["busy","מתקן לפי ההערות…"],approve_requested:["busy","מעדכן לפי השינויים שלך וממשיך לקירות…"],self_fixed:["busy","קורא את הקונטור מהקובץ שערכת…"]};
-  const [cls,txt]=map[st]||map.updated; $("trDot").className="dot "+cls; $("trStatus").textContent=txt; $("trNote").textContent=o?.note||"";
-  const locked = job.step!=="trace" || st==="connecting"; // nothing is uploaded before the store answered
-  $("upSrc").disabled=locked; $("upWrap").hidden = locked;
+  const locked = fl.step==="draw" || st==="connecting" || !onActive() || job.step!=="draw"; // an approved outline, and a floor that is only looked at, are not edited
   syncBgCtl();
   if(!o?.vertices?.length){ svg.innerHTML=""; fitBox=null; lastDrawn=""; empty.hidden=false;
-    if(st==="none") empty.innerHTML='<label class="btn primary" for="upSrc">העלה תמונה/PDF</label>'; else empty.textContent = st==="connecting" ? linkTxt : stuckShown==="stuck" ? STUCK[1] : stuckShown==="checking" ? CHECKING[1] : "מנתח את התמונה…";
-    ["chkClose","chkAng","chkEdit"].forEach(id=>$(id).textContent=""); $("qBox").hidden=true; $("secList").innerHTML=""; return; }
+    empty.textContent = st==="connecting" ? linkTxt : stuckShown==="stuck" ? STUCK[1] : stuckShown==="checking" ? CHECKING[1] : "מנתח את התמונה…";
+    $("qBox").hidden=true; return; }
   empty.hidden=true;
   const g=geom(o);
   const secs = o.sections?.length ? o.sections : autoSections(g.P.slice(0,g.n));
-  const fr = (live && job.frame) || frameFrom(o.vertices), W=fr.W, H=fr.H, pad=fr.pad, sc=fr.sc; const rb=svg.getBoundingClientRect(); const K = rb.width>0 ? Math.max(W/rb.width, H/rb.height) : W/900; // K = canvas units per screen px at "fit": tags keep their natural size
+  const fr = (live && fl.frame) || frameFrom(o.vertices), W=fr.W, H=fr.H, pad=fr.pad, sc=fr.sc; const rb=svg.getBoundingClientRect(); const K = rb.width>0 ? Math.max(W/rb.width, H/rb.height) : W/900; // K = canvas units per screen px at "fit": tags keep their natural size
   const S=p=>[pad+(p[0]-fr.mn[0])*sc, pad+(fr.mx[1]-p[1])*sc];
   const NS="http://www.w3.org/2000/svg", el=(t,a)=>{ const e=document.createElementNS(NS,t); for(const k in a) e.setAttribute(k,a[k]); svg.appendChild(e); return e; };
-  svg.innerHTML = bg.on && job.bgAssetId ? `<image id="bgImg" href="/_blob/${job.bgAssetId}" x="0" y="0" width="${W}" height="${H}" opacity="${bg.op/100}" preserveAspectRatio="none"/>` : "";
+  svg.innerHTML = bg.on && fl.bgAssetId ? `<image id="bgImg" href="/_blob/${fl.bgAssetId}" x="0" y="0" width="${W}" height="${H}" opacity="${bg.op/100}" preserveAspectRatio="none"/>` : "";
   fitBox=[0,0,W,H]; const sig="o:"+W+"x"+H; if(lastDrawn!==sig && !String(lastDrawn).startsWith("o:")) fit(); else if(!vb) fit(); lastDrawn=sig;
   // an HTML tag (input / label) placed at a canvas point, scaled with the drawing
   const tagAt=(p,w,h,node,k=K)=>{ const G=document.createElementNS(NS,"g"); G.setAttribute("transform",`translate(${p[0]},${p[1]}) scale(${k})`);
@@ -716,7 +949,7 @@ function renderTrace(){
   el("polyline",{points:[...g.P.map(S)].map(p=>p.join(",")).join(" "),class:"o-line"});
   const gl=Math.hypot(g.gap[0],g.gap[1]);
   if(gl>=0.5){ const a=S(g.P[g.n]), b=S(g.P[0]); el("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:"o-gap"}); }
-  const locked2 = job.step!=="trace";
+  const locked2 = locked;
   secs.forEach((s,si)=>{ const grp=document.createElementNS(NS,"g"); grp.setAttribute("class","o-secg"+(s.auto?" auto":"")); svg.appendChild(grp);
     const add=(t,a)=>{ const e=document.createElementNS(NS,t); for(const k in a) e.setAttribute(k,a[k]); grp.appendChild(e); return e; };
     const pts=s.pts.map(S); const ps=pts.map(p=>p.join(",")).join(" ");
@@ -733,11 +966,11 @@ function renderTrace(){
       grp.querySelectorAll("polyline").forEach(pl=>pl.setAttribute("points",nps));
       const ends=[np[0],np[np.length-1]]; grp.querySelectorAll("circle").forEach((c,j)=>{ c.setAttribute("cx",ends[j][0]); c.setAttribute("cy",ends[j][1]); });
       grp.querySelectorAll("text").forEach((t,j)=>{ t.setAttribute("x",ends[j][0]); t.setAttribute("y",ends[j][1]+6*K); });
-      $("secMove").textContent=`חתך ${s.label}: ${d>0?"+":""}${d} ס״מ`; });
-    const up=()=>{ if(!secDrag||secDrag.si!==si) return; const d=secDrag.d; secDrag=null; $("secMove").textContent="";
+      });
+    const up=()=>{ if(!secDrag||secDrag.si!==si) return; const d=secDrag.d; secDrag=null;
       if(!d){ grp.classList.remove("drag"); return; }
       const ns=secs.map((x,j)=>j!==si?x:{...x, pts:x.pts.map(p=>[Math.round(p[0]+n[0]*d),Math.round(p[1]+n[1]*d)]), moved:(x.moved||0)+d});
-      saveJob({outline:{...o, sections:ns, status:"updated", dirty:true}}); };
+      saveFloor({outline:{...o, sections:ns, status:"updated", dirty:true}}); };
     hit.addEventListener("pointerup",up); hit.addEventListener("pointercancel",up);
   });
   SP.forEach(p=>el("circle",{cx:p[0],cy:p[1],r:5*K,class:"o-v"}));
@@ -754,7 +987,7 @@ function renderTrace(){
     const box=tagAt(pos,72,28,inp);
     if(m?.alt?.length){ const dl=document.createElement("datalist"); dl.id="dl"+i; [g.L0[i],...m.alt].forEach(v=>{ const op=document.createElement("option"); op.value=v; dl.appendChild(op); }); box.appendChild(dl); inp.setAttribute("list",dl.id); }
     inp.onchange=()=>{ const v=Math.round(Number(inp.value)); if(!(v>0)){ inp.value=g.lens[i]; return; }
-      const lengths=g.lens.slice(); lengths[i]=v; const no={...o, lengths, status:"updated", dirty:true}; saveJob({outline:no}); };
+      const lengths=g.lens.slice(); lengths[i]=v; const no={...o, lengths, status:"updated", dirty:true}; saveFloor({outline:no}); };
   }
   // angle tags (inside the corner)
   let bad=0;
@@ -794,14 +1027,10 @@ function renderTrace(){
       inp.title=[sg.note, sg.alt?.length?"חלופות: "+sg.alt.join(", "):"", !sg.excluded&&Math.abs(sg.res)>3?`לא מתיישב — לפי שאר המידות ${Math.round(sg.v+sg.res)}`:"", sg.excluded?"לא נכנס לחישוב":""].filter(Boolean).join(" · ");
       inp.setAttribute("aria-label",`מידה ${v} בשרשרת ${c.id}`);
       inp.onchange=()=>{ const nv=Math.round(Number(inp.value)); if(!(nv>0)){ inp.value=v; return; }
-        const ce={...(o.chainEdits||{})}; if(nv===sg.v) delete ce[key]; else ce[key]=nv; saveJob({outline:{...o, chainEdits:ce, status:"updated", dirty:true}}); };
+        const ce={...(o.chainEdits||{})}; if(nv===sg.v) delete ce[key]; else ce[key]=nv; saveFloor({outline:{...o, chainEdits:ce, status:"updated", dirty:true}}); };
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]); tagAt([(a[0]+b[0])/2,(a[1]+b[1])/2],48,20,inp,Math.min(K,len*0.92/48)); }); }); // never wider than its segment — zoom in for the short ones
   if(ext[0]<0||ext[1]<0||ext[2]>W||ext[3]>H){ fitBox=[ext[0],ext[1],ext[2]-ext[0],ext[3]-ext[1]]; if(!vb||lastDrawn===sig) fit(); }
   if(oview.rooms) (o.gaps||[]).filter(x=>x.status==="bad").forEach(x=>{ const t=document.createElement("span"); t.className="gaptag"; t.textContent=x.t; t.title=`מרווח ${x.t} ס״מ בין שני חללים — קיר כפול או מידה שגויה?`; tagAt(S(x.at),40,18,t); });
-  const cc=$("chkClose"); cc.className="chk "+(gl<0.5?"ok":"bad");
-  cc.textContent = gl<0.5 ? "הפוליגון נסגר" : `פער סגירה ${Math.round(gl)} ס״מ (Δx ${Math.round(g.gap[0])}, Δy ${Math.round(g.gap[1])}) — המידות לא מתיישבות`;
-  const ca=$("chkAng"); ca.className="chk "+(bad?"bad":"ok");
-  ca.textContent = o.ang ? (bad ? `${bad} זוויות דורשות החלטה (ראה שאלות)` : "לכל זווית יש מקור (כתובה / נגזרת / נמדדת)") : (bad ? `${bad} זוויות לא מתעגלות ל-30°/45°` : "כל הזוויות תקינות");
   // questions where the sources disagree
   const qs=o.questions||[], ql=$("qList"); ql.innerHTML=""; $("qBox").hidden=!qs.length;
   qs.forEach(q=>{ const d=document.createElement("div"); d.className="q"; const tt=document.createElement("b"); tt.textContent=q.text; d.appendChild(tt);
@@ -809,58 +1038,72 @@ function renderTrace(){
     q.options.forEach(op=>{ const w=document.createElement("div"); w.className="qopt";
       if(op.img){ const a=document.createElement("a"); a.href="/_blob/"+op.img; a.target="_blank"; a.rel="noopener"; const im=document.createElement("img"); im.alt=op.label; im.src="/_blob/"+op.img; a.appendChild(im); w.appendChild(a); }
       const b=document.createElement("button"); b.type="button"; b.className="btn small"; b.textContent=op.label; b.setAttribute("aria-pressed",String(cur===op.v)); b.disabled=locked;
-      b.onclick=()=>saveJob({outline:{...o, choice:{...(o.choice||{}), [q.key]:op.v}, status:"updated", dirty:true}});
+      b.onclick=()=>saveFloor({outline:{...o, choice:{...(o.choice||{}), [q.key]:op.v}, status:"updated", dirty:true}});
       w.appendChild(b); d.appendChild(w); });
     ql.appendChild(d); });
-  const sl=$("secList"); sl.innerHTML="";
-  secs.forEach(x=>{ const d=document.createElement("div"); d.className="secrow"; d.innerHTML=`<b></b><span></span>`; d.querySelector("b").textContent=`${x.label}-${x.label}`;
-    d.querySelector("span").textContent=(x.auto?"נוצר אוטומטית":"מהתוכנית")+(x.moved?` · הוזז ${x.moved>0?"+":""}${x.moved} ס״מ`:""); sl.appendChild(d); });
-  if(!o.sections?.length || secs.every(x=>x.auto)) { const n=document.createElement("p"); n.className="note"; n.textContent="לא נמצאו סימוני חתך בתוכנית — הוספתי שניים."; sl.appendChild(n); }
-  const ed=g.lens.filter((l,i)=>l!==g.L0[i]).length + Object.keys(o.chainEdits||{}).length; const ce=$("chkEdit"); ce.className="chk"; ce.textContent = ed ? `${ed} מידות תוקנו ידנית (מסומנות) — "מאשר" יחשב מחדש` : "";
-  if(o.chains?.length){ const nb=o.chains.flatMap(c=>c.segs).filter(x=>!x.excluded&&Math.abs(x.res)>3).length, gb=(o.gaps||[]).filter(x=>x.status==="bad").length;
-    ca.className="chk "+(nb||gb?"bad":"ok"); ca.textContent = nb||gb ? [nb&&`${nb} מידות לא מתיישבות`, gb&&`${gb} מרווחים לא סטנדרטיים בין חללים`].filter(Boolean).join(" · ") : `${o.chains.length} שרשראות מתיישבות (סטייה עד ${o.maxres??0} ס״מ)`; }
 }
 // stage 0 actions (same three buttons as every category)
 function outlineBlock(o){ const g=geom(o); if(Math.hypot(g.gap[0],g.gap[1])>=0.5) return "הפוליגון לא נסגר — תקן מידה";
   if((o.questions||[]).some(q=>((o.choice||{})[q.key] ?? (o.answers||{})[q.key])===undefined)) return "בחר תשובה בשאלות"; return ""; }
 async function outlineAct(a, fb){
-  const o=curOutline(), now=new Date().toISOString(); if(!o) return;
+  const o=curOutline(), now=new Date().toISOString(), fid=activeFloorId(); if(!o || !fid) return;
   if(a==="approve"){ const why=outlineBlock(o); if(why){ toast(why); return; }
-    if(o.dirty){ await saveJob({outline:{...o, status:"approve_requested", request:{at:now}}}); wake("outline:approve_requested"); toast("מעדכן לפי השינויים שלך וממשיך");
-      if(demo) setTimeout(()=>{ job.outline={...job.outline, status:"final", dirty:false, rev:(o.rev||1)+1}; job.step="draw"; nextStage(); render(); },1600); return; }
-    viewStep=null; await saveJob({outline:{...o,status:"final"}, step:"draw", traceFinalAt:now}); await nextStage(); wake("outline:final"); toast("אושר — מתחיל בקירות החוץ"); return; }
-  if(a==="self"){ await saveJob({outline:{...o, status:"self_fixed", request:{at:now}}}); wake("outline:self_fixed"); toast("קורא את הקונטור מהקובץ שלך");
-    if(demo) setTimeout(()=>{ job.outline={...job.outline, status:"updated"}; render(); },1600); return; }
-  if(a==="comments"){ await saveJob({outline:{...o, status:"comments", feedback:{at:now,...fb}}}); wake("outline:comments"); toast("ההערות נשלחו — מתקן");
-    if(demo) setTimeout(()=>{ job.outline={...job.outline, status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}; render(); },1600); }
+    if(o.dirty){ await saveFloor({outline:{...o, status:"approve_requested", request:{at:now}}},fid); wake("outline:approve_requested",null,fid); toast("מעדכן לפי השינויים שלך וממשיך");
+      if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"final", dirty:false, rev:(o.rev||1)+1}, step:"draw"}; nextStage(fid); render(); },1600); return; }
+    viewStep=null; await saveFloor({outline:{...o,status:"final"}, step:"draw", traceFinalAt:now},fid); await nextStage(fid); wake("outline:final",null,fid); toast("אושר — מתחיל בקירות החוץ"); return; }
+  if(a==="self"){ await saveFloor({outline:{...o, status:"self_fixed", request:{at:now}}},fid); wake("outline:self_fixed",null,fid); toast("קורא את הקונטור מהקובץ שלך");
+    if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"updated"}}; render(); },1600); return; }
+  if(a==="comments"){ await saveFloor({outline:{...o, status:"comments", chat:null, feedback:{at:now,...fb}}},fid); wake("outline:comments",null,fid); toast("ההערות נשלחו — מתקן");
+    if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}}; render(); },1600); }
 }
-$("stuckBtn").onclick=async()=>{ const p=wake("check", $("stuckBtn")); checkAt=Date.now(); renderDraw(); if(!(await p)){ checkAt=0; renderDraw(); } };
-$("retryBtn").onclick=()=>{ if(pendingWake) wake(pendingWake, $("retryBtn")); };
-$("upSrc").onchange=async e=>{
-  const f=e.target.files[0]; if(!f) return; e.target.value="";
-  if(!live && !demo) return; // still connecting: nothing is uploaded before the store answered
+// "בדוק מצב": on the upload screen and on the drawing screen — the same command
+const doCheck=async btn=>{ const p=wake("check", btn); checkAt=Date.now(); render(); if(!(await p)){ checkAt=0; render(); } };
+$("stuckBtn").onclick=()=>doCheck($("stuckBtn")); $("upStuck").onclick=()=>doCheck($("upStuck"));
+document.addEventListener("click",e=>{ const b=e.target.closest?.("[data-retry]"); if(b && pendingWake) wake(pendingWake.cmd, b, pendingWake.floor); });
+// a file chosen or dropped: Claude is woken inside the gesture, the upload follows
+async function takeFile(f){
+  if(!f) return;
+  if(!live || !["none","empty"].includes(uploadState())) return;       // still connecting, or a file is already being read: nothing is uploaded
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
-  if(live && !assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
-  srcLocal={name:f.name,type:f.type,url:URL.createObjectURL(f)};
-  if(assets && live) wake("source", $("act")); // inside the browser's gesture when the picker keeps it; refused → retry button
-  if(assets){ try{ const a=await assets.upload(f); srcLocal=null; await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, outline:null, frame:null, bgAssetId:null, step:"trace"});
-      for(const k of Object.keys(stages)){ try{ await stRef(k).delete(); }catch(e){} } stages=freshStages(); toast(pendingWake==="source"?"הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל":"הקובץ הועלה — מנתח"); if(pendingWake) $("retry").hidden=false; }
-    catch(err){ srcLocal=null; render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } } // no file → back to waiting, not "analysing"
-  else { job.outline={...DEMO_OUTLINE}; render(); toast("הדגמה: הקובץ לא נשמר"); } // demo only
+  if(!assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
+  srcLocal={name:f.name,type:f.type}; render();
+  wake("source", $("drop"));                                           // inside the browser's gesture when the picker keeps it; refused → retry button
+  try{ const a=await assets.upload(f); srcLocal=null; pick=null; cfSig="";
+    await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
+    toast(pendingWake?.cmd==="source" ? "הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל" : "הקובץ הועלה — מזהה את התוכניות"); }
+  catch(err){ srcLocal=null; render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } // no file → back to waiting, not "detecting"
+}
+$("upSrc").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; takeFile(f); };
+(()=>{ const d=$("drop"), ok=()=>live && ["none","empty"].includes(uploadState());
+  const over=e=>{ if(ok()){ e.preventDefault(); d.classList.add("over"); } };
+  d.addEventListener("dragenter",over); d.addEventListener("dragover",over);
+  d.addEventListener("dragleave",()=>d.classList.remove("over"));
+  d.addEventListener("drop",e=>{ d.classList.remove("over"); if(!ok()) return; e.preventDefault(); takeFile(e.dataTransfer?.files?.[0]); });
+})();
+// "מאשר" on the confirmation screen: the marked plans become the floors of this work, and the first one starts
+$("cfApprove").onclick=async()=>{
+  const sel=selection(); if(!sel.length || uploadState()!=="confirm") return;
+  const now=new Date().toISOString(), first=sel[0];
+  const w=wake("plans:confirmed", $("cfApprove"), first.id);           // the comment leaves inside the click; the writes follow
+  viewStep=null; viewFloor=null; viewKey=null; lastDrawn=""; vb=null;
+  await saveJob({sheet:{...job.sheet, status:"confirmed", selected:sel.map(p=>p.id), confirmedAt:now}, step:"draw"});
+  await startFloor(first.id, now);
+  await w;
 };
-
+// "חזור": back to the upload — the file and what was found in it are dropped
+$("cfBack").onclick=async()=>{ pick=null; cfSig=""; await saveJob({source:null, sheet:null, sheetEta:null, sheetViews:null}); };
 /* ---------- step 2: drawing ---------- */
 const DONE_ST=["approved","self_fixed","skip"]; // skip: a category the engine does not draw yet — no click needed
-let viewKey=null;           // a finished category the viewer is looking back at
+let viewKey=null;           // a finished stage the viewer is looking back at ("outline" or a category)
 let vb=null;                // current viewBox [x,y,w,h]
 let fitBox=null;
 const draft={text:"",imgs:[],open:false};
-function currentStage(){ return ROLES.find(r=>!DONE_ST.includes(stages[r.key].status)); }
-const ICON={pending:"",working:"",ready:"!",comments:"✎",approved:"✓",self_fixed:"✓",stuck:"!"};
+let chatHint=false, stageSig="";   // "הבהרה בשיחה" was pressed on this stage: the line under the buttons stays until the stage changes
+function currentStage(){ const st=S(); return ROLES.find(r=>!DONE_ST.includes(st[r.key].status)); }
+const ICON={pending:"",working:"",ready:"!",comments:"✎",clarify:"!",approved:"✓",self_fixed:"✓",stuck:"!"};
 // Changes the client made in AutoCAD to categories that were already approved (written by Claude after comparing handles)
-const openChanges = () => (job.changes?.items||[]).filter(it=>!(job.changeDecisions||{})[it.cat]);
+const openChanges = () => (F().changes?.items||[]).filter(it=>!(F().changeDecisions||{})[it.cat]);
 const changedKeys = () => new Set(openChanges().map(it=>it.cat));
-
 // Example drawing generated in the page, only for the demo. In real use the image is rendered by the Python engine (ezdxf) and uploaded per stage.
 function demoSvg(upto, hiKey, chg=new Set()){
   const Y=y=>-y, P=pts=>pts.map(p=>p[0]+","+Y(p[1])).join(" ");
@@ -906,26 +1149,26 @@ let lastDrawn="";
 // background toggle: per viewer, kept in localStorage (default off, 40%)
 const bg=(()=>{ let s={on:false,op:40}; try{ s={...s,...JSON.parse(localStorage.getItem("plan2cad.bg")||"{}")}; }catch(e){} return s; })();
 const saveBg=()=>{ try{ localStorage.setItem("plan2cad.bg",JSON.stringify(bg)); }catch(e){} };
-function syncBgCtl(){ const has=!!job.bgAssetId; $("bgTog").disabled=!has; $("bgTog").title=has?"הצג את התמונה המקורית מתחת לשרטוט":"אין עדיין תמונת רקע לעבודה הזו";
+function syncBgCtl(){ const has=!!F().bgAssetId; $("bgTog").disabled=!has; $("bgTog").title=has?"הצג את התמונה המקורית מתחת לשרטוט":"אין עדיין תמונת רקע לקומה הזו";
   $("bgTog").setAttribute("aria-pressed",String(bg.on&&has)); $("bgCtl").hidden=!(bg.on&&has); $("bgOp").value=bg.op; }
-// "edited in AutoCAD" only exists with full AutoCAD open and connected over COM (not LT, not a closed file)
-const comOpen = () => demo || !!job.localHint; // a work_vN.dxf exists in the drive: the user can open, edit and save it
+// "edited in AutoCAD" needs the floor's work file in the drive: the user opens, edits and saves it
+const comOpen = () => demo || !!F().localHint;
 const SELF_OFF = "זמין אחרי שקובץ השרטוט נשמר בדרייב";
 const oview={dims:true,rooms:true};
-const outlineView = () => viewKey==="outline" || (!viewKey && job.step==="trace");
+const outlineView = () => viewKey==="outline" || (!viewKey && F().step!=="draw");
 $("bgTog").onclick=()=>{ bg.on=!bg.on; saveBg(); if(!outlineView()) lastDrawn=""; render(); };
 $("bgOp").oninput=e=>{ bg.op=+e.target.value; saveBg(); const el=document.getElementById("bgImg"); if(el) el.setAttribute("opacity",bg.op/100); };
 function paintDrawing(key){
   syncBgCtl();
-  const sv=$("dsvg"), st=stages[key], idx=ROLES.findIndex(r=>r.key===key);
-  const showUpto = DONE_ST.includes(st.status)||st.status==="ready"||st.status==="comments" ? idx : idx-1;
-  const sig = !demo ? "a:"+(st.previewAssetId||"")+":"+(bg.on&&job.bgAssetId||"") : `d:${key}:${showUpto}:${job.refreshTick||0}:${[...changedKeys()].join()}`;
+  const fl=F(), sv=$("dsvg"), st=S()[key], idx=ROLES.findIndex(r=>r.key===key);
+  const showUpto = DONE_ST.includes(st.status)||["ready","comments","clarify"].includes(st.status) ? idx : idx-1;
+  const sig = !demo ? "a:"+curFid()+":"+(st.previewAssetId||"")+":"+(bg.on&&fl.bgAssetId||"") : `d:${key}:${showUpto}:${job.refreshTick||0}:${[...changedKeys()].join()}`;
   if(sig===lastDrawn) return; const first=!lastDrawn; lastDrawn=sig;
   if(!demo){ // the example drawing exists only in the demo
     if(!st.previewAssetId){ sv.innerHTML=""; fitBox=null; $("cover").hidden=false; $("cover").textContent="כאן יופיע השרטוט אחרי שהקטגוריה תשורטט"; return; }
-    const im=new Image(); im.onload=()=>{ const w=im.naturalWidth,h=im.naturalHeight;
+    const im=new Image(); im.onload=()=>{ if(lastDrawn!==sig) return; const w=im.naturalWidth,h=im.naturalHeight; // a newer drawing was asked for meanwhile
       // background (source image warped into the same frame as every preview) under the drawing
-      const bgEl = bg.on && job.bgAssetId ? `<image id="bgImg" href="/_blob/${job.bgAssetId}" x="0" y="0" width="${w}" height="${h}" opacity="${bg.op/100}" preserveAspectRatio="none"/>` : "";
+      const bgEl = bg.on && fl.bgAssetId ? `<image id="bgImg" href="/_blob/${fl.bgAssetId}" x="0" y="0" width="${w}" height="${h}" opacity="${bg.op/100}" preserveAspectRatio="none"/>` : "";
       sv.innerHTML=bgEl+`<image href="${im.src}" x="0" y="0" width="${w}" height="${h}" style="mix-blend-mode:multiply"/>`; /* multiply: an opaque preview never hides the background */ fitBox=[0,0,w,h]; if(first||!vb) fit(); $("cover").hidden=true; };
     im.src="/_blob/"+st.previewAssetId; return;
   }
@@ -933,146 +1176,195 @@ function paintDrawing(key){
   sv.innerHTML = showUpto<0 ? "" : demoSvg(showUpto, showUpto===idx?key:null, changedKeys());
   fitBox=[-320,-1180,1900,1550]; if(first||!vb) fit();
 }
+// default estimate (s) per stage until the engine writes its own; empty categories are quick
+const EST={wall_ext:240,slab:180,column:60,window:240,door_ext:120,wall_view:180,wall_int:240,door_int:180,stairs:180,sanitary:180,furniture:60,kitchen:60,dims:180,text:180,sections:120}, EST0=720;
+const etaNow=(k,s)=>({startedAt:new Date().toISOString(),estSec:s||EST[k]||180,steps:0,step:0});
+// the share of a running stage that is behind us: max(time share, step share), held below 95% until it is ready
+const etaShare = e => { const t=(Date.now()-Date.parse(e.startedAt))/1000/(e.estSec||60), k=(e.steps ? (e.step||0)/e.steps : 0); return Math.max(0, Math.min(.95, Math.max(t,k)||0)); };
+// the banner's bar: the floor's stages that are done, plus the share of the one on screen (half of it while it waits for the client)
+let barBase=0, barEta=null;
+function paintBanner(){ const p = barBase<0 ? 1 : (barBase + (barEta ? etaShare(barEta) : .5))/(ROLES.length+1); $("bnFill").style.width=Math.round(Math.min(1,p)*1000)/10+"%"; }
+// "שלב n מתוך 16 · נותרו כ-N דק׳": the floor's 16 stages (the outline and 15 categories) and the estimates of what is not drawn yet
+function bannerMeta(outCur, cur, ost){
+  const st=S(), total=ROLES.length+1;
+  if(!outCur && !cur) return {text:`כל ${total} השלבים שורטטו`, base:-1};
+  const done=(outCur?0:1)+ROLES.filter(r=>DONE_ST.includes(st[r.key].status)).length;
+  let left = outCur && ost!=="updated" ? (F().outlineEta?.estSec||EST0) : 0;
+  ROLES.forEach(r=>{ const s=st[r.key]; if(!DONE_ST.includes(s.status) && !["ready","clarify"].includes(s.status)) left += s.eta?.estSec||EST[r.key]||180; });
+  const min=Math.round(left/60);
+  return {text:`שלב ${done+1} מתוך ${total}`+(min>0 ? ` · נותרו כ-${min} דק׳` : ""), base:done};
+}
+const hasDraft = () => draft.open && (draft.text.trim().length>0 || draft.imgs.length>0);
 function renderDraw(){
-  const outCur = job.step==="trace", showOut = outlineView();
+  if(visStep()!=="draw") return;
+  const L=floorList(), fid=curFid(), fl=F(), st=S(), act=onActive();
+  const outCur = fl.step!=="draw", showOut = outlineView();
   const cur = outCur ? null : currentStage();
   const ost = outlineState(), stuck = stuckShown = curStuck();
-  $("stuckBtn").hidden = stuck!=="stuck"; $("actDot").hidden = stuck==="stuck"; // the button takes the indicator's place
-  const stuckNote = stuck==="stuck" ? checkNote() : "";
+  const finished = !outCur && !cur;                              // every stage of this floor is approved
+  const last = finished && act && allDone() && job.step==="draw"; // ... and of every floor: the main button moves on to the layers
+  const viewing = !!viewKey || !act || job.step!=="draw";        // looking back at a stage, a floor or the whole step: nothing is pressed
+  const sig=fid+":"+(outCur ? "outline" : cur?.key||"done"); if(sig!==stageSig){ stageSig=sig; chatHint=false; }
+  // floor tabs: one per marked plan; a single plan needs none
+  const tb=$("tabs"); tb.hidden = L.length<2; tb.innerHTML="";
+  if(L.length>1){ const aid=activeFloorId(), ai=L.findIndex(f=>f.id===aid);
+    L.forEach((f,i)=>{ const b=document.createElement("button"), n=document.createElement("span"), c=document.createElement("span"), done=floorDone(f.id);
+      const chip = done ? ["ok","✓"] : i===ai ? ["work","בעבודה"] : ["wait","ממתין"];
+      b.type="button"; b.className="tab"+(f.id===fid?" on":""); b.setAttribute("role","tab"); b.setAttribute("aria-selected",String(f.id===fid));
+      n.textContent=f.name; c.className="chip2 "+chip[0]; c.textContent=chip[1]; b.append(n,c);
+      b.disabled = !done && i!==ai;                               // a floor that has not started has nothing to show
+      b.onclick=()=>{ viewFloor = f.id===aid ? null : f.id; viewKey=null; lastDrawn=""; vb=null; render(); };
+      tb.appendChild(b); }); }
   // side list — stage 0 (outline and sections) first
   const ol=$("catList"); ol.innerHTML=""; let grp=null;
-  { // without a file (and while connecting) stage 0 waits — the indicator turns only while Claude works on it
-    const s0 = !outCur ? "approved" : ost==="updated" ? "ready" : (ost==="none"||ost==="connecting") ? "pending" : stuck==="stuck" ? "stuck" : "working";
-    const gh=document.createElement("li"); gh.className="cgrp"+(outCur?"":" done"); gh.innerHTML=`<span>0 · קונטור</span><span class="cnt">${outCur?0:1}/1</span>`; ol.appendChild(gh);
+  { const s0 = !outCur ? "approved" : ost==="updated" ? "ready" : ost==="connecting" ? "pending" : stuck==="stuck" ? "stuck" : "working";
+    const gh=document.createElement("li"); gh.className="cgrp"; gh.textContent="0 · קונטור"; ol.appendChild(gh);
     const li=document.createElement("li"); li.className=`cat s-${s0}`+(outCur?" cur":"")+(viewKey==="outline"?" viewed":"");
-    const b=document.createElement("button"); b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm">קונטור וחתכים</span><span class="ly">A-FLOR-OTLN · A-ANNO-SYMB</span>`;
-    b.querySelector(".ic").textContent=ICON[s0]; b.setAttribute("aria-current", outCur?"step":"false");
+    const b=document.createElement("button"); b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm">קונטור וחתכים</span><span class="ly">A-FLOR-OTLN</span>`;
+    b.querySelector(".ic").textContent=ICON[s0]||""; b.setAttribute("aria-current", outCur?"step":"false");
     b.onclick=()=>{ viewKey = outCur ? null : "outline"; lastDrawn=""; render(); }; li.appendChild(b); ol.appendChild(li); }
-  ROLES.forEach((x,i)=>{
-    if(x.stage!==grp){ grp=x.stage; const G=STAGES.find(g=>g.key===grp), rs=ROLES.filter(y=>y.stage===grp), dn=rs.filter(y=>DONE_ST.includes(stages[y.key].status)).length;
-      const gh=document.createElement("li"); gh.className="cgrp"+(dn===rs.length?" done":""); gh.innerHTML=`<span></span><span class="cnt">${dn}/${rs.length}</span>`; gh.firstChild.textContent=`${stageNo(grp)} · ${G.title}`; ol.appendChild(gh); }
-    const s=stages[x.key].status, li=document.createElement("li"); const isCur=cur&&cur.key===x.key, sv=isCur&&stuck==="stuck" ? "stuck" : s;
+  ROLES.forEach(x=>{
+    if(x.stage!==grp){ grp=x.stage; const G=STAGES.find(g=>g.key===grp), gh=document.createElement("li"); gh.className="cgrp"; gh.textContent=`${stageNo(grp)} · ${G.title}`; ol.appendChild(gh); }
+    const s=st[x.key].status, li=document.createElement("li"); const isCur=!!cur&&cur.key===x.key, sv=isCur&&stuck==="stuck" ? "stuck" : s;
     const chgd=changedKeys().has(x.key); li.className=`cat s-${sv}`+(isCur?" cur":"")+(x.key===viewKey&&!isCur?" viewed":"")+(chgd?" chgd":"");
     const b=document.createElement("button"); b.disabled=!DONE_ST.includes(s)&&!isCur;
     b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm"></span><span class="ly"></span>`;
-    b.querySelector(".ic").textContent=chgd?"!":ICON[sv]; if(chgd) b.title="שונה באוטוקד אחרי שאושר"; b.querySelector(".nm").textContent=x.label; b.querySelector(".ly").textContent=x.nl[0];
+    b.querySelector(".ic").textContent=chgd?"!":ICON[sv]||""; if(chgd) b.title="שונה באוטוקד אחרי שאושר"; b.querySelector(".nm").textContent=x.label; b.querySelector(".ly").textContent=x.nl[0];
     b.setAttribute("aria-current", isCur?"step":"false");
     b.onclick=()=>{ viewKey = isCur?null:x.key; if(lastDrawn.startsWith?.("o:")) lastDrawn=""; render(); };
     li.appendChild(b); ol.appendChild(li);
   });
-  const dn=ROLES.filter(x=>DONE_ST.includes(stages[x.key].status)).length; $("catProg").textContent=`${dn} מתוך ${ROLES.length}`;
-  $("toLayers").hidden=!!cur || outCur;
-  $("oact").hidden=!showOut; $("act").hidden=false; $("upWrap").hidden = !(showOut && outCur);
+  // the stage on screen: what the banner says, what the note line carries, and what can be pressed
+  const bn=bannerMeta(outCur, cur, ost), stuckNote = stuck==="stuck" ? checkNote() : "";
+  let title="", note=null, canApprove=false, canNote=false, clar=false, eta=null;
+  $("oact").hidden=!showOut; $("openDwg").disabled=!fl.localHint; $("openDwg").title = fl.localHint || "הקובץ ייווצר אחרי השלב הראשון";
   if(showOut){
-    $("viewTitle").textContent="קונטור וחתכים"; $("viewSub").textContent=" · שלב 0"; $("chg").hidden=true; $("demoBar").hidden=true;
+    $("viewTitle").textContent="קונטור וחתכים"; $("viewSub").textContent=" · שכבה A-FLOR-OTLN"; $("chg").hidden=true; $("demoBar").hidden=true;
     $("viewing").hidden=viewKey!=="outline"; if(viewKey==="outline") $("viewingTxt").textContent="צופה בשלב שהסתיים: קונטור וחתכים";
-    sessInd(); $("refresh").disabled=true; $("openDwg").disabled=!job.localHint;
-    const o=curOutline();
-    const amap={connecting:[linkBad?"bad":"busy",linkTxt],none:["","העלה תמונה או PDF של התוכנית"],analyzing:["busy","מנתח את התמונה…"],updated:["","מוכן לבדיקה שלך"],update_requested:["busy","מעדכן…"],comments:["busy","מתקן לפי ההערות…"],approve_requested:["busy","מעדכן לפי השינויים שלך וממשיך…"],self_fixed:["busy","קורא את הקונטור מהקובץ שערכת…"],final:["busy","אושר — ממשיך לשרטוט…"]};
-    const [ac,at] = !outCur ? ["ok","אושר"] : stuck==="stuck" ? STUCK : stuck==="checking" ? CHECKING : amap[ost];
-    const ready = outCur && !viewKey && ost==="updated", why = ready ? outlineBlock(o) : "";
-    $("actDot").className="dot "+ac; $("actTxt").textContent = viewKey ? "שלב שהסתיים — לצפייה בלבד" : at + (why ? " · "+why : "");
-    $("oApprove").disabled = !ready || !!why; $("oComments").disabled=!ready; $("oSelf").disabled=!ready || !comOpen();
-    $("oSelf").querySelector("span").textContent = comOpen() ? "תיקנתי ושמרתי באוטוקד — אקרא את הקובץ ואמשיך" : SELF_OFF;
-    $("cm").hidden=!(ready&&draft.open); $("oComments").setAttribute("aria-expanded",String(ready&&draft.open)); $("oComments").classList.toggle("on",ready&&draft.open);
-    const busy0 = outCur && !viewKey && O_WORK.includes(ost) && stuck!=="stuck"; // a stuck stage shows the button, not progress
-    paintBar(busy0 ? {status:"working", eta: outlineRun(ost).eta} : null);
-    $("actNote").textContent=stuckNote; $("actNote").hidden=!stuckNote; renderTrace(); return;
+    const o=curOutline(), ready = outCur && !viewing && ost==="updated", why = ready ? outlineBlock(o) : "";
+    const amap={connecting:linkTxt, analyzing:"מנתח את התמונה…", updated:"מחכה לאישורך", update_requested:"מעדכן…", comments:o?.chat?.status==="fixing" ? CHAT_FIX : "מתקן לפי ההערות…",
+      approve_requested:"מעדכן לפי השינויים שלך וממשיך…", self_fixed:"קורא את הקונטור מהקובץ שערכת…", final:"אושר — ממשיך לשרטוט…"};
+    title = !outCur ? "אושר" : why || amap[ost];                  // a mark that is missing is said instead of "waiting for your approval"
+    canApprove = ready && !why; canNote = ready;
+    if(outCur && O_WORK.includes(ost)) eta = outlineRun(ost).eta;
+    if(outCur && o?.chat?.status==="summarized" && o.chat.summary) note=["סוכם בשיחה:", o.chat.summary];
+    renderTrace();
+  } else {
+    const key = viewKey || cur?.key || ROLES[ROLES.length-1].key; const r=ROLE[key], s=st[key], open=comOpen();
+    $("viewTitle").textContent = r.label; $("viewSub").textContent = ` · שכבה ${r.nl[0]}`;
+    // changes in approved categories
+    const oc = act ? openChanges() : []; $("chg").hidden=!oc.length; const cr=$("chgRows"); cr.innerHTML="";
+    oc.forEach(it=>{ const row=document.createElement("div"); row.className="chg-row"+(it.issue?" bad":"");
+      const parts=[it.deleted&&`${it.deleted} נמחקו`, it.modified&&`${it.modified} שונו`, it.layer&&`${it.layer} עברו שכבה`, it.added&&`${it.added} נוספו`].filter(Boolean).join(" · ");
+      row.innerHTML=`<div class="chg-txt"><b></b><span class="note"></span><span class="issue"></span></div><div class="row"><button class="btn small" data-c="adopt">אמץ</button><button class="btn small" data-c="restore">שחזר</button><button class="btn small" data-c="show">הצג באוטוקד</button></div>`;
+      row.querySelector("b").textContent=ROLE[it.cat]?.label||it.cat; row.querySelector(".note").textContent=parts;
+      row.querySelector(".issue").textContent = it.issue ? "פגיעה: "+it.issue : ""; row.querySelector('[data-c="show"]').disabled=!open;
+      row.onclick=e=>{ const c=e.target.dataset?.c; if(c) decideChange(it.cat,c); };
+      cr.appendChild(row); });
+    // looking back
+    $("viewing").hidden=!viewKey; if(viewKey) $("viewingTxt").textContent=`צופה בשלב שהסתיים: ${r.label}`;
+    paintDrawing(key);
+    const map={pending:"ממתין", working:"משרטט", ready:"מחכה לאישורך", comments:s.chat?.status==="fixing" ? CHAT_FIX : "מתקן לפי ההערות…", clarify:"מחכה לך בשיחה"};
+    title = finished ? (last ? "מחכה לאישורך" : "אושר") : oc.length && s.status==="ready" ? "קודם החלט מה לעשות עם השינויים בשלבים שאושרו" : (map[s.status]||map.pending);
+    canApprove = !viewing && (last || (!!cur && s.status==="ready" && !oc.length));
+    canNote = !viewing && !!cur && s.status==="ready" && !oc.length;
+    clar = !viewing && !!cur && s.status==="clarify";
+    if(cur && ["working","comments"].includes(s.status)) eta = s.eta||null;
+    if(cur){ if(s.status==="clarify") note=["הבהרה:", s.chat?.text||""]; else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=["לבדיקה:", s.note]; }
+    $("demoBar").hidden = !demo || !cur;
+    $("demoReady").disabled = !cur || s.status!=="working" || !!viewKey;
   }
-  const key = viewKey || cur?.key || ROLES[ROLES.length-1].key; const r=ROLE[key], st=stages[key];
-  // title + connection
-  $("viewTitle").textContent = (DONE_ST.includes(st.status)||st.status==="ready") ? `שרטוט ${r.label} הושלם` : r.label;
-  $("viewSub").textContent = ` · שכבה ${r.nl[0]}`;
-  const open=comOpen(); sessInd();
-  $("openDwg").disabled = !job.localHint; $("openDwg").title = job.localHint || "הקובץ ייווצר אחרי השלב הראשון";
-  $("oSelf").querySelector("span").textContent = comOpen() ? "ערכתי ושמרתי באוטוקד — אקרא את הקובץ ואמשיך" : SELF_OFF;
-  // changes in approved categories
-  const oc=openChanges(); $("chg").hidden=!oc.length; const cr=$("chgRows"); cr.innerHTML="";
-  oc.forEach(it=>{ const row=document.createElement("div"); row.className="chg-row"+(it.issue?" bad":"");
-    const parts=[it.deleted&&`${it.deleted} נמחקו`, it.modified&&`${it.modified} שונו`, it.layer&&`${it.layer} עברו שכבה`, it.added&&`${it.added} נוספו`].filter(Boolean).join(" · ");
-    row.innerHTML=`<div class="chg-txt"><b></b><span class="note"></span><span class="issue"></span></div><div class="row"><button class="btn small" data-c="adopt">אמץ</button><button class="btn small" data-c="restore">שחזר</button><button class="btn small" data-c="show">הצג באוטוקד</button></div>`;
-    row.querySelector("b").textContent=ROLE[it.cat]?.label||it.cat; row.querySelector(".note").textContent=parts;
-    row.querySelector(".issue").textContent = it.issue ? "פגיעה: "+it.issue : ""; row.querySelector('[data-c="show"]').disabled=!open;
-    row.onclick=e=>{ const c=e.target.dataset?.c; if(c) decideChange(it.cat,c); };
-    cr.appendChild(row); });
-  // looking back
-  $("viewing").hidden=!viewKey; if(viewKey) $("viewingTxt").textContent=`צופה בשלב שהסתיים: ${r.label}`;
-  paintDrawing(key);
-  // refresh
-  const rf=job.refresh; const busyRf = rf && (!rf.doneAt || Date.parse(rf.doneAt)<Date.parse(rf.at));
-  $("refresh").disabled=!!busyRf; $("refresh").textContent = busyRf ? "מרענן…" : "רענן ↻";
-  // action panel
-  const map={pending:["","ממתין"],working:["busy",`משרטט ${r.label}…`],ready:["","מוכן לבדיקה שלך"],comments:["busy","מתקן לפי ההערות…"],approved:["ok","אושר"],self_fixed:["ok","נקרא מהקובץ שערכת — אושר"]};
-  $("actNote").textContent=stuckNote||st.note||""; $("actNote").hidden=!(stuckNote||st.note); // engine notes for this category (what was assumed / what to check)
-  paintBar(viewKey || stuck==="stuck" ? null : st);
-  const [ac,at] = stuck==="stuck" ? STUCK : stuck==="checking" ? CHECKING : (map[st.status]||map.pending); $("actDot").className="dot "+ac; $("actTxt").textContent= viewKey ? "שלב שהסתיים — לצפייה בלבד" : (cur?at:"כל הקטגוריות אושרו");
-  if(oc.length && !viewKey && cur){ $("actDot").className="dot bad"; $("actTxt").textContent="קודם החלט מה לעשות עם השינויים בשלבים שאושרו"; }
-  const can = !viewKey && cur && st.status==="ready" && !oc.length;
-  ["oApprove","oComments"].forEach(id=>$(id).disabled=!can); $("oSelf").disabled = !can || !comOpen();
-  $("cm").hidden=!(can&&draft.open); $("oComments").setAttribute("aria-expanded",String(can&&draft.open)); $("oComments").classList.toggle("on",can&&draft.open);
-  $("demoBar").hidden = !demo || !cur;
-  $("demoReady").disabled = !cur || st.status!=="working" || !!viewKey;
+  if(viewKey) title="שלב שהסתיים — לצפייה בלבד"; else if(!act) title="קומה שהסתיימה — לצפייה בלבד";
+  else if(stuck==="stuck") title=STUCK[1]; else if(stuck==="checking") title=CHECKING[1];
+  $("bnTitle").textContent=title; $("bnMeta").textContent=bn.text;
+  $("stuckBtn").hidden = stuck!=="stuck";                        // the button takes the place of the progress
+  barBase=bn.base; barEta = stuck==="stuck" || viewing ? null : eta; paintBanner();
+  // the note line: Claude's line on a stage that stopped, or what the stage on screen carries
+  const nt = stuckNote ? ["", stuckNote] : viewing ? null : note;
+  $("actNote").hidden=!nt; $("actNoteK").textContent = nt ? nt[0] : ""; $("actNoteT").textContent = nt ? (nt[0] ? " " : "")+nt[1] : "";
+  // one action panel: "מאשר" (or "שלח הערות" once a note is written), and the three ways to answer a stage
+  const send = canNote && hasDraft();
+  $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : last ? "המשך לשכבות" : "המשך לשלב הבא";
+  $("oApprove").classList.toggle("send", send); $("oApprove").disabled = !(send || canApprove);
+  $("oComments").disabled=!canNote; $("oSelf").disabled = !canNote || !comOpen(); $("oSelf").title = comOpen() ? "" : SELF_OFF;
+  $("oChat").disabled = !(canNote || clar); $("oChat").classList.toggle("ask", clar);
+  $("cm").hidden=!(canNote&&draft.open); $("oComments").setAttribute("aria-expanded",String(canNote&&draft.open)); $("oComments").classList.toggle("on",canNote&&draft.open);
+  $("chatLine").hidden = !(chatHint && (canNote || clar));
 }
-function drawThumbs(){ const th=$("cmThumbs"); th.innerHTML=""; draft.imgs.forEach((im,j)=>{ const f=document.createElement("figure"); f.innerHTML=`<img alt="צילום מסך ${j+1}"><button aria-label="הסר">✕</button>`; f.querySelector("img").src=im.url; f.querySelector("button").onclick=()=>{ draft.imgs.splice(j,1); drawThumbs(); }; th.appendChild(f); }); }
-async function addFiles(files){ for(const f of files){ if(!f.type.startsWith("image/")) continue; const rec={url:URL.createObjectURL(f),id:null}; draft.imgs.push(rec); drawThumbs();
+function drawThumbs(){ const th=$("cmThumbs"); th.innerHTML=""; draft.imgs.forEach((im,j)=>{ const f=document.createElement("figure"); f.innerHTML=`<img alt="צילום מסך ${j+1}"><button aria-label="הסר">✕</button>`; f.querySelector("img").src=im.url; f.querySelector("button").onclick=()=>{ draft.imgs.splice(j,1); drawThumbs(); renderDraw(); }; th.appendChild(f); }); }
+async function addFiles(files){ for(const f of files){ if(!f.type.startsWith("image/")) continue; const rec={url:URL.createObjectURL(f),id:null}; draft.imgs.push(rec); drawThumbs(); renderDraw();
   if(assets){ try{ const a=await assets.upload(f); rec.id=a.id; }catch(err){ toast("העלאת התמונה נכשלה: "+(err.message||err.code)); } } } }
 $("cmText").addEventListener("paste",e=>{ const fs=[...(e.clipboardData?.files||[])]; if(fs.length){ e.preventDefault(); addFiles(fs); } });
-$("cmText").oninput=e=>draft.text=e.target.value;
+$("cmText").oninput=e=>{ const was=hasDraft(); draft.text=e.target.value; if(was!==hasDraft()) renderDraw(); }; // only the main button changes; the text itself is never touched
 $("cmFile").onchange=e=>{ addFiles([...e.target.files]); e.target.value=""; };
 $("act").addEventListener("click",async e=>{
   const a=e.target.closest("[data-a]")?.dataset.a; if(!a) return;
-  if(job.step==="trace" && !viewKey){ if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; } await outlineAct(a); return; }
-  const cur=currentStage(); if(!cur) return; const k=cur.key, st=stages[k], now=new Date().toISOString();
   if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; }
-  if(a==="approve"){ await saveStage(k,{status:"approved",history:[...st.history,{at:now,action:"approved"}]}); if(await nextStage()) wake("stage:"+k+":approved"); toast("אושר — ממשיך לקטגוריה הבאה"); }
-  if(a==="self"){ await saveStage(k,{status:"self_fixed",history:[...st.history,{at:now,action:"self_fixed"}]}); await nextStage(); wake("stage:"+k+":self_fixed"); toast("קורא את השינויים שלך וממשיך"); }
+  if(a==="chat"){ chatHint=true; render(); return; }             // nothing is written: the session finds the floor and the stage in the store
+  if(a==="main"){ if(hasDraft()) await sendNotes(); else await approve(); return; }
+  if(a==="self") await selfFixed();
 });
-$("cmSend").onclick=async()=>{
+const acting = () => !viewKey && onActive() && job.step==="draw";
+async function approve(){
+  if(!acting()) return;
+  const fid=activeFloorId(), now=new Date().toISOString();
+  if(allDone()){ viewStep=null; await saveJob({step:"layers"}); return; }   // every floor is drawn and approved
+  if(F().step!=="draw"){ await outlineAct("approve"); return; }
+  const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k];
+  if(st.status!=="ready" || openChanges().length) return;
+  const nx = lastStage(fid) ? nextOf(fid) : null;                 // this approval finishes the floor, and another one follows
+  if(nx) await startFloor(nx.id, now);                            // its document exists before this floor is finished: no moment with a floor that has none
+  await saveStage(k,{status:"approved",history:[...st.history,{at:now,action:"approved"}]},fid);
+  if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; wake("floor:"+nx.id+":start", null, nx.id); toast("אושר — ממשיך ל"+nx.name); return; }
+  if(await nextStage(fid)) wake("stage:"+k+":approved", null, fid);
+  toast("אושר");
+}
+async function selfFixed(){
+  if(!acting()) return;
+  const fid=activeFloorId(), now=new Date().toISOString();
+  if(F().step!=="draw"){ await outlineAct("self"); return; }
+  const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
+  const nx = lastStage(fid) ? nextOf(fid) : null;
+  if(nx) await startFloor(nx.id, now);                            // one click, one command: Claude reads the file and goes on to the floor that started
+  await saveStage(k,{status:"self_fixed",history:[...st.history,{at:now,action:"self_fixed"}]},fid);
+  if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; } else await nextStage(fid);
+  wake("stage:"+k+":self_fixed", null, fid); toast("קורא את השינויים שלך וממשיך");
+}
+async function sendNotes(){
+  if(!acting()) return;
   if(!draft.text.trim()&&!draft.imgs.length){ toast("כתוב הערה או צרף צילום מסך"); return; }
   if(draft.imgs.some(x=>assets&&!x.id)){ toast("התמונות עדיין עולות, נסה שוב בעוד רגע"); return; }
-  if(job.step==="trace"){ await outlineAct("comments",{text:draft.text.trim(),images:draft.imgs.map(x=>x.id).filter(Boolean)});
-    Object.assign(draft,{text:"",imgs:[],open:false}); $("cmText").value=""; drawThumbs(); render(); return; }
-  const cur=currentStage(); if(!cur) return; const k=cur.key, st=stages[k], now=new Date().toISOString();
-  await saveStage(k,{status:"comments",eta:etaNow(k,150),feedback:{at:now,text:draft.text.trim(),images:draft.imgs.map(x=>x.id).filter(Boolean)},history:[...st.history,{at:now,action:"comments",text:draft.text.trim(),images:draft.imgs.length}]});
-  Object.assign(draft,{text:"",imgs:[],open:false}); $("cmText").value=""; $("cmText").blur(); drawThumbs(); wake("stage:"+k+":comments"); toast("ההערות נשלחו — מתקן");
-  if(demo) setTimeout(()=>{ stages[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
-};
-$("refresh").onclick=async()=>{ const now=new Date().toISOString(); await saveJob({refresh:{at:now, key:currentStage()?.key||null}}); wake("refresh", $("refresh"));
-  if(demo) setTimeout(()=>{ job.refresh.doneAt=new Date().toISOString(); job.refreshTick=(job.refreshTick||0)+1; render(); toast("השרטוט רוענן"); },1000); };
-$("backCur").onclick=()=>{ viewKey=null; render(); };
-// default estimate (s) per category until the engine writes its own; empty categories are quick
-const EST={wall_ext:240,slab:180,column:60,window:240,door_ext:120,wall_view:180,wall_int:240,door_int:180,stairs:180,sanitary:180,furniture:60,kitchen:60,dims:180,text:180,sections:120};
-const etaNow=(k,s)=>({startedAt:new Date().toISOString(),estSec:s||EST[k]||180,steps:0,step:0});
-// true = the next category still has to be read / drawn, so Claude must wake; false = it is already drawn (same work.dxf) — the approval stays in the page
-async function nextStage(){ const n=currentStage(); if(n && stages[n.key].status==="pending"){ await saveStage(n.key,{status:"working",eta:etaNow(n.key)}); return true; } return false; }
-$("goLayers").onclick=async()=>{ viewStep=null; await saveJob({step:"layers"}); };
-$("demoReady").onclick=()=>{ const c=currentStage(); if(c){ stages[c.key].status="ready"; render(); } };
-$("demoMode").onclick=()=>{ job.cad={...(job.cad||{}), fileOpen:!job.cad?.fileOpen}; job.openRequest=null; render(); };
-$("demoChg").onclick=()=>{ const done=ROLES.filter(r=>DONE_ST.includes(stages[r.key].status)); if(!done.length){ toast("אשר קודם לפחות קטגוריה אחת"); return; }
-  const k=done[0].key; job.changes={at:new Date().toISOString(), items:[...(job.changes?.items||[]).filter(i=>i.cat!==k), k==="wall_ext"?{cat:k,deleted:2,modified:1,issue:"הקונטור החיצוני כבר לא סגור"}:{cat:k,modified:2}]};
-  if(job.changeDecisions) delete job.changeDecisions[k]; render(); };
-async function decideChange(cat, action){
-  const now=new Date().toISOString();
-  if(action==="show"){ toast("פתח את הקובץ באוטוקד — הישויות בשכבת הקטגוריה"); return; }
-  await saveJob({changeDecisions:{...(job.changeDecisions||{}), [cat]:{action,at:now}}}); wake("change:"+cat+":"+action);
-  toast(action==="adopt" ? "השינוי נקלט כבסיס החדש" : "משחזר את הישויות המקוריות");
-  if(demo) setTimeout(()=>{ job.changes.items=job.changes.items.filter(i=>i.cat!==cat); delete job.changeDecisions[cat]; job.refreshTick=(job.refreshTick||0)+1; render(); },1000);
+  const fid=activeFloorId(), fb={text:draft.text.trim(),images:draft.imgs.map(x=>x.id).filter(Boolean)}, n=draft.imgs.length, now=new Date().toISOString();
+  const clear=()=>{ Object.assign(draft,{text:"",imgs:[],open:false}); $("cmText").value=""; $("cmText").blur(); drawThumbs(); render(); };
+  if(F().step!=="draw"){ await outlineAct("comments",fb); clear(); return; }
+  const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
+  await saveStage(k,{status:"comments",eta:etaNow(k,150),chat:null,feedback:{at:now,...fb},history:[...st.history,{at:now,action:"comments",text:fb.text,images:n}]},fid);
+  clear(); wake("stage:"+k+":comments", null, fid); toast("ההערות נשלחו — מתקן");
+  if(demo) setTimeout(()=>{ stOf(fid)[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
 }
-$("openDwg").onclick=()=>{ const p=job.localHint; if(!p) return;
+$("backCur").onclick=()=>{ viewKey=null; render(); };
+// true = the next category still has to be read / drawn, so Claude must wake; false = it is already drawn (same work file) — the approval stays in the page
+async function nextStage(fid=activeFloorId()){ const st=stOf(fid), n=ROLES.find(r=>!DONE_ST.includes(st[r.key].status));
+  if(n && st[n.key].status==="pending"){ await saveStage(n.key,{status:"working",eta:etaNow(n.key)},fid); return true; } return false; }
+// a floor's last open stage, and the floor that follows it
+const lastStage = fid => { const st=stOf(fid); return ROLES.filter(r=>!DONE_ST.includes(st[r.key].status)).length===1; };
+const nextOf = fid => { const L=floorList(); return L[L.findIndex(f=>f.id===fid)+1] || null; };
+$("demoReady").onclick=()=>{ const c=currentStage(); if(c){ S()[c.key].status="ready"; render(); } };
+$("demoChg").onclick=()=>{ const st=S(), done=ROLES.filter(r=>DONE_ST.includes(st[r.key].status)); if(!done.length){ toast("אשר קודם לפחות קטגוריה אחת"); return; }
+  const k=done[0].key, fid=curFid(), fl=floors[fid]||(floors[fid]={...FLOOR0}); const d={...(fl.changeDecisions||{})}; delete d[k];
+  floors[fid]={...fl, changeDecisions:d, changes:{at:new Date().toISOString(), items:[...(fl.changes?.items||[]).filter(i=>i.cat!==k), k==="wall_ext"?{cat:k,deleted:2,modified:1,issue:"הקונטור החיצוני כבר לא סגור"}:{cat:k,modified:2}]}}; render(); };
+async function decideChange(cat, action){
+  const now=new Date().toISOString(), fid=activeFloorId();
+  if(action==="show"){ toast("פתח את הקובץ באוטוקד — הישויות בשכבת הקטגוריה"); return; }
+  await saveFloor({changeDecisions:{...(F().changeDecisions||{}), [cat]:{action,at:now}}},fid); wake("change:"+cat+":"+action,null,fid);
+  toast(action==="adopt" ? "השינוי נקלט כבסיס החדש" : "משחזר את הישויות המקוריות");
+  if(demo) setTimeout(()=>{ const fl=floors[fid], d={...(fl.changeDecisions||{})}; delete d[cat]; floors[fid]={...fl, changeDecisions:d, changes:{...fl.changes, items:fl.changes.items.filter(i=>i.cat!==cat)}}; job.refreshTick=(job.refreshTick||0)+1; render(); },1000);
+}
+$("openDwg").onclick=()=>{ const p=F().localHint; if(!p) return;
   navigator.clipboard?.writeText(p).then(()=>toast("הנתיב הועתק — פתח אותו באוטוקד, ערוך, שמור כ-DXF ולחץ \"ערכתי באוטוקד\""), ()=>toast(p)); };
-function sessInd(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_ok")==="1"; }catch(e){}
-  const t = demo ? "הדגמה" : !live ? "" : sess==="available" ? (asked ? "Claude מחובר" : "Claude מחובר · בלחיצה הראשונה אשר \"שליחה ל-Claude\"") : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
-  $("connDot").className="dot "+(!live?"":sess==="available"?"ok":sess==="unknown"?"":"bad"); $("connTxt").textContent=t; }
-// progress: engine writes stages/<role>.eta {startedAt, estSec, steps, step}; bar = max(time share, step share), held below 95% until "ready"
-let barSt=null;
-function paintBar(st){ barSt=st; const i=document.querySelector("#pbar i"); if(!i) return;
-  const busy = st && (st.status==="working"||st.status==="comments") && st.eta;
-  if(!busy){ i.style.width="0"; return; }
-  const e=st.eta, t=(Date.now()-Date.parse(e.startedAt))/1000/(e.estSec||60), k=(e.steps? (e.step||0)/e.steps : 0);
-  i.style.width=Math.min(95,Math.max(t,k)*100)+"%"; }
-// every 2 s: the progress bar, and whether the current stage stopped moving (the screen is redrawn only when that changes)
-setInterval(()=>{ paintBar(barSt); if(live && (viewStep||job.step)!=="layers" && curStuck()!==stuckShown) renderDraw(); },2000);
-setInterval(()=>{ if(live && (viewStep||job.step)==="draw") renderDraw(); }, 30000); // keeps the connection indicator current
+// every 2 s: the progress bars, and whether the stage shown stopped moving (the screen is redrawn only when that changes)
+setInterval(()=>{ paintBanner(); paintUpBar(); if(live && visStep()!=="layers" && curStuck()!==stuckShown) render(); },2000);
+setInterval(()=>{ if(live && visStep()==="draw") renderDraw(); }, 30000); // keeps the connection indicator and the time left current
 
 /* ---------- boot ---------- */
 const badge=(t,warn)=>{ const b=$("modeBadge"); b.textContent=t; b.classList.toggle("demo",!!warn); };
@@ -1091,23 +1383,38 @@ if(!demo) (async()=>{
   const off=()=>{ clearTimeout(slow); if(live) return; linkTxt="אין חיבור לנתונים"; linkBad=true; badge("אין חיבור",true); render(); };
   try{ db=await cl.use("db"); }catch(e){ db=null; }
   if(!db){ off(); return; }
+  // the categories of every marked plan: one subscription per floor, made once, when the floor is first known
+  const subs={};
+  // (a copy kept from an earlier visit is not this work's: as with the job, a collection counts from the store's first confirmed answer)
+  const subFloors=()=>{ if(job.sheet?.status!=="confirmed") return;      // floors exist from the confirmation on
+    floorList().forEach(f=>{ if(subs[f.id]) return; let known=false;
+    subs[f.id]=db.collection("plan2cad/job/floors/"+f.id+"/stages").onSnapshot(q=>{
+      if(!known && q.metadata?.fromCache) return; known=true;
+      const s=freshStages(); q.docs.forEach(doc=>{ if(s[doc.id]){ const d=doc.data(); s[doc.id]={...s[doc.id],...d, previewAssetId:aid(d.previewAssetId)}; } }); stagesBy[f.id]=s; lastDrawn="";
+      render();
+    }, ()=>{}); }); };
   jobRef().onSnapshot(snap=>{
     // a copy kept from an earlier visit is not the state of this job: until the store confirms, the page stays "connecting"
     if(!live && snap.metadata?.fromCache) return;
     if(!snap.exists){ if(!live){ noJob=true; say(); } return; } // the session has not written the job yet
     clearTimeout(slow);
     live=true; const d=snap.data(); job={...JOB0,...d, layers:ensureRoles(d.layers)}; lastDrawn=""; // the stored job is the whole state — nothing kept from before
+    if(Array.isArray(job.sheetViews)) job.sheetViews=job.sheetViews.map(aid);
     badge(d.jobName ? d.jobName : "מחובר", false);
+    subFloors();
     render(); // always: render never touches the comment text (a focused textarea on mobile used to freeze the page)
   }, e=>{ off(); toast("אין חיבור לנתונים: "+e.message); });
-  db.collection("plan2cad/job/stages").onSnapshot(q=>{
-    stages=freshStages(); q.docs.forEach(doc=>{ if(stages[doc.id]) stages[doc.id]={...stages[doc.id],...doc.data()}; }); lastDrawn="";
+  let floorsKnown=false;
+  db.collection("plan2cad/job/floors").onSnapshot(q=>{
+    if(!floorsKnown && q.metadata?.fromCache) return; floorsKnown=true;
+    const f={}; q.docs.forEach(doc=>{ const d=doc.data(); f[doc.id]={...FLOOR0,...d, bgAssetId:aid(d.bgAssetId)}; }); floors=f; lastDrawn="";
     render();
   }, ()=>{});
-  db.collection("cmds").onSnapshot(q=>{ const now=Date.now();
+  setTimeout(()=>{ cmdsKnown=true; },10000);   // a store that never confirms the commands: after 10 s the page judges by what it has
+  db.collection("cmds").onSnapshot(q=>{ const now=Date.now(); if(!q.metadata?.fromCache) cmdsKnown=true;
     cmdDocs=q.docs.map(doc=>({id:doc.id,...doc.data()})); cmdDocs.forEach(c=>{ if(CMD_END.includes(c.local?.status) && !cmdSeen[c.id]) cmdSeen[c.id]=now; });
-    if(live && (viewStep||job.step)!=="layers") renderDraw();
-  }, ()=>{});
+    if(live && visStep()!=="layers") render();
+  }, ()=>{ cmdsKnown=true; });
 })();
 })();
 </script>

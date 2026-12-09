@@ -569,41 +569,84 @@ def test_outline_status_written_by_script():
 
 
 def test_tool_state_is_what_the_page_shows():
-    """engine/tool_state.py — the check before every chat line: "ממתין לאישורך" only when "מאשר" is open in the tool"""
+    """engine/tool_state.py — the check before every chat line: "ממתין לאישורך" only when "מאשר" is open in the tool.
+    The work is a job and a floor per plan the client marked; the floor on screen is the first one that is not finished."""
     import json, re, subprocess, tempfile, tool_state as T, previews
     V = [[0, 0], [1240, 0], [1240, 520], [0, 520]]
-    view = lambda job, stages=None: T.view(job, stages or {})
-    r = view({"step": "trace"}); assert r["verdict"] == "waiting_client" and not r["approve_open"]  # no file: the tool waits for one
-    r = view({"step": "trace", "source": {"assetId": "a"}}); assert r["verdict"] == "busy"            # a file and no outline: analysing
+    plan = lambda n: {"id": f"p{n}", "kind": "plan", "name": f"קומה {n}", "page": 1, "px": [0, 0, 10, 10], "n": n}
+    SEC = {"id": "s1", "kind": "section", "name": "חתך A-A", "page": 1, "px": [0, 0, 10, 10]}
+    sheet = lambda items, **kw: {"status": "ready", "rev": 1, "pages": [{"n": 1, "w": 100, "h": 100}], "items": items, "selected": None, **kw}
+    SRC = {"assetId": "a", "name": "sheet.pdf"}
+    # step 1 — the file, then the plans found in it
+    r = T.view({"step": "upload"}); assert r["verdict"] == "waiting_client" and not r["approve_open"]          # no file: the tool waits for one
+    r = T.view({"step": "upload", "source": SRC}); assert r["verdict"] == "busy" and r["stage"] == "sheet"      # a file, not read yet
+    r = T.view({"source": SRC, "sheet": sheet([plan(1), plan(2), SEC])})
+    assert r["approve_open"] and r["verdict"] == "waiting_approval" and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"   # the client marks what to draw
+    r = T.view({"source": SRC, "sheet": sheet([plan(1)])}); assert r["approve_open"] and r["shows"] == "בקובץ נמצאה תוכנית אחת"
+    r = T.view({"source": SRC, "sheet": sheet([SEC])}); assert not r["approve_open"] and r["verdict"] == "waiting_client"   # a section only: another file
+    r = T.view({"step": "upload", "source": SRC, "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])})
+    assert r["verdict"] == "inconsistent" and "job.step" in r["fix"]                                            # confirmed, the step never moved
+    assert T.view({"step": "trace", "source": SRC})["step"] == "upload"                                         # a step this version does not know
+    # step 2 — stage 0 of the floor on screen
+    job = {"step": "draw", "source": SRC, "sheet": sheet([plan(1), plan(2), plan(3)], status="confirmed", selected=["p1", "p3"])}
+    view = lambda floor=None, stages=None: T.view(job, {} if floor is None else {"p1": floor}, {"p1": stages or {}})
+    r = view(); assert r["verdict"] == "busy" and (r["floor"], r["stage"]) == ("p1", "outline") and "floors/p1" in r["fix"]   # no document of the floor yet
+    r = view({"step": "trace"}); assert r["verdict"] == "busy" and r["shows"] == "מנתח את התמונה…"
     r = view({"step": "trace", "outline": {"vertices": V, "status": "updated"}}); assert r["approve_open"] and r["verdict"] == "waiting_approval"
-    r = view({"step": "trace", "outline": {"vertices": V}}); assert r["approve_open"] and r["fix"]    # no status: shown as ready, and flagged
+    r = view({"step": "trace", "outline": {"vertices": V}}); assert r["approve_open"] and r["fix"]            # no status: shown as ready, and flagged
     r = view({"step": "trace", "outline": {"vertices": V, "status": "updated", "questions": [{"key": "q"}]}})
-    assert not r["approve_open"] and r["verdict"] == "waiting_client"                                   # waits for the client's answer, not for approval
+    assert not r["approve_open"] and r["verdict"] == "waiting_client"                                           # waits for the client's answer, not for approval
     r = view({"step": "trace", "outline": {"vertices": V, "status": "updated", "questions": [{"key": "q"}], "choice": {"q": "room"}}}); assert r["approve_open"]
     r = view({"step": "trace", "outline": {"vertices": V, "status": "updated", "lengths": [1300, 520, 1240, 520]}})
     assert not r["approve_open"] and "לא נסגר" in r["shows"]
-    r = view({"step": "trace", "outline": {"vertices": V, "status": "comments"}}); assert r["verdict"] == "busy"
-    r = view({"step": "trace", "outline": {"vertices": V, "status": "final"}}); assert r["verdict"] == "inconsistent"  # approved, the step never moved
-    r = view({"step": "draw"}, {"wall_ext": {"status": "ready"}}); assert r["approve_open"] and r["stage"] == "wall_ext"
-    r = view({"step": "draw"}, {"wall_ext": {"status": "working"}}); assert r["verdict"] == "busy"
-    r = view({"step": "draw"}); assert r["verdict"] == "inconsistent"                                   # current category pending: nothing to press
-    r = view({"step": "draw", "changes": {"items": [{"cat": "wall_ext"}]}}, {"wall_ext": {"status": "approved"}, "slab": {"status": "ready"}})
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "comments"}}); assert r["verdict"] == "busy" and r["shows"] == "מתקן לפי ההערות…"
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "comments", "chat": {"status": "fixing", "summary": "x"}}})
+    assert r["verdict"] == "busy" and r["shows"] == T.CHAT_FIX                                                  # the fix agreed in the chat is running
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "final"}}); assert r["verdict"] == "inconsistent"   # approved, the floor never moved
+    # the categories of the floor
+    FIN = {"step": "draw", "outline": {"vertices": V, "status": "final"}}
+    r = view(FIN, {"wall_ext": {"status": "ready"}}); assert r["approve_open"] and r["stage"] == "wall_ext"
+    r = view(FIN, {"wall_ext": {"status": "working"}}); assert r["verdict"] == "busy"
+    r = view(FIN); assert r["verdict"] == "inconsistent"                                                        # current category pending: nothing to press
+    r = view(FIN, {"wall_ext": {"status": "clarify", "chat": {"status": "asked", "text": "?"}}})
+    assert not r["approve_open"] and r["verdict"] == "waiting_client" and r["shows"] == "מחכה לך בשיחה"         # the client answers in the chat
+    r = view(FIN, {"wall_ext": {"status": "comments", "chat": {"status": "fixing", "summary": "x"}}}); assert r["verdict"] == "busy" and r["shows"] == T.CHAT_FIX
+    r = view({**FIN, "changes": {"items": [{"cat": "wall_ext"}]}}, {"wall_ext": {"status": "approved"}, "slab": {"status": "ready"}})
     assert not r["approve_open"] and r["verdict"] == "waiting_client"
-    r = view({"step": "draw"}, {k: {"status": "approved"} for k, _ in T.ROLES}); assert r["stage"] == "all_approved" and r["verdict"] == "waiting_client"
-    r = view({"step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done"
-    # the same categories, labels and order as the page and the previews
+    # floors one after the other; a plan the client did not mark (p2) is not a floor
+    ALL = {k: {"status": "approved"} for k, _ in T.ROLES}
+    r = T.view(job, {"p1": FIN}, {"p1": ALL}); assert (r["floor"], r["stage"], r["verdict"]) == ("p3", "outline", "busy")
+    r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": {"wall_ext": {"status": "ready"}}}); assert r["floor"] == "p3" and r["approve_open"]
+    r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": ALL})
+    assert r["stage"] == "all_approved" and r["approve_open"] and r["verdict"] == "waiting_approval"            # "מאשר" moves on to the layers
+    r = T.view({**job, "step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done" and r["shows"] == "הועבר — הקבצים מוכנים"
+    r = T.view({"step": "layers", "layersStatus": "applied", "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])}); assert r["shows"] == "הועבר — הקובץ מוכן"
+    r = T.view({**job, "step": "draw", "sheet": None}); assert r["verdict"] == "inconsistent"                   # the drawing step with no marked plan
+    # the same categories, labels, order and texts as the page and the previews
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
     assert re.findall(r'\{key:"(\w+)",label:"([^"]+)",stage:"s\d"', html) == T.ROLES
     assert [k for k, _ in previews.CATS] == [k for k, _ in T.ROLES]
-    # the read-back directory as the session saves it, and the exit codes
-    d = tempfile.mkdtemp(); sd = os.path.join(d, "plan2cad", "job", "stages"); os.makedirs(sd)
-    json.dump({"step": "draw", "id": "J"}, open(os.path.join(d, "plan2cad", "job.json"), "w"))
-    json.dump({"status": "approved"}, open(os.path.join(sd, "wall_ext.json"), "w"))
-    json.dump({"status": "working"}, open(os.path.join(sd, "slab.json"), "w"))
-    run = lambda *a: subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(T.__file__)), "tool_state.py"), d, *a], capture_output=True, text=True, encoding="utf-8")
-    r = run(); assert r.returncode == 1 and "stage=slab" in r.stdout and "approve=closed" in r.stdout, r.stdout
-    json.dump({"status": "ready"}, open(os.path.join(sd, "slab.json"), "w"))
+    for t in [*T.U_TXT.values(), *T.O_TXT.values(), T.CHAT_FIX, "מחכה לך בשיחה", "בקובץ נמצאה תוכנית אחת", "הועבר — הקבצים מוכנים"]:
+        assert t in html, t
+    # the read-back directory as the session saves it (a document per file, a folder per floor), and the exit codes
+    d = tempfile.mkdtemp(); fd = os.path.join(d, "plan2cad", "job", "floors"); sd = os.path.join(fd, "p1", "stages"); os.makedirs(sd)
+    put = lambda path, doc: json.dump(doc, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+    put(os.path.join(d, "plan2cad", "job.json"), {**job, "id": "J"}); put(os.path.join(fd, "p1.json"), FIN)
+    put(os.path.join(sd, "wall_ext.json"), {"status": "approved"}); put(os.path.join(sd, "slab.json"), {"status": "working"})
+    script = os.path.join(os.path.dirname(os.path.abspath(T.__file__)), "tool_state.py")
+    run = lambda *a, src=d: subprocess.run([sys.executable, script, src, *a], capture_output=True, text=True, encoding="utf-8")
+    r = run(); assert r.returncode == 1 and "floor=p1 stage=slab" in r.stdout and "approve=closed" in r.stdout, r.stdout
+    put(os.path.join(sd, "slab.json"), {"status": "ready"})
     r = run("--expect=approve"); assert r.returncode == 0 and "approve=open" in r.stdout and "verdict=waiting_approval" in r.stdout, r.stdout
+    put(os.path.join(sd, "slab.json"), {"status": "clarify", "chat": {"status": "asked", "text": "?"}})
+    r = run(); assert r.returncode == 0 and 'shows="מחכה לך בשיחה"' in r.stdout, r.stdout                      # waits for the client, not for approval
+    assert run("--expect=approve").returncode == 2
+    for k, _ in T.ROLES:
+        put(os.path.join(sd, k + ".json"), {"status": "approved"})
+    r = run(); assert r.returncode == 1 and "floor=p3 stage=outline" in r.stdout, r.stdout                      # the next floor has not started
+    one = os.path.join(d, "state.json"); put(one, {"job": job, "floors": {"p1": FIN}, "stages": {"p1": {"wall_ext": {"status": "ready"}}}})
+    r = run("--json", src=one); assert json.loads(r.stdout)["approve_open"] and r.returncode == 0, r.stdout     # the one-file form
+    r = run(src=tempfile.mkdtemp()); assert r.returncode == 1 and "אין plan2cad/job" in r.stdout, r.stdout      # an empty read-back is not a state
 
 
 def test_sheet_pages_reading_and_crop():

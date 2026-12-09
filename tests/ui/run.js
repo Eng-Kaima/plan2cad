@@ -1,7 +1,8 @@
 // Browser checks of ui/plan2cad.html against a stand-in for the artifact runtime (fake_claude.js).
 // Developer tool — needs Node with Playwright and Chromium; the client's run uses tests/test_engine.py only.
-// usage: node tests/ui/run.js [--shots=<dir>] [--page=<html>] [--only=<name>] [--observe]
+// usage: node tests/ui/run.js [--shots=<dir>] [--page=<html>] [--only=<name>] [--width=<px>] [--observe]
 //   --shots    save a screenshot per scenario        --page     another copy of the page (e.g. an older version)
+//   --width    the window's width (1280); 794 is the tool beside the chat in the desktop app
 //   --observe  print what the page shows, check nothing (to see how an older version behaves in the same states)
 // Every state that the store can be in is also given to engine/tool_state.py: the page and the script must agree on
 // whether "מאשר" is open and on the text the client sees.
@@ -10,187 +11,408 @@ const path = require("path"), fs = require("fs"), os = require("os"), cp = requi
 
 const arg = k => { const a = process.argv.find(x => x.startsWith("--" + k)); return a ? (a.includes("=") ? a.split("=").slice(1).join("=") : true) : null; };
 const ROOT = path.resolve(__dirname, "..", ".."), PAGE = path.resolve(arg("page") || path.join(ROOT, "ui", "plan2cad.html"));
-const FAKE = path.join(__dirname, "fake_claude.js"), SHOTS = arg("shots"), ONLY = arg("only"), OBSERVE = !!arg("observe");
+const FAKE = path.join(__dirname, "fake_claude.js"), SHOTS = arg("shots"), ONLY = arg("only"), OBSERVE = !!arg("observe"), WIDTH = +arg("width") || 1280;
 const T0 = Date.UTC(2026, 11, 9, 12, 0, 0), ago = s => new Date(T0 - s * 1000).toISOString(), id = s => String(T0 - s * 1000);
 
+// the store: one job, a floor per marked plan, 15 categories per floor
 const V = [[0, 0], [1240, 0], [1240, 520], [1050, 710], [600, 712], [560, 980], [0, 980]];
-const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "trace"};
-const SRC = {assetId: "a0", name: "plan.png", type: "image/png", at: ago(60)};
+const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "upload"};
+const SRC = {assetId: "a0", name: "sheet_A1.pdf", type: "application/pdf", at: ago(60)};
+const plan = (n, name, px) => ({id: "p" + n, kind: "plan", name, page: 1, px, n});
+const SEC = {id: "s1", kind: "section", name: "חתך A-A", page: 1, px: [160, 1000, 1100, 1500]};
+const SHEET3 = {status: "ready", rev: 1, pages: [{n: 1, w: 2400, h: 1680}], note: "", selected: null, confirmedAt: null,
+  items: [plan(1, "קומת קרקע", [160, 120, 820, 900]), plan(2, "קומה א׳", [880, 120, 1540, 900]), plan(3, "גג", [1600, 120, 2260, 900]),
+    SEC, {id: "e1", kind: "elevation", name: "חזית דרומית", page: 1, px: [1300, 1000, 2260, 1500]}]};
+const SHEET1 = {...SHEET3, items: [plan(1, "קומת קרקע", [500, 200, 1900, 1400])]};
+const UP3 = {...JOB, source: SRC, sheet: SHEET3, sheetViews: ["v1"]};
+const DRAW = (sheet = SHEET1, sel = null) => ({...JOB, step: "draw", source: SRC,
+  sheet: {...sheet, status: "confirmed", selected: sel || sheet.items.filter(i => i.kind === "plan").map(i => i.id), confirmedAt: ago(50)}});
+const FLOOR = (extra = {}) => ({n: 1, name: "קומת קרקע", step: "trace", startedAt: ago(50), ...extra});
 const OUTLINE = {rev: 1, vertices: V, note: ""};
-const working = {cmd: "source", t0: T0 - 50000, status: "sent", local: {status: "working"}};
-const docs = (job, stages = {}, cmds = {}) => Object.assign({"plan2cad/job": job},
-  ...Object.entries(stages).map(([k, v]) => ({["plan2cad/job/stages/" + k]: v})), ...Object.entries(cmds).map(([k, v]) => ({["cmds/" + k]: v})));
-const approvedTo = n => Object.fromEntries(["wall_ext", "slab", "column", "window", "door_ext", "wall_view", "wall_int", "door_int", "stairs",
-  "sanitary", "furniture", "kitchen", "dims", "text", "sections"].slice(0, n).map(k => [k, {status: "approved", history: []}]));
+const FINAL = FLOOR({step: "draw", outline: {...OUTLINE, status: "final"}});
+const working = {cmd: "plans:confirmed", t0: T0 - 50000, status: "sent", local: {status: "working"}};
+const docs = (job, floors = {}, stages = {}, cmds = {}) => { const d = {"plan2cad/job": job};
+  for (const [f, v] of Object.entries(floors)) d["plan2cad/job/floors/" + f] = v;
+  for (const [f, S] of Object.entries(stages)) for (const [k, v] of Object.entries(S)) d[`plan2cad/job/floors/${f}/stages/${k}`] = v;
+  for (const [k, v] of Object.entries(cmds)) d["cmds/" + k] = v; return d; };
+const KEYS = ["wall_ext", "slab", "column", "window", "door_ext", "wall_view", "wall_int", "door_int", "stairs", "sanitary", "furniture", "kitchen", "dims", "text", "sections"];
+const approvedTo = n => Object.fromEntries(KEYS.slice(0, n).map(k => [k, {status: "approved", history: []}]));
+const WIN = {...approvedTo(3), window: {status: "ready", note: "רוחב החלון במטבח נמדד מהתמונה.", history: []}};   // the mock-up's moment: stage 5 of 16 waits
 
 let failed = 0, n = 0;
-const errors = [];
+const errors = [], opened = [];   // opened: the pages of the scenario that runs now
 function check(name, cond, detail) { n++; if (!cond) { failed++; console.log("  FAIL", name, detail === undefined ? "" : JSON.stringify(detail)); } }
 
-async function open(browser, init) {
-  const ctx = await browser.newContext({viewport: {width: 1280, height: 860}, deviceScaleFactor: SHOTS ? 2 : 1, locale: "he-IL"});
+async function open(browser, init, size) {
+  const ctx = await browser.newContext({viewport: size || {width: WIDTH, height: 900}, deviceScaleFactor: SHOTS ? 2 : 1, locale: "he-IL"});
   const page = await ctx.newPage();
   await page.clock.install({time: T0});
   if (init) { await page.addInitScript(i => { window.__fakeInit = i; }, init); await page.addInitScript({path: FAKE}); }
   page.on("pageerror", e => errors.push(String(e)));
   await page.goto("file://" + PAGE);
   await page.clock.runFor(300);
+  opened.push(page);
   return page;
 }
-const ui = page => page.evaluate(() => { const $ = i => document.getElementById(i), li0 = document.querySelector("#catList li.cat"), cur = document.querySelector("#catList li.cat.cur");
-  return {badge: $("modeBadge").textContent, act: $("actTxt").textContent, dot: $("actDot").className.replace("dot", "").trim(),
-    approve: !$("oApprove").disabled, stage0: li0 ? li0.className : "", cur: cur ? cur.querySelector(".nm").textContent : "", curCls: cur ? cur.className : "",
-    cover: $("cover").hidden ? null : $("cover").textContent.trim(), upload: !$("cover").hidden && !!$("cover").querySelector("label"),
-    drawn: $("dsvg").childElementCount, stuck: $("stuckBtn") ? !$("stuckBtn").hidden : null, note: $("actNote").hidden ? "" : $("actNote").textContent, dotShown: !$("actDot").hidden,
-    retry: !$("retry").hidden, upHidden: $("upWrap").hidden, bar: document.querySelector("#pbar i").style.width, demoBar: !$("demoBar").hidden}; });
+// what the client sees: the screen, its one line of state ("act"), and whether "מאשר" can be pressed
+const ui = page => page.evaluate(() => { const $ = i => document.getElementById(i), shown = e => !!e && !e.closest("[hidden]");
+  const screen = !$("s-upload").hidden ? "upload" : !$("s-draw").hidden ? "draw" : "layers", conf = screen === "upload" && !$("cfZone").hidden;
+  const li0 = document.querySelector("#catList li.cat"), cur = document.querySelector("#catList li.cat.cur");
+  return {screen, conf, badge: $("modeBadge").textContent,
+    act: screen === "upload" ? (conf ? $("cfQ").textContent : $("upTitle").textContent) : screen === "draw" ? $("bnTitle").textContent : $("lyStatus").textContent,
+    approve: screen === "upload" ? (conf && !$("cfApprove").disabled) : screen === "draw" ? (!$("oApprove").disabled && $("oMainT").textContent === "מאשר") : false,
+    main: $("oMainT").textContent + "|" + $("oMainS").textContent, mainOn: !$("oApprove").disabled, sub: $("cfSub").textContent,
+    stage0: li0 ? li0.className : "", cur: cur ? cur.querySelector(".nm").textContent : "", curCls: cur ? cur.className : "",
+    cover: $("cover").hidden ? null : $("cover").textContent.trim(), upload: screen === "upload" && shown($("upWrap")), file: $("upFile").hidden ? "" : $("upFile").textContent,
+    drawn: $("dsvg").childElementCount, stuck: screen === "upload" ? !$("upStuck").hidden : !$("stuckBtn").hidden,
+    note: screen === "upload" ? ($("upNote").hidden ? "" : $("upNote").textContent) : ($("actNote").hidden ? "" : $("actNote").textContent),
+    retry: shown($(screen === "upload" ? (conf ? "cfRetry" : "upRetry") : "retry")) ? $(screen === "upload" ? (conf ? "cfRetryTxt" : "upRetryTxt") : "retryTxt").textContent : "",
+    bar: screen === "upload" ? document.querySelector("#upBar i").style.width : $("bnFill").style.width, meta: $("bnMeta").textContent,
+    tabs: $("tabs").hidden ? [] : [...document.querySelectorAll("#tabs .tab")].map(t => [...t.children].map(c => c.textContent).join("/") + (t.classList.contains("on") ? " on" : "") + (t.disabled ? " x" : "")),
+    btns: ["oComments", "oSelf", "oChat"].map(i => !$(i).disabled), ask: $("oChat").classList.contains("ask"), chatLine: !$("chatLine").hidden, cm: !$("cm").hidden,
+    rail: [...document.querySelectorAll(".rail button")].map(b => b.querySelector(".t").textContent + ":" + (b.classList.contains("on") ? "on" : b.classList.contains("done") ? "done" : "-") + (b.disabled ? ":x" : "")),
+    conn: (screen === "upload" ? (conf ? $("cfConn") : $("upConn")) : $("connTxt")).textContent, title: $("viewTitle").textContent + $("viewSub").textContent,
+    sw: [...document.querySelectorAll(".swb")].every(b => b.disabled && b.getAttribute("aria-checked") === "false"), demoBar: !$("demoBar").hidden}; });
+const fake = (page, f, ...a) => page.evaluate(([f, a]) => window.__fake[f](...a), [f, a]);
+const sent = page => page.evaluate(() => window.__fake.sent);
 async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + ".png"), fullPage: true}); } }
+const zero = w => ["0px", "0", "0%", ""].includes(w);
 
 const scenarios = {
   // ---- connecting: no plan of any kind before the store answered ----
   async connecting(b) {
     const p = await open(b, {delays: {db: "never"}}); let s = await ui(p); await shot(p, "01-connecting");
-    check("badge", s.badge === "מתחבר…", s); check("text", s.act === "מתחבר…" && s.cover === "מתחבר…", s);
-    check("nothing drawn", s.drawn === 0 && !s.upload && s.upHidden, s); check("stage 0 waits", /s-pending/.test(s.stage0), s); check("closed", !s.approve, s);
+    check("badge", s.badge === "מתחבר…", s); check("text", s.screen === "upload" && s.act === "מתחבר…", s);
+    check("nothing to press", s.drawn === 0 && !s.upload && !s.approve && !s.stuck, s);
     await p.clock.runFor(10500); s = await ui(p);
-    check("says the data is late", s.act === "החיבור מתעכב — ממתין לנתונים" && s.drawn === 0, s); return s;
+    check("says the data is late", s.act === "החיבור מתעכב — ממתין לנתונים" && !s.upload, s); return s;
   },
-  async cached_old_plan(b) { // a copy of an earlier plan kept by the browser must not flash before the store's answer
-    const p = await open(b, {latency: 3000, cache: docs({...JOB, source: SRC, outline: {...OUTLINE, status: "updated"}}), docs: docs(JOB)});
+  async cached_old_plan(b) { // a copy of an earlier work kept by the browser must not flash before the store's answer
+    const p = await open(b, {latency: 3000, cache: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}), docs: docs(JOB)});
     let s = await ui(p); await shot(p, "02-cached-copy-not-shown");
-    check("cached copy not shown", s.drawn === 0 && s.act === "מתחבר…" && !s.approve, s);
+    check("cached copy not shown", s.screen === "upload" && s.drawn === 0 && s.act === "מתחבר…" && !s.approve, s);
     await p.clock.runFor(3200); s = await ui(p);
-    check("then the real state", s.badge === JOB.jobName && s.act === "העלה תמונה או PDF של התוכנית" && s.drawn === 0, s); return s;
+    check("then the real state", s.badge === JOB.jobName && s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s); return s;
+  },
+  async cached_floor_of_an_earlier_work(b) { // the floors and stages the browser kept are not this work's either: nothing to approve before the store answers
+    const old = docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {p1: {wall_ext: {status: "ready", history: []}}});
+    const p = await open(b, {latency: {"plan2cad/job": 30, cmds: 30, default: 3000}, cache: old, docs: docs(DRAW(), {p1: FLOOR()}, {}, open1)});
+    let s = await ui(p);
+    check("the kept outline is not offered", s.screen === "draw" && s.act === "מנתח את התמונה…" && !s.approve && s.drawn === 0 && !s.stuck, s);
+    await p.clock.runFor(3200); s = await ui(p);
+    check("then the floor as the store has it", s.act === "מנתח את התמונה…" && !s.approve && !s.stuck, s); return s;
+  },
+  async commands_not_known_yet(b) { // work that began a while ago, and the commands have not arrived: not called stuck before they do
+    const p = await open(b, {latency: {cmds: 4000, default: 30}, docs: docs(DRAW(), {p1: FLOOR()}, {}, open1)});
+    let s = await ui(p); check("no button before the commands are known", !s.stuck && s.act === "מנתח את התמונה…", s);
+    await p.clock.runFor(4200); s = await ui(p); check("a command is at work", !s.stuck && s.act === "מנתח את התמונה…", s);
+    const q = await open(b, {latency: {cmds: "never", default: 30}, docs: docs(DRAW(), {p1: FLOOR()})});
+    await q.clock.runFor(12500); s = await ui(q); check("after 10 s without them, by time alone", s.stuck && s.act === "העבודה מתעכבת", s); return s;
   },
   async no_job_yet(b) { // the page is published before the session writes the job
     const p = await open(b, {docs: {}}); let s = await ui(p);
     check("waits, no example", s.act === "מתחבר…" && s.drawn === 0 && s.badge === "מתחבר…", s);
     await p.clock.runFor(10500); s = await ui(p); await shot(p, "03-no-session");
     check("names the cause", s.act === "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad", s);
-    await p.evaluate(j => window.__fake.write("plan2cad/job", j), JOB); await p.clock.runFor(100); s = await ui(p);
+    await fake(p, "write", "plan2cad/job", JOB); await p.clock.runFor(100); s = await ui(p);
     check("connects when the job is written", s.badge === JOB.jobName && s.upload, s); return s;
   },
   async store_missing(b) {
     const p = await open(b, {missing: ["db"]}); const s = await ui(p); await shot(p, "04-no-store");
-    check("no store: says so, no example", s.act === "אין חיבור לנתונים" && s.dot === "bad" && s.drawn === 0 && s.badge === "אין חיבור", s); return s;
+    check("no store: says so, no example", s.act === "אין חיבור לנתונים" && s.drawn === 0 && s.badge === "אין חיבור" && !s.upload, s); return s;
   },
   async slow_comments(b) { // the job must not wait for the other capabilities
     const p = await open(b, {delays: {comments: "never", assets: "never"}, docs: docs(JOB)}); const s = await ui(p);
     check("live without comments/assets", s.badge === JOB.jobName, s); return s;
   },
-  // ---- stage 0 ----
-  async no_file(b) { // "קונטור וחתכים" waits; nothing turns before a file is uploaded
-    const p = await open(b, {docs: docs(JOB)}); const s = await ui(p); await shot(p, "05-no-file-waiting");
-    check("pending, no indicator", /s-pending/.test(s.stage0) && s.dot === "" && (s.bar === "0px" || s.bar === "0"), s);
-    check("asks for a file", s.act === "העלה תמונה או PDF של התוכנית" && s.upload && !s.approve && !s.stuck, s); return s;
-  },
-  async analyzing(b) {
-    const p = await open(b, {docs: docs({...JOB, source: SRC}, {}, {[id(50)]: working})}); const s = await ui(p); await shot(p, "06-analyzing");
-    check("working", /s-working/.test(s.stage0) && s.dot === "busy" && s.act === "מנתח את התמונה…" && !s.approve && !s.stuck, s); return s;
-  },
-  async outline_without_status(b) { // the state of the client's run: the outline is there, its status was never written
-    const p = await open(b, {docs: docs({...JOB, source: SRC, outline: OUTLINE}, {}, {[id(50)]: {...working, local: {status: "done", t_done: T0 - 5000}}})});
-    const s = await ui(p); await shot(p, "07-outline-without-status");
-    check("ready for review", s.act === "מוכן לבדיקה שלך" && s.approve && /s-ready/.test(s.stage0) && s.drawn > 0 && !s.stuck, s); return s;
-  },
-  async outline_unknown_status(b) {
-    const p = await open(b, {docs: docs({...JOB, source: SRC, outline: {...OUTLINE, status: "ready"}})}); const s = await ui(p);
-    check("ready for review", s.act === "מוכן לבדיקה שלך" && s.approve, s); return s;
+  // ---- step 1: upload ----
+  async no_file(b) { // only the upload: no list of stages, nothing turns before a file is uploaded
+    const p = await open(b, {docs: docs(JOB)}); const s = await ui(p); await shot(p, "05-upload");
+    check("asks for a file", s.screen === "upload" && !s.conf && s.act === "העלה תמונה או PDF של התוכנית" && s.upload && !s.approve && !s.stuck && zero(s.bar), s);
+    check("rail: four steps, notes shown and closed", JSON.stringify(s.rail) === JSON.stringify(["העלאה:on:x", "שרטוט:-:x", "הערות:-:x", "שכבות:-:x"]), s.rail); return s;
   },
   async upload(b) {
     const p = await open(b, {docs: docs(JOB)});
     await p.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await p.clock.runFor(300);
-    let s = await ui(p); const sent = await p.evaluate(() => window.__fake.sent), cmds = await p.evaluate(() => window.__fake.list("cmds"));
-    check("uploaded → analysing, Claude woken", s.act === "מנתח את התמונה…" && sent.length === 1 && /: source/.test(sent[0]) && cmds.length === 1 && cmds[0].cmd === "source", {s, sent, cmds});
+    let s = await ui(p); const st = await sent(p), cmds = await fake(p, "list", "cmds"), job = await fake(p, "read", "plan2cad/job");
+    check("uploaded → the file is read, Claude woken", s.act === "מזהה את התוכניות בקובץ…" && !s.upload && s.file === "plan.png" && st.length === 1 && /: source /.test(st[0]) && cmds.length === 1 && cmds[0].cmd === "source", {s, st, cmds});
+    check("the job holds the file", job.source.assetId === "asset1" && job.sheet === null && job.step === "upload", job);
     const q = await open(b, {docs: docs(JOB), uploadFail: true});
     await q.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
-    check("failed upload → waiting again, not analysing", s.act === "העלה תמונה או PDF של התוכנית" && /s-pending/.test(s.stage0), s); return s;
+    check("failed upload → waiting again, not reading", s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s); return s;
+  },
+  async drop_a_file(b) { // "אפשר גם לגרור קובץ לכאן"
+    const p = await open(b, {docs: docs(JOB)});
+    await p.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(["x"], "scan.pdf", {type: "application/pdf"}));
+      document.getElementById("drop").dispatchEvent(new DragEvent("drop", {dataTransfer: dt, bubbles: true, cancelable: true})); });
+    await p.clock.runFor(300); const s = await ui(p), job = await fake(p, "read", "plan2cad/job");
+    check("dropped file is uploaded", s.act === "מזהה את התוכניות בקובץ…" && job.source.name === "scan.pdf" && (await sent(p)).length === 1, {s, job}); return s;
+  },
+  async refused_send_can_be_sent_again(b) { // the desktop app: choosing a file is not a click, the platform refuses the comment
+    const p = await open(b, {docs: docs(JOB), sendFail: true});
+    await p.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await p.clock.runFor(300);
+    let s = await ui(p); check("retry row on the upload screen", s.retry === "הקובץ הועלה — לחץ כדי להתחיל את הניתוח" && (await sent(p)).length === 0 && !s.stuck, s);
+    await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#upRetry [data-retry]"); await p.clock.runFor(300); s = await ui(p);
+    check("sent from the button", (await sent(p)).length === 1 && s.retry === "", s); return s;
+  },
+  async detecting(b) { // a state the mock-up does not draw: between the upload and the confirmation Claude reads the file
+    const p = await open(b, {docs: docs({...JOB, source: SRC}, {}, {}, {[id(50)]: {...working, cmd: "source"}})}); const s = await ui(p); await shot(p, "06-detecting");
+    check("reading the file", s.act === "מזהה את התוכניות בקובץ…" && s.file === "sheet_A1.pdf" && !s.upload && !s.approve && !s.stuck && !zero(s.bar), s); return s;
+  },
+  async no_plan_in_the_file(b) {
+    const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}})}); const s = await ui(p);
+    check("says so and takes another file", s.act === "לא נמצאה תוכנית בקובץ — העלה קובץ אחר" && s.upload && !s.approve, s); return s;
+  },
+  // ---- the plans found in the file ----
+  async plans_to_confirm(b) {
+    const p = await open(b, {docs: docs(UP3)}); let s = await ui(p); await shot(p, "07-plans-multi");
+    const dom = () => p.evaluate(() => ({title: document.getElementById("cfTitle").textContent + document.getElementById("cfFile").textContent,
+      marks: [...document.querySelectorAll("#cfPicks input")].map(c => c.checked), labels: [...document.querySelectorAll("#cfPicks .pick")].map(e => e.textContent),
+      frames: [...document.querySelectorAll("#cfSheet .sh-plan")].map(g => g.dataset.plan + (g.classList.contains("off") ? ":off" : "")),
+      other: document.querySelectorAll("#cfSheet .sh-off").length, img: document.querySelector("#cfSheet image")?.getAttribute("href")}));
+    let d = await dom();
+    check("the question is in the tool", s.conf && s.act === "בגיליון נמצאו 3 תוכניות. מה לשרטט?" && s.approve && s.sub === "שרטט את 3 התוכניות המסומנות", s);
+    check("every plan marked, section and elevation named and closed", d.title === "הגיליון שהועלה · sheet_A1.pdf" && d.marks.join() === "true,true,true"
+      && d.labels.join("|") === "1 · קומת קרקע|2 · קומה א׳|3 · גג|חתך A-A · זוהה, לא נתמך בגרסה זו|חזית דרומית · זוהה, לא נתמך בגרסה זו", d);
+    check("frames on the sheet", d.frames.join() === "p1,p2,p3" && d.other === 2 && d.img === "/_blob/v1", d);
+    check("the autopilot switch is shown, off and locked", s.sw, s);
+    await p.uncheck("#pick-p2"); await fake(p, "merge", "plan2cad/job", {sheetEta: null}); await p.clock.runFor(100); s = await ui(p); d = await dom();
+    check("a mark survives a redraw", d.marks.join() === "true,false,true" && d.frames.join() === "p1,p2:off,p3" && s.sub === "שרטט את 2 התוכניות המסומנות", {s, d});
+    await p.uncheck("#pick-p1"); s = await ui(p); check("one left", s.sub === "שרטט את התוכנית המסומנת" && s.approve, s);
+    await p.uncheck("#pick-p3"); s = await ui(p); check("none marked: nothing to approve", s.sub === "סמן תוכנית אחת לפחות" && !s.approve, s); return s;
+  },
+  async one_plan_to_confirm(b) { // a file with one plan gets the same screen
+    const p = await open(b, {docs: docs({...JOB, source: {...SRC, name: "plan_ground.pdf"}, sheet: SHEET1})}); const s = await ui(p); await shot(p, "08-plans-single");
+    const d = await p.evaluate(() => [document.getElementById("cfTitle").textContent + document.getElementById("cfFile").textContent, document.querySelectorAll("#cfPicks .pick").length]);
+    check("one plan", s.act === "בקובץ נמצאה תוכנית אחת" && s.sub === "שרטט את התוכנית" && s.approve && d[0] === "הקובץ שהועלה · plan_ground.pdf" && d[1] === 1, {s, d}); return s;
+  },
+  async back_to_the_upload(b) {
+    const p = await open(b, {docs: docs(UP3)}); await p.click("#cfBack"); await p.clock.runFor(200);
+    const s = await ui(p), job = await fake(p, "read", "plan2cad/job");
+    check("\"חזור\" drops the file", !s.conf && s.act === "העלה תמונה או PDF של התוכנית" && s.upload && job.source === null && job.sheet === null && (await sent(p)).length === 0, {s, job}); return s;
+  },
+  async confirm_starts_the_first_floor(b) {
+    const p = await open(b, {docs: docs(UP3)}); await p.uncheck("#pick-p2"); await p.click("#cfApprove"); await p.clock.runFor(400);
+    const s = await ui(p), st = await sent(p), job = await fake(p, "read", "plan2cad/job"), fl = await fake(p, "read", "plan2cad/job/floors/p1"), cmds = await fake(p, "list", "cmds");
+    await shot(p, "09-first-floor-starts");
+    check("Claude is woken for the first floor", st.length === 1 && /^plan2cad cmd \d+: plans:confirmed \[p1\] /.test(st[0]) && cmds[0].cmd === "plans:confirmed" && cmds[0].floor === "p1", {st, cmds});
+    check("the job moves to the drawing with the marked plans", job.step === "draw" && job.sheet.status === "confirmed" && job.sheet.selected.join() === "p1,p3" && job.sheet.items.length === 5, job);
+    check("the floor's document is created", fl && fl.n === 1 && fl.name === "קומת קרקע" && fl.step === "trace" && !!fl.startedAt, fl);
+    check("drawing screen, floor tabs, stage 0 at work", s.screen === "draw" && s.act === "מנתח את התמונה…" && /s-working/.test(s.stage0) && !s.approve
+      && JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/בעבודה on", "גג/ממתין x"]), s);
+    check("rail", JSON.stringify(s.rail) === JSON.stringify(["העלאה:done:x", "שרטוט:on", "הערות:-:x", "שכבות:-:x"]), s.rail); return s;
+  },
+  // ---- stage 0 of a floor ----
+  async floor_analysing(b) {
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR()}, {}, {[id(50)]: working})}); const s = await ui(p); await shot(p, "10-floor-analysing");
+    check("working", /s-working/.test(s.stage0) && s.act === "מנתח את התמונה…" && s.cover === "מנתח את התמונה…" && !s.approve && !s.stuck && s.meta.startsWith("שלב 1 מתוך 16"), s);
+    check("one plan: no tabs", s.tabs.length === 0, s.tabs); return s;
+  },
+  async outline_without_status(b) { // the state of the client's run: the outline is there, its status was never written
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: OUTLINE})}, {}, {[id(50)]: {...working, local: {status: "done", t_done: T0 - 5000}}})});
+    const s = await ui(p); await shot(p, "11-outline-ready");
+    check("ready for approval", s.act === "מחכה לאישורך" && s.approve && /s-ready/.test(s.stage0) && s.drawn > 0 && !s.stuck && s.main === "מאשר|המשך לשלב הבא", s); return s;
+  },
+  async outline_unknown_status(b) {
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "ready"}})})}); const s = await ui(p);
+    check("ready for approval", s.act === "מחכה לאישורך" && s.approve, s); return s;
+  },
+  async outline_approved_moves_on(b) {
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})})}); await p.click("#oApprove"); await p.clock.runFor(300);
+    const s = await ui(p), fl = await fake(p, "read", "plan2cad/job/floors/p1"), w = await fake(p, "read", "plan2cad/job/floors/p1/stages/wall_ext"), st = await sent(p);
+    check("the floor moves to the categories in the same write", fl.step === "draw" && fl.outline.status === "final" && !!fl.traceFinalAt && w.status === "working" && /: outline:final \[p1\] /.test(st[0]), {fl, w, st});
+    check("first category at work", s.cur === "קירות חוץ" && s.act === "משרטט" && !s.approve, s); return s;
+  },
+  // ---- the drawing screen: one panel for every stage ----
+  async stage_waits_for_approval(b) { // mock-up 03b: stage 5 of 16
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); const s = await ui(p); await shot(p, "12-draw-step");
+    check("banner", s.act === "מחכה לאישורך" && s.meta === "שלב 5 מתוך 16 · נותרו כ-28 דק׳" && s.bar === "28.1%", s);
+    check("the stage and its note", s.cur === "חלונות" && /s-ready/.test(s.curCls) && s.title === "חלונות · שכבה A-GLAZ" && s.note === "לבדיקה: רוחב החלון במטבח נמדד מהתמונה.", s);
+    check("one panel", s.approve && s.main === "מאשר|המשך לשלב הבא" && s.btns.join() === "true,false,true" && !s.cm && !s.chatLine && s.sw, s);
+    check("floor tabs", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/בעבודה on", "קומה א׳/ממתין x", "גג/ממתין x"]), s.tabs);
+    const q = await open(b, {docs: docs(DRAW(SHEET3), {p1: {...FINAL, localHint: "G:\\My Drive\\plan2cad\\J\\work_1_v4.dxf"}}, {p1: WIN})});
+    check("\"ערכתי באוטוקד\" opens once the floor's file is in the drive", (await ui(q)).btns.join() === "true,true,true"); return s;
+  },
+  async notes_in_the_same_panel(b) { // mock-up 03b-note: empty box keeps "מאשר", a written note turns it into "שלח הערות"
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); await p.click("#oComments");
+    let s = await ui(p); await shot(p, "13-note-empty");
+    check("open and empty: still \"מאשר\"", s.cm && s.main === "מאשר|המשך לשלב הבא" && s.approve, s);
+    await p.fill("#cmText", "החלון במטבח ברוחב 100"); s = await ui(p); await shot(p, "14-note-typed");
+    check("typed: \"שלח הערות\"", s.main === "שלח הערות|" && s.mainOn && !s.approve, s);
+    await p.fill("#cmText", "  "); s = await ui(p); check("blank again: \"מאשר\"", s.main === "מאשר|המשך לשלב הבא", s);
+    await p.fill("#cmText", "החלון במטבח ברוחב 100"); await p.click("#oApprove"); await p.clock.runFor(300);
+    s = await ui(p); const w = await fake(p, "read", "plan2cad/job/floors/p1/stages/window"), st = await sent(p);
+    check("the note is sent for this stage", w.status === "comments" && w.feedback.text === "החלון במטבח ברוחב 100" && w.chat === null && w.eta.estSec === 150 && /: stage:window:comments \[p1\] /.test(st[0]), {w, st});
+    check("the stage is fixed, the box is closed", s.act === "מתקן לפי ההערות…" && !s.cm && !s.mainOn && s.btns.join() === "false,false,false", s); return s;
+  },
+  async approval_stays_in_the_page(b) { // the next category is already drawn: no need to wake Claude
+    const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: {...WIN, door_ext: {status: "ready", history: []}}})}); await p.click("#oApprove"); await p.clock.runFor(300);
+    let s = await ui(p); check("approved without a wake", s.cur === "דלתות חוץ" && s.approve && (await sent(p)).length === 0, s);
+    await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p); const st = await sent(p);
+    check("the next one has to be drawn: Claude is woken", s.cur === "קיר במבט" && s.act === "משרטט" && st.length === 1 && /: stage:door_ext:approved \[p1\] /.test(st[0]), {s, st}); return s;
+  },
+  // ---- "הבהרה בשיחה" ----
+  async claude_asks_in_the_chat(b) { // mock-up 03c-ask: the stage waits for the client in the chat, only that button is open
+    const st = {...approvedTo(7), door_int: {status: "clarify", chat: {status: "asked", text: "שתי דלתות פנים לא ברורות בסריקה.", summary: null, at: ago(20)}, history: []}};
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: st})}); let s = await ui(p); await shot(p, "15-chat-ask");
+    check("waits in the chat", s.act === "מחכה לך בשיחה" && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.approve && !s.mainOn && s.btns.join() === "false,false,true" && s.ask && !s.stuck, s);
+    await p.click("#oChat"); s = await ui(p); await shot(p, "16-chat-line");
+    check("one line in the tool, nothing sent or written", s.chatLine && (await sent(p)).length === 0 && (await p.evaluate(() => window.__fake.writes.length)) === 0, s); return s;
+  },
+  async client_prefers_the_chat(b) { // on any stage that waits: the stage stays open for approval
+    const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: WIN})}); await p.click("#oChat"); let s = await ui(p);
+    check("line shown, approval still open", s.chatLine && s.approve && !s.ask && (await sent(p)).length === 0, s);
+    await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p); check("the line goes with the stage", !s.chatLine, s); return s;
+  },
+  async back_from_the_chat(b) { // mock-up 03c-back: while Claude fixes — locked; then "סוכם בשיחה: …"
+    const fix = {status: "comments", eta: {startedAt: ago(20), estSec: 150}, chat: {status: "fixing", text: null, summary: "הדלת לרחצה נפתחת פנימה; הפתח למסדרון בלי דלת.", at: ago(20)}, history: []};
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: {...approvedTo(7), door_int: fix}}, {[id(20)]: working})}); let s = await ui(p);
+    check("fixing what was agreed: locked", s.act === "מתקן לפי מה שסוכם בשיחה…" && !s.mainOn && s.btns.join() === "false,false,false", s);
+    await fake(p, "merge", "plan2cad/job/floors/p1/stages/door_int", {status: "ready", chat: {status: "summarized", text: null, summary: fix.chat.summary, at: ago(1)}}); await p.clock.runFor(100);
+    s = await ui(p); await shot(p, "17-chat-back");
+    check("back: the summary above the buttons", s.act === "מחכה לאישורך" && s.note === "סוכם בשיחה: הדלת לרחצה נפתחת פנימה; הפתח למסדרון בלי דלת." && s.approve, s);
+    const q = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", chat: {status: "summarized", summary: "המידה 420 היא 402", text: null, at: ago(1)}}})})});
+    check("the same on stage 0", (await ui(q)).note === "סוכם בשיחה: המידה 420 היא 402"); return s;
+  },
+  // ---- floors ----
+  async floor_finished_next_starts(b) {
+    const st = {...approvedTo(14), sections: {status: "ready", history: []}};
+    const p = await open(b, {docs: docs(DRAW(SHEET3, ["p1", "p3"]), {p1: FINAL}, {p1: st})}); await p.click("#oApprove"); await p.clock.runFor(400);
+    let s = await ui(p); const w = await sent(p), fl = await fake(p, "read", "plan2cad/job/floors/p3"); await shot(p, "18-next-floor");
+    check("the next floor starts and Claude is woken for it", w.length === 1 && /: floor:p3:start \[p3\] /.test(w[0]) && fl && fl.n === 3 && fl.name === "גג" && fl.step === "trace", {w, fl});
+    check("tabs follow", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/✓", "גג/בעבודה on"]) && s.act === "מנתח את התמונה…" && /s-working/.test(s.stage0), s);
+    await p.click("#tabs .tab:first-child"); s = await ui(p); await shot(p, "19-finished-floor");
+    check("a finished floor is only looked at", s.act === "קומה שהסתיימה — לצפייה בלבד" && s.meta === "כל 16 השלבים שורטטו" && !s.mainOn && s.btns.join() === "false,false,false" && s.tabs[0] === "קומת קרקע/✓ on", s);
+    await p.click("#tabs .tab:last-child"); s = await ui(p); check("back to the floor at work", s.act === "מנתח את התמונה…", s); return s;
+  },
+  async all_floors_done(b) { // the main button moves on to the layers
+    const p = await open(b, {docs: docs(DRAW(SHEET3, ["p1", "p3"]), {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)})});
+    let s = await ui(p); await shot(p, "20-all-done");
+    check("waits for the last approval", s.act === "מחכה לאישורך" && s.meta === "כל 16 השלבים שורטטו" && s.bar === "100%" && s.approve && s.main === "מאשר|המשך לשכבות" && s.btns.join() === "false,false,false", s);
+    await p.click("#oApprove"); await p.clock.runFor(200); s = await ui(p); const job = await fake(p, "read", "plan2cad/job");
+    check("layers", s.screen === "layers" && job.step === "layers" && JSON.stringify(s.rail) === JSON.stringify(["העלאה:done:x", "שרטוט:done", "הערות:-:x", "שכבות:on"]), {s, job});
+    await p.click("#r2"); s = await ui(p); check("the drawing can be looked at", s.screen === "draw" && s.act === "אושר" && !s.mainOn, s); return s;
+  },
+  async layers_done_text(b) {
+    const p = await open(b, {docs: docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers", layersStatus: "applied"})});
+    const q = await open(b, {docs: docs({...DRAW(), step: "layers", layersStatus: "applied"})});
+    const s = await ui(p); check("a file per floor", s.act === "הועבר — הקבצים מוכנים" && (await ui(q)).act === "הועבר — הקובץ מוכן", s); return s;
   },
   // ---- a stage that stopped moving ----
+  async stuck_upload(b) { // the command ended, the file is still "being read"
+    const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(600)}}, {}, {}, {[id(120)]: {...working, cmd: "source", local: {status: "done", t_done: T0 - 60000}}})});
+    let s = await ui(p); await shot(p, "21-stuck-upload");
+    check("button instead of the progress", s.stuck && s.act === "העבודה מתעכבת" && zero(s.bar) && !s.upload, s);
+    await p.click("#upStuck"); await p.clock.runFor(300); s = await ui(p); const st = await sent(p);
+    check("wakes Claude with cmd check", st.length === 1 && /^plan2cad cmd \d+: check /.test(st[0]) && s.act === "בודק מצב…" && !s.stuck, {s, st}); return s;
+  },
   async stuck_command_ended(b) { // the command ended, stage 0 still shows work
-    const cid = id(120), p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(600)}}, {}, {[cid]: {...working, local: {status: "done", t_done: T0 - 60000, result: "סיימתי"}}})});
-    let s = await ui(p); await shot(p, "08-stuck-check-button");
-    check("button instead of the indicator", s.stuck && s.act === "העבודה מתעכבת" && !s.dotShown && s.cover === "העבודה מתעכבת" && /s-stuck/.test(s.stage0) && (s.bar === "0px" || s.bar === "0") && !s.approve, s);
-    await p.click("#stuckBtn"); await p.clock.runFor(300); s = await ui(p); await shot(p, "09-checking");
-    const sent = await p.evaluate(() => window.__fake.sent), cmds = await p.evaluate(() => window.__fake.list("cmds"));
-    check("wakes Claude with cmd check", sent.length === 1 && /^plan2cad cmd \d+: check /.test(sent[0]) && cmds.some(c => c.cmd === "check" && c.status === "sent"), {sent, cmds});
-    check("shows the check", s.act === "בודק מצב…" && !s.stuck && s.dot === "busy" && s.dotShown, s);
+    const cid = id(120), p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({startedAt: ago(600)})}, {}, {[cid]: {...working, local: {status: "done", t_done: T0 - 60000, result: "סיימתי"}}})});
+    let s = await ui(p); await shot(p, "22-stuck-check-button");
+    check("button instead of the progress", s.stuck && s.act === "העבודה מתעכבת" && s.cover === "העבודה מתעכבת" && /s-stuck/.test(s.stage0) && !s.approve, s);
+    await p.click("#stuckBtn"); await p.clock.runFor(300); s = await ui(p); await shot(p, "23-checking");
+    const st = await sent(p), cmds = await fake(p, "list", "cmds");
+    check("wakes Claude with cmd check", st.length === 1 && /^plan2cad cmd \d+: check /.test(st[0]) && cmds.some(c => c.cmd === "check" && c.status === "sent"), {st, cmds});
+    check("shows the check", s.act === "בודק מצב…" && !s.stuck, s);
     const chk = cmds.find(c => c.cmd === "check").id; // the session syncs: writes the outline (status from the script) and answers the command
-    await p.evaluate(([c, o, t]) => { window.__fake.merge("plan2cad/job", {outline: o}); window.__fake.merge("cmds/" + c, {local: {status: "done", t_done: t, result: "הקונטור נכתב"}}); },
-      [chk, {...OUTLINE, status: "updated"}, T0 + 400]);
+    await fake(p, "merge", "plan2cad/job/floors/p1", {outline: {...OUTLINE, status: "updated"}}); await fake(p, "merge", "cmds/" + chk, {local: {status: "done", t_done: T0 + 400, result: "הקונטור נכתב"}});
     await p.clock.runFor(16000); s = await ui(p);
-    check("after the sync: ready", s.act === "מוכן לבדיקה שלך" && s.approve && !s.stuck, s); return s;
+    check("after the sync: ready", s.act === "מחכה לאישורך" && s.approve && !s.stuck, s); return s;
   },
   async stuck_grace(b) { // the store's documents arrive one by one: no button in the first seconds after a command ends
-    const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(600)}}, {}, {[id(120)]: {...working, local: {status: "done", t_done: T0 - 3000}}})});
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({startedAt: ago(600)})}, {}, {[id(120)]: {...working, local: {status: "done", t_done: T0 - 3000}}})});
     let s = await ui(p); check("not yet", !s.stuck && s.act === "מנתח את התמונה…", s);
     await p.clock.runFor(21000); s = await ui(p); check("after 20 s", s.stuck, s); return s;
   },
   async stuck_check_unanswered(b) { // the check itself got no answer: the button comes back, with what the last check said
-    const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(900)}}, {}, {[id(300)]: {...working, local: {status: "error", t_done: T0 - 280000, result: "הקריאה נכשלה"}},
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({startedAt: ago(900)})}, {}, {[id(300)]: {...working, local: {status: "error", t_done: T0 - 280000, result: "הקריאה נכשלה"}},
       [id(200)]: {cmd: "check", t0: T0 - 200000, status: "sent", local: {status: "done", t_done: T0 - 190000, result: "העבודה נכשלה — העלה את הקובץ שוב"}}})});
-    const s = await ui(p); await shot(p, "10-stuck-after-check");
+    const s = await ui(p); await shot(p, "24-stuck-after-check");
     check("button with the check's answer", s.stuck && s.note === "העבודה נכשלה — העלה את הקובץ שוב", s); return s;
   },
-  async stuck_error_line(b) { // Claude ended the command with an error line (e.g. a question it could not put in the tool): the line stays visible
-    const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(600)}}, {}, {[id(620)]: {...working, local: {status: "error", t_done: T0 - 60000, result: "בגיליון כמה תוכניות — כתוב בשיחה איזו לשרטט"}}})});
-    const s = await ui(p); await shot(p, "10b-stuck-error-line");
-    check("button with Claude's line", s.stuck && s.note === "בגיליון כמה תוכניות — כתוב בשיחה איזו לשרטט", s); return s;
+  async stuck_error_line(b) { // Claude ended the command with an error line: the line stays visible
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({startedAt: ago(600)})}, {}, {[id(620)]: {...working, local: {status: "error", t_done: T0 - 60000, result: "הקובץ לא נקרא — העלה סריקה חדה יותר"}}})});
+    const s = await ui(p); await shot(p, "25-stuck-error-line");
+    check("button with Claude's line", s.stuck && s.note === "הקובץ לא נקרא — העלה סריקה חדה יותר", s); return s;
   },
   async stuck_overrun(b) { // a category runs past twice its estimate while its command is still "working"
     const st = {wall_ext: {status: "working", eta: {startedAt: ago(1200), estSec: 240}, history: []}};
-    const p = await open(b, {docs: docs({...JOB, step: "draw", source: SRC, outline: {...OUTLINE, status: "final"}}, st, {[id(1200)]: {...working, cmd: "outline:final"}})});
-    const s = await ui(p); await shot(p, "11-stuck-category");
+    const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: st}, {[id(1200)]: {...working, cmd: "outline:final"}})});
+    const s = await ui(p); await shot(p, "26-stuck-category");
     check("button on a category", s.stuck && s.act === "העבודה מתעכבת" && /s-stuck/.test(s.curCls) && s.cur === "קירות חוץ", s); return s;
   },
-  async within_estimate(b) {
-    const st = {wall_ext: {status: "working", eta: {startedAt: ago(100), estSec: 240}, history: []}};
-    const p = await open(b, {docs: docs({...JOB, step: "draw", source: SRC, outline: {...OUTLINE, status: "final"}}, st, {[id(100)]: {...working, cmd: "outline:final"}})});
-    const s = await ui(p); check("no button while it works", !s.stuck && s.act === "משרטט קירות חוץ…" && /s-working/.test(s.curCls) && s.bar !== "0px", s); return s;
+  async within_estimate(b) { // mock-up 03: everything locked while Claude draws
+    const st = {...approvedTo(3), window: {status: "working", eta: {startedAt: ago(100), estSec: 240}, history: []}};
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: st}, {[id(100)]: {...working, cmd: "stage:column:approved"}})});
+    const s = await ui(p); await shot(p, "27-drawing");
+    check("no button while it works", !s.stuck && s.act === "משרטט" && /s-working/.test(s.curCls) && s.bar === "27.6%" && !s.mainOn && s.btns.join() === "false,false,false", s); return s;
   },
-  async approved_but_not_moved(b) { // outline approved, the step never moved on: shown as work, so the button can appear
-    const p = await open(b, {docs: docs({...JOB, source: SRC, traceFinalAt: ago(300), outline: {...OUTLINE, status: "final"}}, {}, {[id(300)]: {...working, local: {status: "done", t_done: T0 - 290000}}})});
+  async approved_but_not_moved(b) { // outline approved, the floor never moved on: shown as work, so the button can appear
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({traceFinalAt: ago(300), outline: {...OUTLINE, status: "final"}})}, {}, {[id(300)]: {...working, local: {status: "done", t_done: T0 - 290000}}})});
     const s = await ui(p); check("stuck, not a dead end", s.stuck && !s.approve, s); return s;
+  },
+  async phone_width(b) { // the page must work at phone width: nothing wider than the screen
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}, {width: 400, height: 800}); await shot(p, "28-phone");
+    const w = await p.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll", w <= 400, w);
+    const q = await open(b, {docs: docs(UP3)}, {width: 400, height: 800}); await shot(q, "29-phone-plans");
+    const w2 = await q.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll on the confirmation", w2 <= 400, w2); return {w, w2};
   },
   // ---- demo: only with no runtime at all ----
   async demo(b) {
-    const p = await open(b, null); const s = await ui(p); await shot(p, "12-demo-explicit");
-    check("example only without a store", s.badge === "הדגמה מקומית" && s.drawn > 0 && s.approve, s); return s;
+    const p = await open(b, null); const s = await ui(p); await shot(p, "30-demo-explicit");
+    check("example only without a store", s.badge === "הדגמה מקומית" && s.screen === "draw" && s.drawn > 0 && s.approve, s); return s;
   },
 };
 
 // states of the store → the page and engine/tool_state.py must say the same thing
 const QS = [{key: "space:s0", kind: "space", at: [100, 100], text: "?", options: [{v: "room", label: "חלל"}, {v: "solid", label: "קיר"}]}];
 const open1 = {[id(50)]: working};
+const TWO = DRAW(SHEET3, ["p1", "p3"]), ROOF = extra => ({n: 3, name: "גג", step: "trace", startedAt: ago(30), ...extra});
+const FIXING = {status: "fixing", text: null, summary: "x", at: ago(30)};
 const STATES = [
-  ["no file", {...JOB}, {}, {}],
-  ["analysing", {...JOB, source: SRC}, {}, open1],
-  ["outline updated", {...JOB, source: SRC, outline: {...OUTLINE, status: "updated"}}, {}, {}],
-  ["outline without status", {...JOB, source: SRC, outline: OUTLINE}, {}, {}],
-  ["outline, question open", {...JOB, source: SRC, outline: {...OUTLINE, status: "updated", questions: QS}}, {}, {}],
-  ["outline, question answered", {...JOB, source: SRC, outline: {...OUTLINE, status: "updated", questions: QS, choice: {"space:s0": "room"}}}, {}, {}],
-  ["outline does not close", {...JOB, source: SRC, outline: {...OUTLINE, status: "updated", lengths: [1300, 520, 269, 450, 271, 560, 980]}}, {}, {}],
-  ["comments on the outline", {...JOB, source: SRC, outline: {...OUTLINE, status: "comments", feedback: {at: ago(30), text: "x"}}}, {}, open1],
-  ["approve requested", {...JOB, source: SRC, outline: {...OUTLINE, status: "approve_requested", request: {at: ago(30)}}}, {}, open1],
-  ["approved, step not moved", {...JOB, source: SRC, traceFinalAt: ago(5), outline: {...OUTLINE, status: "final"}}, {}, open1],
-  ["category working", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}}, {wall_ext: {status: "working", eta: {startedAt: ago(30), estSec: 240}, history: []}}, open1],
-  ["category ready", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}}, {wall_ext: {status: "ready", history: []}}, {}],
-  ["category pending", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}}, {}, {}],
-  ["category comments", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}}, {...approvedTo(2), column: {status: "comments", eta: {startedAt: ago(30), estSec: 150}, history: []}}, open1],
-  ["skip then ready", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}}, {...approvedTo(5), wall_view: {status: "skip", history: []}, wall_int: {status: "ready", history: []}}, {}],
-  ["changes to decide", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}, changes: {at: ago(30), items: [{cat: "wall_ext", modified: 2}]}}, {...approvedTo(1), slab: {status: "ready", history: []}}, {}],
-  ["all approved", {...JOB, step: "draw", outline: {...OUTLINE, status: "final"}}, approvedTo(15), {}],
+  ["no file", {...JOB}, {}, {}, {}],
+  ["reading the file", {...JOB, source: SRC}, {}, {}, open1],
+  ["no plan in the file", {...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}}, {}, {}, {}],
+  ["plans to confirm", UP3, {}, {}, {}],
+  ["one plan to confirm", {...JOB, source: SRC, sheet: SHEET1}, {}, {}, {}],
+  ["confirmed, step not moved", {...JOB, source: SRC, sheet: {...SHEET1, status: "confirmed", selected: ["p1"], confirmedAt: ago(5)}}, {}, {}, open1],
+  ["floor analysing", DRAW(), {p1: FLOOR()}, {}, open1],
+  ["floor without a document", DRAW(), {}, {}, open1],
+  ["outline updated", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {}, {}],
+  ["outline without status", DRAW(), {p1: FLOOR({outline: OUTLINE})}, {}, {}],
+  ["outline, question open", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", questions: QS}})}, {}, {}],
+  ["outline, question answered", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", questions: QS, choice: {"space:s0": "room"}}})}, {}, {}],
+  ["outline does not close", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", lengths: [1300, 520, 269, 450, 271, 560, 980]}})}, {}, {}],
+  ["comments on the outline", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "comments", feedback: {at: ago(30), text: "x"}}})}, {}, open1],
+  ["outline fixed after the chat", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "comments", feedback: {at: ago(30), text: "x"}, chat: FIXING}})}, {}, open1],
+  ["approve requested", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "approve_requested", request: {at: ago(30)}}})}, {}, open1],
+  ["approved, floor not moved", DRAW(), {p1: FLOOR({traceFinalAt: ago(5), outline: {...OUTLINE, status: "final"}})}, {}, open1],
+  ["category working", DRAW(), {p1: FINAL}, {p1: {wall_ext: {status: "working", eta: {startedAt: ago(30), estSec: 240}, history: []}}}, open1],
+  ["category ready", DRAW(), {p1: FINAL}, {p1: {wall_ext: {status: "ready", history: []}}}, {}],
+  ["category pending", DRAW(), {p1: FINAL}, {}, {}],
+  ["category comments", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "comments", eta: {startedAt: ago(30), estSec: 150}, history: []}}}, open1],
+  ["category fixed after the chat", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "comments", eta: {startedAt: ago(30), estSec: 150}, chat: FIXING, history: []}}}, open1],
+  ["category waits in the chat", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "clarify", chat: {status: "asked", text: "?", summary: null, at: ago(30)}, history: []}}}, {}],
+  ["skip then ready", DRAW(), {p1: FINAL}, {p1: {...approvedTo(5), wall_view: {status: "skip", history: []}, wall_int: {status: "ready", history: []}}}, {}],
+  ["changes to decide", DRAW(), {p1: {...FINAL, changes: {at: ago(30), items: [{cat: "wall_ext", modified: 2}]}}}, {p1: {...approvedTo(1), slab: {status: "ready", history: []}}}, {}],
+  ["second floor analysing", TWO, {p1: FINAL, p3: ROOF()}, {p1: approvedTo(15)}, open1],
+  ["second floor, category ready", TWO, {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: approvedTo(15), p3: {wall_ext: {status: "ready", history: []}}}, {}],
+  ["all floors approved", TWO, {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: approvedTo(15), p3: approvedTo(15)}, {}],
+  ["one floor approved", DRAW(), {p1: FINAL}, {p1: approvedTo(15)}, {}],
+  ["layers being applied", {...TWO, step: "layers", layersStatus: "apply_requested"}, {p1: FINAL}, {p1: approvedTo(15), p3: approvedTo(15)}, open1],
+  ["layers applied", {...TWO, step: "layers", layersStatus: "applied"}, {p1: FINAL}, {p1: approvedTo(15), p3: approvedTo(15)}, {}],
 ];
 async function crossCheck(b) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-"));
-  for (const [name, job, stages, cmds] of STATES) {
-    const f = path.join(tmp, "s.json"); fs.writeFileSync(f, JSON.stringify({job, stages}));
+  for (const [name, job, floors, stages, cmds] of STATES) {
+    const f = path.join(tmp, "s.json"); fs.writeFileSync(f, JSON.stringify({job, floors, stages}));
     const r = cp.spawnSync("python3", [path.join(ROOT, "engine", "tool_state.py"), f, "--json"], {encoding: "utf8"});
     let t; try { t = JSON.parse(r.stdout); } catch (e) { check("tool_state runs: " + name, false, r.stderr || r.stdout); continue; }
-    const p = await open(b, {docs: docs(job, stages, cmds)}), s = await ui(p); await p.context().close();
+    const p = await open(b, {docs: docs(job, floors, stages, cmds)}), s = await ui(p); opened.length = 0; await p.context().close();
     check("approve — " + name, s.approve === t.approve_open, {page: s.approve, script: t});
-    check("text — " + name, t.stage === "all_approved" ? t.shows.startsWith(s.act) : s.act === t.shows, {page: s.act, script: t.shows});
+    check("text — " + name, s.act === t.shows, {page: s.act, script: t.shows});
     check("exit — " + name, r.status === (["busy", "inconsistent"].includes(t.verdict) ? 1 : 0), {status: r.status, verdict: t.verdict});
-    if (OBSERVE) console.log(" ", name.padEnd(28), "| page:", s.act, s.approve ? "[מאשר פתוח]" : "", "| script:", t.verdict);
+    if (OBSERVE) console.log(" ", name.padEnd(30), "| page:", s.act, s.approve ? "[מאשר פתוח]" : "", "| script:", t.verdict);
   }
   fs.rmSync(tmp, {recursive: true, force: true});
 }
@@ -201,6 +423,10 @@ async function crossCheck(b) {
     if (ONLY && name !== ONLY) continue;
     const before = failed; let s;
     try { s = await fn(browser); } catch (e) { failed++; console.log("  ERROR", name, String(e).split("\n")[0]); }
+    for (const p of opened.splice(0)) {   // in whatever state the scenario left it, nothing is wider than the window
+      const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]).catch(() => null);
+      if (w) check("no sideways scroll", w[0] <= w[1], w); await p.context().close().catch(() => {});
+    }
     console.log(failed === before ? "ok  " : "FAIL", name, OBSERVE && s ? JSON.stringify(s) : "");
   }
   if (!ONLY && !arg("page")) { const before = failed; await crossCheck(browser); console.log(failed === before ? "ok  " : "FAIL", `page = tool_state.py on ${STATES.length} states`); }

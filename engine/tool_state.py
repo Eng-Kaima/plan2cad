@@ -1,15 +1,21 @@
 """What the tool page shows for a state of its database — the check that runs before the chat line of every command.
-The page alone decides what is open: "מאשר" opens only for a stage that is ready for review. This script applies the page's
-own rules (ui/plan2cad.html: outlineState, outlineBlock, currentStage) to the documents as they are in the store, so the
-chat never says "ממתין לאישורך" while the tool shows something else. Standard library only.
+The page alone decides what is open: "מאשר" opens only for what is ready for the client's approval. This script applies the
+page's own rules (ui/plan2cad.html: uploadState, outlineState, outlineBlock, activeFloorId, currentStage) to the documents
+as they are in the store, so the chat never says "ממתין לאישורך" while the tool shows something else. Standard library only.
+
+The work is a job (the uploaded file, the plans found in it, the layers) and its floors: every plan the client marked on the
+confirmation screen is a floor with its own outline (stage 0), 15 categories and DXF. The floor on screen is the first one
+whose categories are not all approved.
 
 usage: python tool_state.py <db_dir> [--expect=approve] [--json]
   <db_dir> = the out_dir of the read-back after the command's writes — a NEW directory for every command (<job>/db/<cmd_id>):
-      ArtifactData get  collection=plan2cad doc_id=job        out_dir=<db_dir>   -> <db_dir>/plan2cad/job.json
-      ArtifactData list collection=plan2cad/job/stages        out_dir=<db_dir>   -> <db_dir>/plan2cad/job/stages/<key>.json
+      ArtifactData get  collection=plan2cad doc_id=job                    -> <db_dir>/plan2cad/job.json
+      ArtifactData list collection=plan2cad/job/floors                    -> <db_dir>/plan2cad/job/floors/<plan id>.json
+      ArtifactData list collection=plan2cad/job/floors/<plan id>/stages   -> <db_dir>/plan2cad/job/floors/<plan id>/stages/<key>.json
+                                                                             (one list for every marked plan)
   A read with out_dir saves each document's fields as they are; it never removes the file of a document that was deleted
-  since — hence the new directory. (A single JSON file {"job": {...}, "stages": {...}} is accepted too.)
-prints:  TOOL stage=<..> | shows="<text in the tool>" | approve=open|closed | verdict=<..> [| fix: <what to write>]
+  since — hence the new directory. (A single JSON file {"job": {...}, "floors": {...}, "stages": {"<plan id>": {...}}} is accepted too.)
+prints:  TOOL floor=<..> stage=<..> | shows="<text in the tool>" | approve=open|closed | verdict=<..> [| fix: <what to write>]
 exit 0  the tool waits for the client or is finished (verdict waiting_approval / waiting_client / done)
 exit 1  the tool still shows work in progress, or a state the client cannot leave (verdict busy / inconsistent):
         write what is missing and run again, or report an error — never "ממתין לאישורך"
@@ -26,12 +32,15 @@ ROLES = [("wall_ext", "קירות חוץ"), ("slab", "רצפות / תקרות"),
          ("stairs", "מדרגות"), ("sanitary", "כלים סניטריים"), ("furniture", "ריהוט"), ("kitchen", "מטבח"),
          ("dims", "מידות"), ("text", "טקסטים"), ("sections", "סימון חתכים")]
 DONE = ("approved", "self_fixed", "skip")
-# stage 0: a request the page (or the upload) opened and Claude has not answered yet
+# the upload step: what the tool says while no plan is being drawn yet
+U_TXT = {"none": "העלה תמונה או PDF של התוכנית", "detecting": "מזהה את התוכניות בקובץ…",
+         "empty": "לא נמצאה תוכנית בקובץ — העלה קובץ אחר", "confirmed": "ממשיך לשרטוט…"}
+# stage 0 of a floor: a request the page opened and Claude has not answered yet
 O_BUSY = ("analyzing", "update_requested", "comments", "approve_requested", "self_fixed")
-O_TXT = {"none": "העלה תמונה או PDF של התוכנית", "analyzing": "מנתח את התמונה…", "updated": "מוכן לבדיקה שלך",
-         "update_requested": "מעדכן…", "comments": "מתקן לפי ההערות…",
+O_TXT = {"analyzing": "מנתח את התמונה…", "updated": "מחכה לאישורך", "update_requested": "מעדכן…", "comments": "מתקן לפי ההערות…",
          "approve_requested": "מעדכן לפי השינויים שלך וממשיך…", "self_fixed": "קורא את הקונטור מהקובץ שערכת…",
          "final": "אושר — ממשיך לשרטוט…"}
+CHAT_FIX = "מתקן לפי מה שסוכם בשיחה…"   # the fix that was agreed in the chat is running (chat.status "fixing")
 CLOSE_TOL = 0.5  # cm
 
 
@@ -41,32 +50,61 @@ def load_doc(path):
 
 
 def load_state(src):
-    """-> (job fields, {category: stage fields}) from a read-back directory or one combined JSON file"""
+    """-> (job fields, {plan id: floor fields}, {plan id: {category: stage fields}}) from a read-back directory or one combined JSON file"""
     if os.path.isfile(src):
         d = json.load(open(src, encoding="utf-8"))
-        return d.get("job") or {}, d.get("stages") or {}
+        return d.get("job") or {}, d.get("floors") or {}, d.get("stages") or {}
     jp = os.path.join(src, "plan2cad", "job.json")
     job = load_doc(jp) if os.path.exists(jp) else {}
-    stages = {}
-    for f in glob.glob(os.path.join(src, "plan2cad", "job", "stages", "*.json")):
-        stages[os.path.splitext(os.path.basename(f))[0]] = load_doc(f)
-    return job, stages
+    fd = os.path.join(src, "plan2cad", "job", "floors")
+    floors, stages = {}, {}
+    for f in glob.glob(os.path.join(fd, "*.json")):
+        floors[os.path.splitext(os.path.basename(f))[0]] = load_doc(f)
+    for f in glob.glob(os.path.join(fd, "*", "stages", "*.json")):
+        fid = os.path.basename(os.path.dirname(os.path.dirname(f)))
+        stages.setdefault(fid, {})[os.path.splitext(os.path.basename(f))[0]] = load_doc(f)
+    return job, floors, stages
 
 
 def _pos(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
 
 
-def outline_state(job):
-    """stage 0 as the page shows it (ui: outlineState). An outline that is there with no status — or with one the page
-    does not know — is ready for review; without an outline the page analyses once a file was uploaded."""
-    o = job.get("outline") or {}
+def plans(job):
+    return [i for i in (job.get("sheet") or {}).get("items") or [] if i.get("kind") == "plan"]
+
+
+def picked(job):
+    """the floors of the work, in drawing order: the plans the client marked (ui: floorList). Before the confirmation — all of them."""
+    sel = (job.get("sheet") or {}).get("selected")
+    return [p for p in plans(job) if sel is None or p.get("id") in sel]
+
+
+def sheet_state(job):
+    """the upload step as the page shows it (ui: uploadState)"""
+    sh = job.get("sheet") or {}
+    if sh.get("status") == "confirmed":
+        return "confirmed"
+    if sh.get("items"):
+        return "confirm" if plans(job) else "empty"
+    return "detecting" if job.get("source") else "none"
+
+
+def confirm_question(job):
+    n = len(plans(job))
+    return "בקובץ נמצאה תוכנית אחת" if n == 1 else f"בגיליון נמצאו {n} תוכניות. מה לשרטט?"
+
+
+def outline_state(floor):
+    """stage 0 of a floor as the page shows it (ui: outlineState). An outline that is there with no status — or with one the page
+    does not know — is ready for review; a floor on the drawing screen with no outline is being read."""
+    o = floor.get("outline") or {}
     s = o.get("status")
     if s in O_BUSY:
         return s
     if o.get("vertices"):
         return "final" if s == "final" else "updated"
-    return "analyzing" if job.get("source") else "none"
+    return "analyzing"
 
 
 def outline_blockers(o):
@@ -98,70 +136,101 @@ def current_stage(stages):
     return None, None
 
 
-def open_changes(job):
-    dec = job.get("changeDecisions") or {}
-    return [it for it in (job.get("changes") or {}).get("items") or [] if not dec.get(it.get("cat"))]
+def floor_done(stages):
+    return current_stage(stages)[0] is None
 
 
-def view(job, stages):
-    """-> {stage, status, shows, approve_open, verdict, fix}"""
-    step = job.get("step") or "trace"
-    r = {"step": step, "stage": "", "status": "", "shows": "", "approve_open": False, "verdict": "", "fix": ""}
+def open_changes(floor):
+    dec = floor.get("changeDecisions") or {}
+    return [it for it in (floor.get("changes") or {}).get("items") or [] if not dec.get(it.get("cat"))]
+
+
+def view(job, floors=None, stages=None):
+    """-> {step, floor, stage, status, shows, approve_open, verdict, fix}"""
+    floors, stages = floors or {}, stages or {}
+    step = job.get("step") if job.get("step") in ("draw", "layers") else "upload"   # a step the page does not know shows the upload
+    r = {"step": step, "floor": "", "stage": "", "status": "", "shows": "", "approve_open": False, "verdict": "", "fix": ""}
     if step == "layers":
         ls = job.get("layersStatus")
         r.update(stage="layers", status=ls or "")
         if ls == "apply_requested":
             r.update(shows="מעביר את התוכן לשכבות שלך…", verdict="busy",
-                     fix="layers_stage.py apply → final.dxf לדרייב → job.layersStatus='applied'")
+                     fix="layers_stage.py apply לכל קומה → final_<n>_vN.dxf לדרייב → job.layersStatus='applied'")
         elif ls == "applied":
-            r.update(shows="הועבר — הקובץ מוכן", verdict="done")
+            r.update(shows="הועבר — הקבצים מוכנים" if len(picked(job)) > 1 else "הועבר — הקובץ מוכן", verdict="done")
         else:
             r.update(shows="שכבות — ממתין ללחיצה על \"העבר לשכבות וסיים\"", verdict="waiting_client")
         return r
-    if step == "trace":
-        o = job.get("outline") or {}
-        st = outline_state(job)
+    if step == "upload":
+        st = sheet_state(job)
+        r.update(stage="sheet", status=st)
+        if st == "confirm":
+            r.update(shows=confirm_question(job), approve_open=True, verdict="waiting_approval")
+        elif st in ("none", "empty"):
+            r.update(shows=U_TXT[st], verdict="waiting_client")
+        elif st == "detecting":
+            r.update(shows=U_TXT[st], verdict="busy",
+                     fix="אין job.sheet — הרץ sheet.py write ושלח את ה-job_file שלו למסד (update של plan2cad/job, file_path), או דווח שגיאה")
+        else:
+            r.update(shows=U_TXT[st], verdict="inconsistent",
+                     fix="התוכניות אושרו אבל job.step עדיין 'upload' — כתוב job.step='draw' והתחל את שלב 0 של הקומה הראשונה")
+        return r
+    # step == "draw": the floor on screen is the first marked plan that is not finished
+    L = picked(job)
+    act = next((p for p in L if not floor_done(stages.get(p.get("id")) or {})), None)
+    if L and act is None:   # every floor is drawn and approved: the main button moves on to the layers
+        r.update(floor=L[-1]["id"], stage="all_approved", shows="מחכה לאישורך", approve_open=True, verdict="waiting_approval")
+        return r
+    fid = act["id"] if act else ""
+    fl, S = floors.get(fid) or {}, stages.get(fid) or {}
+    r["floor"] = fid
+    if fl.get("step") != "draw":
+        o = fl.get("outline") or {}
+        st = outline_state(fl)
         r.update(stage="outline", status=st, shows=O_TXT[st])
-        if st == "updated":
+        if not L:
+            r.update(verdict="inconsistent", fix="job.step='draw' בלי תוכניות מסומנות ב-job.sheet — כתוב את job.sheet (sheet.py write) או החזר job.step='upload'")
+        elif st == "updated":
             why = outline_blockers(o)
             if why:
-                r.update(shows=O_TXT[st] + " · " + why, verdict="waiting_client")
+                r.update(shows=why, verdict="waiting_client")
             else:
                 r.update(approve_open=True, verdict="waiting_approval")
             if o.get("status") != "updated":
-                r["fix"] = "job.outline.status חסר או לא מוכר — הכלי מציג \"מוכן לבדיקה\"; כתוב את הקונטור מה-job_file של outline_stage.py write"
-        elif st == "none":
-            r["verdict"] = "waiting_client"
+                r["fix"] = "outline.status חסר או לא מוכר — הכלי מציג \"מחכה לאישורך\"; כתוב את הקונטור מה-job_file של outline_stage.py write"
         elif st == "final":
-            r.update(verdict="inconsistent", fix="הקונטור אושר אבל job.step עדיין 'trace' — כתוב job.step='draw' והמשך לשלד")
+            r.update(verdict="inconsistent", fix=f"הקונטור אושר אבל floors/{fid}.step עדיין 'trace' — כתוב step='draw' והמשך לשלד")
         elif st == "analyzing":
-            r.update(verdict="busy", fix="אין job.outline — הרץ outline_stage.py write ושלח את ה-job_file שלו למסד (update, file_path), או דווח שגיאה")
+            r.update(verdict="busy", fix=f"אין outline ב-floors/{fid} — sheet.py crop, שלב 0, outline_stage.py write ושלח את ה-job_file למסמך הקומה (update, file_path), או דווח שגיאה")
         else:
-            r.update(verdict="busy", fix=f"הבקשה '{st}' לא נענתה — outline_stage.py write --prev=… (self_fixed: read) ושלח את ה-job_file למסד, או דווח שגיאה")
+            if st == "comments" and (o.get("chat") or {}).get("status") == "fixing":
+                r["shows"] = CHAT_FIX
+            r.update(verdict="busy", fix=f"הבקשה '{st}' לא נענתה — outline_stage.py write --prev=… (self_fixed: read) ושלח את ה-job_file למסמך הקומה, או דווח שגיאה")
         return r
-    # step == "draw" (anything else the page does not know shows the drawing screen too)
-    k, label = current_stage(stages)
-    if not k:
-        r.update(stage="all_approved", shows="כל הקטגוריות אושרו — ממתין ללחיצה על \"המשך לשכבות\"", verdict="waiting_client")
-        return r
-    s = (stages.get(k) or {}).get("status", "pending")
-    txt = {"pending": "ממתין", "working": f"משרטט {label}…", "ready": "מוכן לבדיקה שלך", "comments": "מתקן לפי ההערות…"}
+    k, label = current_stage(S)
+    st = S.get(k) or {}
+    s = st.get("status", "pending")
+    txt = {"pending": "ממתין", "working": "משרטט", "ready": "מחכה לאישורך", "clarify": "מחכה לך בשיחה",
+           "comments": CHAT_FIX if (st.get("chat") or {}).get("status") == "fixing" else "מתקן לפי ההערות…"}
     r.update(stage=k, status=s, shows=txt.get(s, "ממתין"))
     if s == "ready":
-        if open_changes(job):
+        if open_changes(fl):
             r.update(shows="קודם החלט מה לעשות עם השינויים בשלבים שאושרו", verdict="waiting_client")
         else:
             r.update(approve_open=True, verdict="waiting_approval")
+    elif s == "clarify":
+        r.update(verdict="waiting_client")   # the client answers in the chat; the question itself is the chat line
     elif s in ("working", "comments"):
-        r.update(verdict="busy", fix=f"שרטט את הקטגוריה וכתוב stages/{k}.status='ready' (stage_run.py), או דווח שגיאה")
+        r.update(verdict="busy", fix=f"שרטט את הקטגוריה וכתוב floors/{fid}/stages/{k}.status='ready' (stage_run.py), או דווח שגיאה")
     else:
         r.update(verdict="inconsistent",
-                 fix=f"הקטגוריה הנוכחית stages/{k} במצב '{s}' — ללקוח אין מה ללחוץ: שרטט וכתוב 'ready', או 'skip' לקטגוריה שהמנוע לא משרטט")
+                 fix=f"הקטגוריה הנוכחית floors/{fid}/stages/{k} במצב '{s}' — ללקוח אין מה ללחוץ: שרטט וכתוב 'ready', או 'skip' לקטגוריה שהמנוע לא משרטט")
     return r
 
 
 def line(r):
-    s = f'TOOL stage={r["stage"]} | shows="{r["shows"]}" | approve={"open" if r["approve_open"] else "closed"} | verdict={r["verdict"]}'
+    s = (f'TOOL floor={r["floor"] or "-"} stage={r["stage"]} | shows="{r["shows"]}" | approve={"open" if r["approve_open"] else "closed"}'
+         f' | verdict={r["verdict"]}')
     return s + (f' | fix: {r["fix"]}' if r["fix"] else "")
 
 
@@ -170,12 +239,12 @@ def main(argv):
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv if a.startswith("--")}
     if not args:
         print(__doc__); return 64
-    job, stages = load_state(args[0])
+    job, floors, stages = load_state(args[0])
     if not job:
-        print('TOOL stage= | shows="מתחבר…" | approve=closed | verdict=inconsistent | fix: אין plan2cad/job בקריאה החוזרת — '
+        print('TOOL floor=- stage= | shows="מתחבר…" | approve=closed | verdict=inconsistent | fix: אין plan2cad/job בקריאה החוזרת — '
               'כתוב את המסמך (הפעלה, שלב 5) או בדוק את נתיב ה-out_dir')
         return 1
-    r = view(job, stages)
+    r = view(job, floors, stages)
     print(json.dumps(r, ensure_ascii=False) if opt.get("json") else line(r))
     if r["verdict"] in ("busy", "inconsistent"):
         return 1
