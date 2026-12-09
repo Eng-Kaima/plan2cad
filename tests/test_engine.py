@@ -528,7 +528,86 @@ def test_coverage_flags_missing_partition():
     assert not C, C
 
 
+def test_outline_status_written_by_script():
+    """stage 0: outline_stage.py gives the complete job.outline — status and rev come from the script, never from a hand
+    (the tool opens "מאשר" by outline.status; a client run stuck on "מנתח את התמונה…" because it was never written)"""
+    import json, tempfile, outline_stage as OS
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3", "rooms.json")
+    d = tempfile.mkdtemp(); dr = os.path.join(d, "draw"); out = os.path.join(d, "out", "c1.json")
+    p = OS.write(ex, dr, "J", out=out, result="r")
+    o = p["outline"]
+    assert o["status"] == "updated" and o["rev"] == 1 and len(o["vertices"]) == 5 and "step" not in p
+    res = json.load(open(out, encoding="utf-8"))
+    assert res["work_dxf"].endswith("work.dxf") and res["result"] == "r" and res["job_file"].endswith("c1.job.json")
+    # the file the session sends to the store as it is. The store merges nested objects, so consumed fields are removed explicitly
+    sent = json.load(open(res["job_file"], encoding="utf-8")); D = {"__delete__": True}
+    assert list(sent) == ["outline"] and {k: v for k, v in sent["outline"].items() if v != D} == o
+    assert all(sent["outline"][k] == D for k in ("dirty", "request", "lengths"))
+    # the client answered, edited and sent comments; Claude solved again: the client's fields stay, what the new geometry consumed goes
+    prev = os.path.join(d, "job.json")
+    json.dump({"step": "trace", "outline": {**o, "status": "comments", "dirty": True, "lengths": [1, 2, 3, 4, 5], "request": {"at": "t"},
+                                             "choice": {"space:s0": "room"}, "chainEdits": {"H:0": 21}, "feedback": {"at": "t", "text": "x"},
+                                             "sections": [{"label": "A", "pts": [[0, 100], [500, 100]]}]}}, open(prev, "w"))
+    o2 = OS.write(ex, dr, "J", prev=prev)["outline"]
+    assert o2["status"] == "updated" and o2["rev"] == 2
+    assert o2["choice"] == {"space:s0": "room"} and o2["chainEdits"] == {"H:0": 21} and o2["sections"][0]["label"] == "A" and "feedback" in o2
+    assert not any(k in o2 for k in ("dirty", "lengths", "request"))
+    # approve with changes: closed and answered -> final, and the step moves in the same write; an open question keeps it "updated"
+    p3 = OS.write(ex, dr, "J", prev=prev, approve=True)
+    assert p3["outline"]["status"] == "final" and p3["step"] == "draw" and p3["traceFinalAt"]
+    q = json.load(open(ex, encoding="utf-8")); q["questions"] = [{"key": "space:s9", "kind": "space"}]
+    qp = os.path.join(d, "rooms_q.json"); json.dump(q, open(qp, "w"))
+    p4 = OS.write(qp, dr, "J", prev=prev, approve=True)
+    assert p4["outline"]["status"] == "updated" and "step" not in p4
+    # "ערכתי באוטוקד": the outline read back from the client's file is final
+    out3 = os.path.join(d, "out", "c3.json")
+    OS.write(ex, dr, "J", prev=prev)
+    OS.read(os.path.join(dr, "work.dxf"), os.path.join(dr, "model.json"), prev=prev, out=out3)
+    r3 = json.load(open(json.load(open(out3, encoding="utf-8"))["job_file"], encoding="utf-8"))
+    assert r3["outline"]["status"] == "final" and r3["step"] == "draw" and len(r3["outline"]["vertices"]) == 5 and r3["outline"]["rev"] == 2
+    assert r3["outline"]["dirty"] == D
+
+
+def test_tool_state_is_what_the_page_shows():
+    """engine/tool_state.py — the check before every chat line: "ממתין לאישורך" only when "מאשר" is open in the tool"""
+    import json, re, subprocess, tempfile, tool_state as T, previews
+    V = [[0, 0], [1240, 0], [1240, 520], [0, 520]]
+    view = lambda job, stages=None: T.view(job, stages or {})
+    r = view({"step": "trace"}); assert r["verdict"] == "waiting_client" and not r["approve_open"]  # no file: the tool waits for one
+    r = view({"step": "trace", "source": {"assetId": "a"}}); assert r["verdict"] == "busy"            # a file and no outline: analysing
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "updated"}}); assert r["approve_open"] and r["verdict"] == "waiting_approval"
+    r = view({"step": "trace", "outline": {"vertices": V}}); assert r["approve_open"] and r["fix"]    # no status: shown as ready, and flagged
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "updated", "questions": [{"key": "q"}]}})
+    assert not r["approve_open"] and r["verdict"] == "waiting_client"                                   # waits for the client's answer, not for approval
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "updated", "questions": [{"key": "q"}], "choice": {"q": "room"}}}); assert r["approve_open"]
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "updated", "lengths": [1300, 520, 1240, 520]}})
+    assert not r["approve_open"] and "לא נסגר" in r["shows"]
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "comments"}}); assert r["verdict"] == "busy"
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "final"}}); assert r["verdict"] == "inconsistent"  # approved, the step never moved
+    r = view({"step": "draw"}, {"wall_ext": {"status": "ready"}}); assert r["approve_open"] and r["stage"] == "wall_ext"
+    r = view({"step": "draw"}, {"wall_ext": {"status": "working"}}); assert r["verdict"] == "busy"
+    r = view({"step": "draw"}); assert r["verdict"] == "inconsistent"                                   # current category pending: nothing to press
+    r = view({"step": "draw", "changes": {"items": [{"cat": "wall_ext"}]}}, {"wall_ext": {"status": "approved"}, "slab": {"status": "ready"}})
+    assert not r["approve_open"] and r["verdict"] == "waiting_client"
+    r = view({"step": "draw"}, {k: {"status": "approved"} for k, _ in T.ROLES}); assert r["stage"] == "all_approved" and r["verdict"] == "waiting_client"
+    r = view({"step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done"
+    # the same categories, labels and order as the page and the previews
+    html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
+    assert re.findall(r'\{key:"(\w+)",label:"([^"]+)",stage:"s\d"', html) == T.ROLES
+    assert [k for k, _ in previews.CATS] == [k for k, _ in T.ROLES]
+    # the read-back directory as the session saves it, and the exit codes
+    d = tempfile.mkdtemp(); sd = os.path.join(d, "plan2cad", "job", "stages"); os.makedirs(sd)
+    json.dump({"step": "draw", "id": "J"}, open(os.path.join(d, "plan2cad", "job.json"), "w"))
+    json.dump({"status": "approved"}, open(os.path.join(sd, "wall_ext.json"), "w"))
+    json.dump({"status": "working"}, open(os.path.join(sd, "slab.json"), "w"))
+    run = lambda *a: subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(T.__file__)), "tool_state.py"), d, *a], capture_output=True, text=True, encoding="utf-8")
+    r = run(); assert r.returncode == 1 and "stage=slab" in r.stdout and "approve=closed" in r.stdout, r.stdout
+    json.dump({"status": "ready"}, open(os.path.join(sd, "slab.json"), "w"))
+    r = run("--expect=approve"); assert r.returncode == 0 and "approve=open" in r.stdout and "verdict=waiting_approval" in r.stdout, r.stdout
+
+
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition]:
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
+              test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows]:
         t()
         print("ok", t.__name__)
