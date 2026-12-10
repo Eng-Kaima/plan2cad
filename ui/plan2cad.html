@@ -334,17 +334,17 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .upzone .actnote{width:100%;max-width:720px}
 /* plans confirmation */
 .confirm{display:flex;flex-direction:column;gap:12px}
-.sheet{background:#FFFFFF;display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;max-height:min(78vh,700px);overflow:auto}
-.sheet svg{display:block;width:100%;max-width:880px;height:auto;direction:ltr;border:1px solid #CBD5E1;flex:none}
+.sheet{background:#FFFFFF;display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px;max-height:min(78vh,700px);overflow:auto;direction:ltr}
+.sheet svg{display:block;height:auto;max-width:none;direction:ltr;border:1px solid #CBD5E1;flex:none;margin-inline:auto}   /* the width is set by the script; a long sheet is wider than the box and scrolls inside it */
 .sh-blank{fill:#F1F5F9}
 #cfFile{font-family:var(--f-body);font-size:.88rem}
 .sh-frame{fill:none;stroke:#0EA5E9;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke}
 .sh-dot{fill:#0EA5E9}
-.sh-num{fill:#FFFFFF;font-weight:700;text-anchor:middle;font-family:var(--f-body)}
+.sh-num{fill:#FFFFFF;font-weight:700;text-anchor:middle;dominant-baseline:central;font-family:var(--f-body)}
 .sh-plan.off .sh-frame{stroke:#94A3B8}
 .sh-plan.off .sh-dot{fill:#94A3B8}
 .sh-off{fill:none;stroke:#94A3B8;stroke-width:1.5;stroke-dasharray:4 5;vector-effect:non-scaling-stroke}
-.sh-offtx{fill:#475569;text-anchor:middle;font-family:var(--f-body);paint-order:stroke;stroke:#FFFFFF;stroke-width:3px}
+.sh-offtx{fill:#475569;text-anchor:middle;font-family:var(--f-body);paint-order:stroke;stroke:#FFFFFF}
 .ask{border:1px solid var(--accent);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:12px;background:color-mix(in srgb,var(--accent) 6%,var(--sheet))}
 .ask > b{font-size:1.05rem}
 .picks{display:flex;flex-wrap:wrap;gap:8px}
@@ -396,8 +396,8 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 /* widths: beside the chat the tool is about 800px wide — the stage list stays beside the drawing there, without the layer codes */
 @media (min-width:700px){.dlayout{grid-template-columns:250px minmax(0,1fr)}.cats{position:sticky;top:calc(12px + env(safe-area-inset-top,0px))}}
 @media (min-width:700px) and (max-width:960px){.dlayout{grid-template-columns:172px minmax(0,1fr);gap:12px}.cat .ly{display:none}.cat button{padding-inline:6px}}
-@media (max-width:640px){.topbar-in{flex-direction:row;align-items:center}.rail{justify-content:flex-start;gap:2px}.rail button{padding:8px 6px}.rail button:not(.on) .t{display:none}}
-@media (max-width:380px){.topbar .logo{width:112px;height:auto}}
+@media (max-width:640px){.topbar-in{flex-direction:row;align-items:center;gap:8px}.rail{justify-content:flex-start;gap:2px}.rail button{padding:8px 5px;gap:6px}.rail button:not(.on) .t{display:none}}
+@media (max-width:480px){.topbar .logo{width:38px}}   /* the mark without the name: the four steps stay in one row, also with enlarged text */
 </style>
 
 <header class="topbar" dir="rtl">
@@ -408,7 +408,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       <button id="r3" data-step="notes" disabled><span class="n">3</span><span class="t">הערות</span></button>
       <button id="r4" data-step="layers"><span class="n">4</span><span class="t">שכבות</span></button>
     </nav>
-    <svg class="logo" style="direction:ltr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" width="150" height="37" role="img" aria-label="kaima.md"><rect x="2" y="4" width="56" height="56" rx="13" fill="#18364F" stroke="#264E70" stroke-width="1.5"/><polygon points="27,18 41,32 27,46" fill="#0EA5E9"/><polygon points="37,18 51,32 37,46" fill="#10B981"/><path d="M15,15 H20.5 V31.5 L29.5,22 H36 L26,32 L36.5,45 H29.8 L20.5,33.5 V45 H15 Z" fill="#FFFFFF"/><text x="72" y="43" font-family="'Segoe UI','Inter','Helvetica Neue',Arial,sans-serif" font-size="31" font-weight="700" letter-spacing="-0.5" fill="#FFFFFF">kaima.md</text></svg>
+    <svg class="logo" style="direction:ltr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" preserveAspectRatio="xMinYMid slice" width="150" height="37" role="img" aria-label="kaima.md"><rect x="2" y="4" width="56" height="56" rx="13" fill="#18364F" stroke="#264E70" stroke-width="1.5"/><polygon points="27,18 41,32 27,46" fill="#0EA5E9"/><polygon points="37,18 51,32 37,46" fill="#10B981"/><path d="M15,15 H20.5 V31.5 L29.5,22 H36 L26,32 L36.5,45 H29.8 L20.5,33.5 V45 H15 Z" fill="#FFFFFF"/><text x="72" y="43" font-family="'Segoe UI','Inter','Helvetica Neue',Arial,sans-serif" font-size="31" font-weight="700" letter-spacing="-0.5" fill="#FFFFFF">kaima.md</text></svg>
   </div>
 </header>
 <div class="wrap" dir="rtl">
@@ -811,11 +811,16 @@ function uploadState(){
   const sh=job.sheet;
   if(sh?.status==="confirmed") return "confirmed";                  // the step moves on in the same write; a job left here is work Claude is asked to check
   if(sh?.items?.length) return sh.items.some(i=>i.kind==="plan") ? "confirm" : "empty";
-  return (srcLocal||job.source) ? "detecting" : "none";             // no file yet: waiting, nothing is working
+  if(srcLocal) return "uploading";
+  if(!job.source) return "none";                                    // no file yet: waiting, nothing is working
+  return job.source.sentAt ? "detecting" : "held";                  // held: the file is in, and Claude was not told — nothing works until the client sends
 }
-const U_TXT={none:"העלה תמונה או PDF של התוכנית", detecting:"מזהה את התוכניות בקובץ…", empty:"לא נמצאה תוכנית בקובץ — העלה קובץ אחר", confirmed:"ממשיך לשרטוט…"};
+const U_TXT={none:"העלה תמונה או PDF של התוכנית", uploading:"מעלה את הקובץ…", held:"הקובץ הועלה", detecting:"מזהה את התוכניות בקובץ…", empty:"לא נמצאה תוכנית בקובץ — העלה קובץ אחר", confirmed:"ממשיך לשרטוט…"};
+const HELD="ההודעה ל-Claude לא נשלחה";                              // a command the platform refused: the screen shows no work and no progress until it is sent
+// the upload was announced to Claude (the first time, or from the retry button): from this moment the file is being read
+function markSent(){ if(job.source && !job.source.sentAt && !job.sheet?.items?.length) saveJob({source:{...job.source, sentAt:new Date().toISOString()}}); }
 function sheetRun(st){
-  const at = st==="confirmed" ? job.sheet?.confirmedAt : job.source?.at, t0=Date.parse(at||"")||0, e=job.sheetEta;
+  const at = st==="confirmed" ? job.sheet?.confirmedAt : (job.source?.sentAt||job.source?.at), t0=Date.parse(at||"")||0, e=job.sheetEta;
   if(e && Date.parse(e.startedAt)>=t0-5000) return {t0:Date.parse(e.startedAt), eta:e};
   return {t0, eta:{startedAt:at||new Date().toISOString(), estSec:120}};
 }
@@ -850,8 +855,11 @@ const checkNote = () => { const c=[...cmdDocs].reverse().find(c=>CMD_END.include
   return c && (c.cmd==="check" || c.local.status==="error") ? (c.local.result||"") : ""; };
 
 /* ---------- step 1: upload, and the plans found in the file ---------- */
-function retryRows(){ const t = pendingWake ? (pendingWake.cmd==="source" ? "הקובץ הועלה — לחץ כדי להתחיל את הניתוח" : "ההודעה ל-Claude לא נשלחה — לחץ כדי לשלוח") : "";
-  [["upRetry","upRetryTxt"],["cfRetry","cfRetryTxt"],["retry","retryTxt"]].forEach(([r,x])=>{ $(r).hidden=!pendingWake; $(x).textContent=t; }); }
+// what waits for the client's own click to reach Claude: a refused command of this view, or — read from the store, so it
+  // survives a reload and shows on every device — an uploaded file that was never announced
+  const heldCmd = () => pendingWake || (live && !srcLocal && uploadState()==="held" ? {cmd:"source"} : null);
+function retryRows(){ const h=heldCmd(), t = h ? (h.cmd==="source" ? "לחץ כדי להתחיל את הניתוח" : "לחץ כדי לשלוח אותה") : "";
+  [["upRetry","upRetryTxt"],["cfRetry","cfRetryTxt"],["retry","retryTxt"]].forEach(([r,x])=>{ $(r).hidden=!h; $(x).textContent=t; }); }
 function sessText(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_ok")==="1"; }catch(e){}
   const t = demo ? "הדגמה" : !live ? "" : sess==="available" ? (asked ? "Claude מחובר" : "Claude מחובר · בלחיצה הראשונה אשר \"שליחה ל-Claude\"") : sess==="no_session" ? "אין סשן plan2cad פעיל" : sess==="unknown" ? "" : "Claude לא זמין ("+sess+")";
   return [!live ? "" : sess==="available" ? "ok" : sess==="unknown" ? "" : "bad", t]; }
@@ -867,14 +875,14 @@ function renderUpload(){
   const st=uploadState(), stuck = stuckShown = curStuck(), conf = st==="confirm";
   $("upZone").hidden=conf; $("cfZone").hidden=!conf;
   if(conf){ renderConfirm(); return; }
-  const busy = st==="detecting" || st==="confirmed", canUp = st==="none" || st==="empty";
+  const busy = st==="detecting" || st==="confirmed", canUp = st==="none" || st==="empty", has = busy || st==="uploading" || st==="held";
   $("upTitle").textContent = st==="connecting" ? linkTxt : stuck==="stuck" ? STUCK[1] : stuck==="checking" ? CHECKING[1] : U_TXT[st];
-  const src=srcLocal||job.source; $("upFile").hidden=!(busy&&src); $("upFile").textContent = src ? src.name : "";
+  const src=srcLocal||job.source; $("upFile").hidden=!(has&&src); $("upFile").textContent = src ? src.name : "";
   $("upWrap").hidden=!canUp; $("upSrc").disabled=!canUp; $("upHint").hidden=!canUp;   // nothing is uploaded before the store answered, or while a file is read
   $("upStuck").hidden = stuck!=="stuck";                                              // the button takes the place of the progress
   const note = stuck==="stuck" ? checkNote() : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
   paintUpBar(busy && stuck!=="stuck" ? sheetRun(st).eta : null);
-  const [c,t]=sessText(); $("upDot").className="dot "+(st==="connecting" ? (linkBad?"bad":"busy") : busy && stuck!=="stuck" ? "busy" : c);
+  const [c,t]=sessText(); $("upDot").className="dot "+(st==="connecting" ? (linkBad?"bad":"busy") : (busy && stuck!=="stuck") || st==="uploading" ? "busy" : c);
   $("upConn").textContent = st==="connecting" ? "" : st==="none" && t==="Claude מחובר" ? t+" · ממתין לקובץ" : t;
 }
 function renderConfirm(){
@@ -892,19 +900,31 @@ function buildSheet(sh,P,others){
   const box=$("cfSheet"), NS="http://www.w3.org/2000/svg"; box.innerHTML="";
   (sh.pages||[]).forEach((pg,pi)=>{ const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox",`0 0 ${pg.w} ${pg.h}`); svg.setAttribute("role","img"); svg.setAttribute("aria-label","הקובץ שהועלה, עמוד "+pg.n);
     const add=(t,a,par=svg)=>{ const e=document.createElementNS(NS,t); for(const k in a) e.setAttribute(k,a[k]); par.appendChild(e); return e; };
-    const id=(job.sheetViews||[])[pi], u=Math.max(pg.w,pg.h)/100;   // u = 1% of the page: marks keep their size on any sheet
+    const id=(job.sheetViews||[])[pi];
     if(id) add("image",{href:"/_blob/"+id,x:0,y:0,width:pg.w,height:pg.h,preserveAspectRatio:"none"}); else add("rect",{x:0,y:0,width:pg.w,height:pg.h,class:"sh-blank"});
     others.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px; add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-off"});
-      const t=add("text",{x:(x0+x1)/2,y:y1-u*0.7,class:"sh-offtx",style:`font-size:${u*1.5}px`}); t.textContent=i.name+" · לא נתמך"; });
+      const t=add("text",{x:(x0+x1)/2,y:y1,class:"sh-offtx","data-w":x1-x0}); t.textContent=i.name+" · לא נתמך"; });
     P.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px, g=add("g",{"data-plan":i.id,class:"sh-plan"});
-      add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-frame"},g); add("circle",{cx:x0,cy:y0,r:u*1.7,class:"sh-dot"},g);
-      const t=add("text",{x:x0,y:y0+u*0.65,class:"sh-num",style:`font-size:${u*1.9}px`},g); t.textContent=i.n; });
-    svg.dataset.r=pg.w/pg.h; box.appendChild(svg); });
-  fitSheet();
+      add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-frame"},g); add("circle",{cx:x0,cy:y0,class:"sh-dot"},g);
+      const t=add("text",{x:x0,y:y0,class:"sh-num"},g); t.textContent=i.n; });
+    svg.dataset.r=pg.w/pg.h; svg.dataset.w=pg.w; box.appendChild(svg); });
+  fitSheet(); focusSheet();
 }
-// a page is shown whole: as wide as the box allows, and no taller than half the window, so the question and "מאשר" stay in sight
-function fitSheet(){ const H=Math.max(240, Math.min(520, innerHeight*0.5));
-  document.querySelectorAll("#cfSheet svg").forEach(s=>{ s.style.maxWidth=Math.round(Math.min(880, H*(+s.dataset.r||1.4)))+"px"; }); }
+// A page is shown whole — as wide as the box allows and no taller than half the window, so the question and "מאשר" stay in
+// sight. A long, narrow sheet (a permit strip) keeps a height its drawings can be told apart at, and scrolls sideways inside
+// the box. The marks are sized in screen pixels, whatever the sheet's own size.
+function fitSheet(){ const box=$("cfSheet"); if(!box.clientWidth) return;
+  const avail=Math.max(120, box.clientWidth-26), Hmax=Math.max(240, Math.min(520, innerHeight*0.5)), Hmin=Math.min(Hmax,220);
+  box.querySelectorAll("svg").forEach(s=>{ const r=+s.dataset.r||1.4; let w=Math.min(avail, 880, Hmax*r); if(w/r<Hmin) w=Hmin*r;
+    s.style.width=Math.round(w)+"px"; const u=(+s.dataset.w||w)/w;   // sheet pixels per screen pixel
+    s.querySelectorAll(".sh-dot").forEach(c=>c.setAttribute("r", 11*u));
+    s.querySelectorAll(".sh-num").forEach(t=>{ t.style.fontSize=13*u+"px"; });
+    s.querySelectorAll(".sh-offtx").forEach(t=>{ t.style.fontSize=11*u+"px"; t.style.strokeWidth=3*u+"px"; t.setAttribute("dy", -5*u); t.style.display="";
+      if(t.getComputedTextLength() > +t.dataset.w - 6*u) t.style.display="none"; });   // a frame too narrow for its label: the list below names it
+  }); }
+// a sheet wider than its box opens on the first plan
+function focusSheet(){ const box=$("cfSheet"), f=box.querySelector(".sh-plan .sh-frame"); if(!f || box.scrollWidth<=box.clientWidth+1) return;
+  const a=f.getBoundingClientRect(), b=box.getBoundingClientRect(); box.scrollLeft += (a.left+a.width/2) - (b.left+b.width/2); }
 addEventListener("resize", fitSheet);
 function buildPicks(P,others){
   const box=$("cfPicks"); box.innerHTML="";
@@ -922,7 +942,7 @@ function renderTrace(){
   const locked = fl.step==="draw" || st==="connecting" || !onActive() || job.step!=="draw"; // an approved outline, and a floor that is only looked at, are not edited
   syncBgCtl();
   if(!o?.vertices?.length){ svg.innerHTML=""; fitBox=null; lastDrawn=""; empty.hidden=false;
-    empty.textContent = st==="connecting" ? linkTxt : stuckShown==="stuck" ? STUCK[1] : stuckShown==="checking" ? CHECKING[1] : "מנתח את התמונה…";
+    empty.textContent = st==="connecting" ? linkTxt : pendingWake ? HELD : stuckShown==="stuck" ? STUCK[1] : stuckShown==="checking" ? CHECKING[1] : "מנתח את התמונה…";
     $("qBox").hidden=true; return; }
   empty.hidden=true;
   const g=geom(o);
@@ -1059,7 +1079,7 @@ async function outlineAct(a, fb){
 // "בדוק מצב": on the upload screen and on the drawing screen — the same command
 const doCheck=async btn=>{ const p=wake("check", btn); checkAt=Date.now(); render(); if(!(await p)){ checkAt=0; render(); } };
 $("stuckBtn").onclick=()=>doCheck($("stuckBtn")); $("upStuck").onclick=()=>doCheck($("upStuck"));
-document.addEventListener("click",e=>{ const b=e.target.closest?.("[data-retry]"); if(b && pendingWake) wake(pendingWake.cmd, b, pendingWake.floor); });
+document.addEventListener("click",e=>{ const b=e.target.closest?.("[data-retry]"), h=b && heldCmd(); if(h) wake(h.cmd, b, h.floor).then(ok=>{ if(ok && h.cmd==="source") markSent(); }); });
 // a file chosen or dropped: Claude is woken inside the gesture, the upload follows
 async function takeFile(f){
   if(!f) return;
@@ -1067,10 +1087,11 @@ async function takeFile(f){
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
   if(!assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
   srcLocal={name:f.name,type:f.type}; render();
-  wake("source", $("drop"));                                           // inside the browser's gesture when the picker keeps it; refused → retry button
-  try{ const a=await assets.upload(f); srcLocal=null; pick=null; cfSig="";
-    await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at:new Date().toISOString()}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
-    toast(pendingWake?.cmd==="source" ? "הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל" : "הקובץ הועלה — מזהה את התוכניות"); }
+  let sent=false;                                                      // inside the browser's gesture when the picker keeps it; refused → the retry button
+  wake("source", $("drop")).then(ok=>{ sent=ok; if(ok) markSent(); }); // an answer that comes after the file is saved marks it then
+  try{ const a=await assets.upload(f), at=new Date().toISOString(); srcLocal=null; pick=null; cfSig="";
+    await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at, sentAt:sent?at:null}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
+    toast(job.source?.sentAt ? "הקובץ הועלה — מזהה את התוכניות" : "הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל"); }
   catch(err){ srcLocal=null; render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } // no file → back to waiting, not "detecting"
 }
 $("upSrc").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; takeFile(f); };
@@ -1275,10 +1296,11 @@ function renderDraw(){
     $("demoReady").disabled = !cur || s.status!=="working" || !!viewKey;
   }
   if(viewKey) title="שלב שהסתיים — לצפייה בלבד"; else if(!act) title="קומה שהסתיימה — לצפייה בלבד";
+  else if(pendingWake) title=HELD;                                // the command that starts the work was not sent: no work is shown
   else if(stuck==="stuck") title=STUCK[1]; else if(stuck==="checking") title=CHECKING[1];
   $("bnTitle").textContent=title; $("bnMeta").textContent=bn.text;
   $("stuckBtn").hidden = stuck!=="stuck";                        // the button takes the place of the progress
-  barBase=bn.base; barEta = stuck==="stuck" || viewing ? null : eta; paintBanner();
+  barBase=bn.base; barEta = stuck==="stuck" || viewing || pendingWake ? null : eta; paintBanner();
   // the note line: Claude's line on a stage that stopped, or what the stage on screen carries
   const nt = stuckNote ? ["", stuckNote] : viewing ? null : note;
   $("actNote").hidden=!nt; $("actNoteK").textContent = nt ? nt[0] : ""; $("actNoteT").textContent = nt ? (nt[0] ? " " : "")+nt[1] : "";

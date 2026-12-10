@@ -6,7 +6,7 @@
 //    missing: ["db"],                                      capabilities that answer null
 //    latency: 30,                                          ms until the store confirms a subscription; or per path:
 //             {"plan2cad/job": 30, cmds: 30, default: 3000}  (a document's path, a collection's path)
-//    sess: "available", sendFail: false, uploadFail: false}
+//    sess: "available", sendFail: false, uploadFail: false, uploadMs: 0}       uploadMs: how long an upload takes
 // The test drives it through window.__fake: write(path, data) / merge(path, patch) / remove(path) act as the session does.
 // update() behaves as the real store does: it needs the document to exist, merges nested objects recursively, and replaces
 // arrays, plain values and null whole (a nested field written by hand is never removed by a later update).
@@ -51,7 +51,8 @@
     list: col => [...docs.keys()].filter(p => parent(p) === col).sort().map(p => Object.assign({id: last(p)}, clone(docs.get(p))))};
   const ns = {
     db: {doc: docRef, collection: colRef},
-    assets: {upload: async f => { if (fake.uploadFail) throw {code: "unavailable", message: "upload failed"}; fake.uploads++; return {id: "asset" + fake.uploads, url: "data:,", sizeBytes: f.size, contentType: f.type}; }},
+    assets: {upload: async f => { if (cfg.uploadMs) await new Promise(r => setTimeout(r, cfg.uploadMs));
+      if (fake.uploadFail) throw {code: "unavailable", message: "upload failed"}; fake.uploads++; return {id: "asset" + fake.uploads, url: "data:,", sizeBytes: f.size, contentType: f.type}; }},
     comments: {canSendToClaude: async () => fake.sess, anchorFor: async () => ({path: "act", x: 0, y: 0}),
       sendToClaude: async ({text}) => { if (fake.sendFail) throw {code: "consent_required", message: "no gesture"}; fake.sent.push(text); return {threadId: "t" + fake.sent.length, commentId: "c" + fake.sent.length}; }},
   };

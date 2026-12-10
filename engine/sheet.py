@@ -11,9 +11,12 @@ usage: python sheet.py prep  <file> <job> [--rot=0|90|180|270]
        python sheet.py write <job> [--prev=<job.json>] [--out=<job>/out/<cmd_id>.json] [--result=TEXT]
        python sheet.py crop  <job> <plan id>
 
-prep  -> <job>/sheet/page_<n>.jpg      the page at full resolution (a PDF page is rendered at 200 dpi, long side <= 9000 px)
+prep  -> <job>/sheet/page_<n>.jpg      the page at full resolution (a PDF page is rendered at 200 dpi; a page is kept at up to
+                                       50 megapixels — a permit sheet is a long strip, so the limit is on the area, not on a side)
          <job>/sheet/view_<n>.jpg      the same page, long side <= 2400 px: the image the tool shows; every px below is in it
          <job>/sheet/overview_<n>.jpg  the view with a labelled grid (the image Claude reads)
+         <job>/sheet/tile_<n>_<i>.jpg  only for a long, narrow page or a small one: enlarged, overlapping pieces of the page
+                                       (TILE lines), their grid labelled in the same view pixels — the drawings are read on them
          <job>/sheet/pages.json
 zoom  -> an enlarged crop of the full-resolution page (to read a title), grid labelled in view pixels
 write -> reads <job>/sheet/sheet.json, checks it, draws <job>/sheet/check_<n>.jpg (CHECK lines), and writes the update of
@@ -30,6 +33,7 @@ sheet.json (the reading, pixels of view_<n>.jpg):
               "page": 1, "px": [x0, y0, x1, y1]}, ...]}
   plans in the order they are drawn, lowest floor first. "other" (title block, details, legends) is dropped."""
 import json
+import math
 import os
 import sys
 
@@ -39,7 +43,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 KINDS = ("plan", "section", "elevation", "other")
 DEFAULT_NAME = {"plan": "תוכנית", "section": "חתך", "elevation": "חזית"}
-VIEW_SIDE, FULL_SIDE, PDF_DPI, MAX_PAGES = 2400, 9000, 200, 12
+VIEW_SIDE, PDF_DPI, MAX_PAGES = 2400, 200, 12
+FULL_PIXELS, FULL_SIDE = 50_000_000, 30000   # the full-resolution page: by area — a strip of 25000 x 2000 px keeps its detail
+Image.MAX_IMAGE_PIXELS = 400_000_000         # a scanned strip is larger than PIL's default guard; it is reduced right after loading
+TILE_FROM, SMALL_SIDE, TILE_ASPECT, TILE_SIDE = 2.6, 1500, 1.8, 2000   # when a page is read on enlarged tiles, and their shape
+LOW_RES = 600      # px across a plan in the file: below it the written dimensions cannot be read
 MIN_SIDE = 0.02    # of the page's long side: anything smaller is not a drawing
 OUTSIDE = 0.05     # a frame may leave the page by this share of its own size (a hand-drawn frame is not exact)
 MARGIN = 0.04      # added around a plan's frame when it is cropped
@@ -64,6 +72,12 @@ def _is_pdf(path):
         return f.read(5) == b"%PDF-"
 
 
+def _full_scale(w, h, base=1.0):
+    """how much a page of w x h (points for a PDF with base = dpi/72, pixels for an image) is scaled to its full-resolution
+    image: never above `base`, and within the limits on the area and on the long side"""
+    return min(base, FULL_SIDE / max(w, h), math.sqrt(FULL_PIXELS / (w * h)))
+
+
 def _pages(path):
     """the pages of the file as RGB images at full resolution, and how many pages were left out"""
     if _is_pdf(path):
@@ -73,9 +87,40 @@ def _pages(path):
         for i in range(min(len(pdf), MAX_PAGES)):
             page = pdf[i]
             w, h = page.get_size()  # points
-            out.append(page.render(scale=min(PDF_DPI / 72, FULL_SIDE / max(w, h))).to_pil().convert("RGB"))
+            out.append(page.render(scale=_full_scale(w, h, PDF_DPI / 72)).to_pil().convert("RGB"))
         return out, max(0, len(pdf) - MAX_PAGES)
-    return [ImageOps.exif_transpose(Image.open(path)).convert("RGB")], 0
+    im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    s = _full_scale(*im.size)
+    if s < 1:
+        im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+    return [im], 0
+
+
+def _tiles(job, n, full, v, s):
+    """A long, narrow page (a permit strip) or a small one cannot be read on one overview: enlarged, overlapping pieces of it,
+    cut from the full-resolution page, with the grid labelled in view pixels. -> [{"i", "px": view box, "file"}]"""
+    import read_plan as rp
+    W, H = v.size
+    wide = W >= H
+    L, S = (W, H) if wide else (H, W)
+    if L / S <= TILE_FROM and L >= SMALL_SIDE:
+        return []
+    tl = L if L / S <= TILE_FROM else min(L, round(S * TILE_ASPECT))   # a tile's length along the long side, view px
+    cnt = 1 if tl >= L else math.ceil((L - tl) / (tl * 0.85)) + 1      # neighbours share at least 15%: a drawing cut by one is whole in the next
+    step = (L - tl) / (cnt - 1) if cnt > 1 else 0
+    out = []
+    for i in range(cnt):
+        a = round(i * step); b = min(L, a + tl)
+        box = [a, 0, b, S] if wide else [0, a, S, b]
+        k = min(6.0, TILE_SIDE / max(b - a, S))
+        k = int(k) if k >= 1 else k
+        c = full.crop(tuple(round(x / s) for x in box)).resize((round((box[2] - box[0]) * k), round((box[3] - box[1]) * k)), Image.LANCZOS)
+        g = 10 if k >= 4 else 25 if k >= 2 else 50
+        c = rp.grid(c, step=g, label_every=50 if g == 10 else 100, scale=k, x0=box[0], y0=box[1])
+        f = os.path.join(_sd(job), f"tile_{n}_{i + 1}.jpg")
+        c.save(f, quality=88)
+        out.append({"i": i + 1, "px": box, "file": f})
+    return out
 
 
 def prep(path, job, rot=0):
@@ -91,7 +136,8 @@ def prep(path, job, rot=0):
         v = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS) if s < 1 else im
         v.save(os.path.join(sd, f"view_{n}.jpg"), quality=88)
         rp.grid(v, step=50, label_every=100, scale=1.0).save(os.path.join(sd, f"overview_{n}.jpg"), quality=88)
-        P.append({"n": n, "w": v.width, "h": v.height, "full_w": im.width, "full_h": im.height, "scale": round(v.width / im.width, 6)})
+        sc = v.width / im.width
+        P.append({"n": n, "w": v.width, "h": v.height, "full_w": im.width, "full_h": im.height, "scale": round(sc, 6), "tiles": _tiles(job, n, im, v, sc)})
     doc = {"file": os.path.abspath(path), "rot": rot, "pages": P, "skipped_pages": skipped}
     _dump(doc, os.path.join(sd, "pages.json"))
     return doc
@@ -156,6 +202,11 @@ def check_reading(doc, pages):
         rec = {"id": f"{kind[0]}{counts[kind]}", "kind": kind, "name": name, "page": pg["n"], "px": box}
         if kind == "plan":
             rec["n"] = counts["plan"]
+            across = max(box[2] - box[0], box[3] - box[1]) / (pg.get("scale") or 1)   # in the file's own pixels
+            if across < LOW_RES:
+                rec["lowres"] = True
+                W.append(f"{tag}: the plan is only {round(across)} px across in the file — too small to read its written dimensions; "
+                         f"a scan at a higher resolution is needed")
         items.append(rec)
     P = [x for x in items if x["kind"] == "plan"]
     for a in range(len(P)):
@@ -255,6 +306,8 @@ def main(argv):
         d = prep(pos[1], pos[2], int(s("rot") or 0))
         for p in d["pages"]:
             print("PAGE", p["n"], f"view {p['w']}x{p['h']}", f"full {p['full_w']}x{p['full_h']}", os.path.join(pos[2], "sheet", f"overview_{p['n']}.jpg"))
+            for t in p["tiles"]:
+                print("TILE", p["n"], t["i"], f"view x {t['px'][0]}-{t['px'][2]} y {t['px'][1]}-{t['px'][3]}", t["file"])
         if d["skipped_pages"]:
             print("WARN", f"{d['skipped_pages']} pages after page {MAX_PAGES} were left out")
     elif cmd == "zoom" and len(pos) == 7:

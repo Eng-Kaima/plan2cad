@@ -576,10 +576,12 @@ def test_tool_state_is_what_the_page_shows():
     plan = lambda n: {"id": f"p{n}", "kind": "plan", "name": f"קומה {n}", "page": 1, "px": [0, 0, 10, 10], "n": n}
     SEC = {"id": "s1", "kind": "section", "name": "חתך A-A", "page": 1, "px": [0, 0, 10, 10]}
     sheet = lambda items, **kw: {"status": "ready", "rev": 1, "pages": [{"n": 1, "w": 100, "h": 100}], "items": items, "selected": None, **kw}
-    SRC = {"assetId": "a", "name": "sheet.pdf"}
+    SRC = {"assetId": "a", "name": "sheet.pdf", "sentAt": "2026-12-09T12:00:00Z"}
     # step 1 — the file, then the plans found in it
     r = T.view({"step": "upload"}); assert r["verdict"] == "waiting_client" and not r["approve_open"]          # no file: the tool waits for one
     r = T.view({"step": "upload", "source": SRC}); assert r["verdict"] == "busy" and r["stage"] == "sheet"      # a file, not read yet
+    r = T.view({"step": "upload", "source": {**SRC, "sentAt": None}})
+    assert r["verdict"] == "waiting_client" and r["shows"] == "הקובץ הועלה" and not r["approve_open"] and "sentAt" in r["fix"]   # Claude was never told: the tool waits for "שלח ל-Claude"
     r = T.view({"source": SRC, "sheet": sheet([plan(1), plan(2), SEC])})
     assert r["approve_open"] and r["verdict"] == "waiting_approval" and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"   # the client marks what to draw
     r = T.view({"source": SRC, "sheet": sheet([plan(1)])}); assert r["approve_open"] and r["shows"] == "בקובץ נמצאה תוכנית אחת"
@@ -708,6 +710,21 @@ def test_sheet_pages_reading_and_crop():
     # a file with no plan is not an error — the tool tells the client
     put([{"kind": "section", "name": "חתך", "px": sec}])
     u3 = SH.write(J)["sheet"]; assert [i["kind"] for i in u3["items"]] == ["section"] and "no floor plan" in u3["note"]
+    # a permit sheet is a long strip: it is read on enlarged, overlapping tiles whose grid is in view pixels,
+    # and the full-resolution page is limited by its area, not by its long side
+    strip = Image.new("RGB", (6000, 1000), "white"); strip.paste(a2.resize((800, 780)), (2600, 100)); sp = os.path.join(d, "strip.png"); strip.save(sp)
+    J3 = os.path.join(d, "job3"); PS = SH.prep(sp, J3)["pages"][0]; T = PS["tiles"]
+    assert (PS["w"], PS["h"], PS["full_w"]) == (2400, 400, 6000) and len(T) >= 3 and T[0]["px"] == [0, 0, 720, 400] and T[-1]["px"][2] == 2400, T
+    assert all(T[i]["px"][2] - T[i + 1]["px"][0] >= 100 for i in range(len(T) - 1))                    # neighbours overlap: a drawing cut by one is whole in the next
+    assert all(os.path.exists(t["file"]) for t in T) and Image.open(T[0]["file"]).size == (1440, 800)   # enlarged from the full-resolution page
+    assert P[0]["tiles"] == [] and P2[0]["tiles"] == []                                                 # an ordinary sheet is read on its overview
+    assert abs(SH._full_scale(11339, 850, 200 / 72) - 2.278) < 0.01 and SH._full_scale(2384, 1684, 200 / 72) == 200 / 72   # a strip PDF keeps ~164 dpi; A1 the full 200
+    assert SH._full_scale(14000, 2400) == 1.0 and SH._full_scale(47244, 3543) < 0.56                    # a scanned strip stays whole up to 50 megapixels
+    # a plan too small in the file for its written dimensions to be read is flagged for the client
+    json.dump({"items": [{"kind": "plan", "name": "א", "page": 1, "px": [1040, 40, 1360, 352]}, {"kind": "plan", "name": "ב", "page": 1, "px": [1500, 40, 1700, 240]}]},
+              open(os.path.join(J3, "sheet", "sheet.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    u4 = SH.write(J3)["sheet"]
+    assert [i.get("lowres", False) for i in u4["items"]] == [False, True] and "items[1]" in u4["note"] and "higher resolution" in u4["note"], u4["note"]
     # a file with one plan keeps the plain file names of the drive (work_v1.dxf), as before there were floors
     put([{"kind": "plan", "name": "", "px": fa}]); SH.write(J); SH.crop(J, "p1")
     fl = json.load(open(os.path.join(J, "p1", "floor.json"), encoding="utf-8")); assert (fl["n"], fl["work_kind"], fl["final_kind"]) == (1, "work", "final"), fl

@@ -17,7 +17,7 @@ const T0 = Date.UTC(2026, 11, 9, 12, 0, 0), ago = s => new Date(T0 - s * 1000).t
 // the store: one job, a floor per marked plan, 15 categories per floor
 const V = [[0, 0], [1240, 0], [1240, 520], [1050, 710], [600, 712], [560, 980], [0, 980]];
 const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "upload"};
-const SRC = {assetId: "a0", name: "sheet_A1.pdf", type: "application/pdf", at: ago(60)};
+const SRC = {assetId: "a0", name: "sheet_A1.pdf", type: "application/pdf", at: ago(60), sentAt: ago(60)};   // sentAt: Claude was told about the file
 const plan = (n, name, px) => ({id: "p" + n, kind: "plan", name, page: 1, px, n});
 const SEC = {id: "s1", kind: "section", name: "חתך A-A", page: 1, px: [160, 1000, 1100, 1500]};
 const SHEET3 = {status: "ready", rev: 1, pages: [{n: 1, w: 2400, h: 1680}], note: "", selected: null, confirmedAt: null,
@@ -136,7 +136,11 @@ const scenarios = {
     await p.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await p.clock.runFor(300);
     let s = await ui(p); const st = await sent(p), cmds = await fake(p, "list", "cmds"), job = await fake(p, "read", "plan2cad/job");
     check("uploaded → the file is read, Claude woken", s.act === "מזהה את התוכניות בקובץ…" && !s.upload && s.file === "plan.png" && st.length === 1 && /: source /.test(st[0]) && cmds.length === 1 && cmds[0].cmd === "source", {s, st, cmds});
-    check("the job holds the file", job.source.assetId === "asset1" && job.sheet === null && job.step === "upload", job);
+    check("the job holds the file, and that Claude was told", job.source.assetId === "asset1" && !!job.source.sentAt && job.sheet === null && job.step === "upload", job);
+    const u = await open(b, {docs: docs(JOB), uploadMs: 5000});   // while the file itself is on its way, nothing is being read yet
+    await u.setInputFiles("#upSrc", {name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.from("x")}); await u.clock.runFor(1000); s = await ui(u);
+    check("uploading is said as uploading", s.act === "מעלה את הקובץ…" && s.file === "big.pdf" && zero(s.bar) && !s.upload && !s.stuck && s.retry === "", s);
+    await u.clock.runFor(8000); s = await ui(u); check("then read, and the progress counts from there", s.act === "מזהה את התוכניות בקובץ…" && !zero(s.bar) && parseFloat(s.bar) < 5, s);
     const q = await open(b, {docs: docs(JOB), uploadFail: true});
     await q.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
     check("failed upload → waiting again, not reading", s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s); return s;
@@ -151,9 +155,28 @@ const scenarios = {
   async refused_send_can_be_sent_again(b) { // the desktop app: choosing a file is not a click, the platform refuses the comment
     const p = await open(b, {docs: docs(JOB), sendFail: true});
     await p.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await p.clock.runFor(300);
-    let s = await ui(p); check("retry row on the upload screen", s.retry === "הקובץ הועלה — לחץ כדי להתחיל את הניתוח" && (await sent(p)).length === 0 && !s.stuck, s);
-    await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#upRetry [data-retry]"); await p.clock.runFor(300); s = await ui(p);
-    check("sent from the button", (await sent(p)).length === 1 && s.retry === "", s); return s;
+    let s = await ui(p), job = await fake(p, "read", "plan2cad/job");
+    check("the file is in, Claude was not told: no work is shown, no progress", s.act === "הקובץ הועלה" && s.file === "plan.png" && zero(s.bar) && s.retry === "לחץ כדי להתחיל את הניתוח"
+      && (await sent(p)).length === 0 && !s.stuck && !s.upload && job.source.sentAt === null, {s, job});
+    await p.clock.runFor(120000); s = await ui(p);
+    check("it waits for the client as long as it takes — never 'stuck'", s.act === "הקובץ הועלה" && zero(s.bar) && !s.stuck && s.retry !== "", s);
+    await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#upRetry [data-retry]"); await p.clock.runFor(300); s = await ui(p); job = await fake(p, "read", "plan2cad/job");
+    check("sent from the button: the reading starts now, and its progress with it", (await sent(p)).length === 1 && s.retry === "" && s.act === "מזהה את התוכניות בקובץ…"
+      && Date.parse(job.source.sentAt) - Date.parse(job.source.at) >= 120000 && parseFloat(s.bar) < 3, {s, job}); return s;
+  },
+  async held_upload_after_a_reload(b) { // the page was loaded again (a phone coming back to the app): the store says Claude was never told
+    const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(5400), sentAt: null}})}); let s = await ui(p); await shot(p, "06b-file-not-sent");
+    check("the same screen as before the reload", s.act === "הקובץ הועלה" && s.retry === "לחץ כדי להתחיל את הניתוח" && !s.stuck && zero(s.bar) && s.file === "sheet_A1.pdf" && !s.upload, s);
+    await p.click("#upRetry [data-retry]"); await p.clock.runFor(300); s = await ui(p); const st = await sent(p), job = await fake(p, "read", "plan2cad/job");
+    check("the button tells Claude", st.length === 1 && /: source /.test(st[0]) && !!job.source.sentAt && s.act === "מזהה את התוכניות בקובץ…" && s.retry === "", {s, st, job}); return s;
+  },
+  async refused_send_shows_no_work(b) { // any command the platform refused: the stage it would start shows no work until it is sent
+    const p = await open(b, {docs: docs(UP3), sendFail: true});
+    await p.click("#cfApprove"); await p.clock.runFor(400); let s = await ui(p);
+    check("no work, no progress on the floor that did not start", s.screen === "draw" && s.act === "ההודעה ל-Claude לא נשלחה" && s.retry === "לחץ כדי לשלוח אותה" && !s.stuck && s.cover === "ההודעה ל-Claude לא נשלחה", s);
+    const w0 = s.bar; await p.clock.runFor(60000); s = await ui(p); check("the bar does not move", s.bar === w0 && !s.stuck, {w0, s});
+    await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#retry [data-retry]"); await p.clock.runFor(300); s = await ui(p);
+    check("sent: the floor is being read", s.act === "מנתח את התמונה…" && s.retry === "" && /plans:confirmed \[p1\]/.test((await sent(p))[0]), s); return s;
   },
   async detecting(b) { // a state the mock-up does not draw: between the upload and the confirmation Claude reads the file
     const p = await open(b, {docs: docs({...JOB, source: SRC}, {}, {}, {[id(50)]: {...working, cmd: "source"}})}); const s = await ui(p); await shot(p, "06-detecting");
@@ -355,7 +378,27 @@ const scenarios = {
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}, {width: 400, height: 800}); await shot(p, "28-phone");
     const w = await p.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll", w <= 400, w);
     const q = await open(b, {docs: docs(UP3)}, {width: 400, height: 800}); await shot(q, "29-phone-plans");
-    const w2 = await q.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll on the confirmation", w2 <= 400, w2); return {w, w2};
+    const w2 = await q.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll on the confirmation", w2 <= 400, w2);
+    const dot = await q.evaluate(() => document.querySelector("#cfSheet .sh-dot").getBoundingClientRect().width); check("the plan numbers can be read on a phone", dot >= 20, dot);
+    // a real phone: 360 px, and Android enlarges a page's text by the system font size — the four steps stay in one row
+    const r = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}, {width: 360, height: 740});
+    await r.addStyleTag({content: "html{font-size:130%}"}); await r.clock.runFor(100); await shot(r, "28b-phone-360-large-text");
+    const hd = await r.evaluate(() => ({h: Math.round(document.querySelector(".topbar-in").getBoundingClientRect().height), w: document.documentElement.scrollWidth,
+      tops: [...document.querySelectorAll(".rail button")].map(x => Math.round(x.getBoundingClientRect().top))}));
+    check("the header is one row on a 360px phone with enlarged text", new Set(hd.tops).size === 1 && hd.h < 76 && hd.w <= 360, hd); return {w, w2, hd};
+  },
+  async long_permit_sheet(b) { // a permit sheet is a long strip: it keeps a height its drawings can be told apart at, and scrolls inside its own box
+    const STRIP = {...SHEET3, pages: [{n: 1, w: 2400, h: 400}], items: [plan(1, "קומת קרקע", [1060, 230, 1240, 395]), plan(2, "קומה א׳", [1060, 30, 1240, 180]),
+      {...SEC, px: [540, 60, 770, 210]}, {id: "e1", kind: "elevation", name: "חזית", page: 1, px: [280, 90, 500, 180]}]};
+    let m;
+    for (const [w, name] of [[400, "31-phone-long-sheet"], [794, "32-long-sheet"]]) {
+      const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: STRIP, sheetViews: ["v1"]})}, {width: w, height: 800}); await shot(p, name);
+      m = await p.evaluate(() => { const box = document.getElementById("cfSheet"), R = e => e.getBoundingClientRect(), bx = R(box), f = R(box.querySelector(".sh-plan .sh-frame"));
+        return {page: document.documentElement.scrollWidth, win: innerWidth, h: Math.round(R(box.querySelector("svg")).height), inner: box.scrollWidth > box.clientWidth,
+          seen: f.left >= bx.left && f.right <= bx.right, dot: Math.round(R(box.querySelector(".sh-dot")).width), labels: [...box.querySelectorAll(".sh-offtx")].map(t => t.style.display)}; });
+      check(`long sheet at ${w}px: readable height, scrolls inside its box, opens on the first plan`, m.page <= m.win && m.h >= 200 && m.inner && m.seen && m.dot >= 20, m);
+    }
+    return m;
   },
   // ---- demo: only with no runtime at all ----
   async demo(b) {
@@ -372,6 +415,7 @@ const FIXING = {status: "fixing", text: null, summary: "x", at: ago(30)};
 const STATES = [
   ["no file", {...JOB}, {}, {}, {}],
   ["reading the file", {...JOB, source: SRC}, {}, {}, open1],
+  ["file uploaded, Claude not told", {...JOB, source: {...SRC, sentAt: null}}, {}, {}, {}],
   ["no plan in the file", {...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}}, {}, {}, {}],
   ["plans to confirm", UP3, {}, {}, {}],
   ["one plan to confirm", {...JOB, source: SRC, sheet: SHEET1}, {}, {}, {}],

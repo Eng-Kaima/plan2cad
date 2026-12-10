@@ -33,7 +33,7 @@ ROLES = [("wall_ext", "קירות חוץ"), ("slab", "רצפות / תקרות"),
          ("dims", "מידות"), ("text", "טקסטים"), ("sections", "סימון חתכים")]
 DONE = ("approved", "self_fixed", "skip")
 # the upload step: what the tool says while no plan is being drawn yet
-U_TXT = {"none": "העלה תמונה או PDF של התוכנית", "detecting": "מזהה את התוכניות בקובץ…",
+U_TXT = {"none": "העלה תמונה או PDF של התוכנית", "held": "הקובץ הועלה", "detecting": "מזהה את התוכניות בקובץ…",
          "empty": "לא נמצאה תוכנית בקובץ — העלה קובץ אחר", "confirmed": "ממשיך לשרטוט…"}
 # stage 0 of a floor: a request the page opened and Claude has not answered yet
 O_BUSY = ("analyzing", "update_requested", "comments", "approve_requested", "self_fixed")
@@ -87,7 +87,10 @@ def sheet_state(job):
         return "confirmed"
     if sh.get("items"):
         return "confirm" if plans(job) else "empty"
-    return "detecting" if job.get("source") else "none"
+    src = job.get("source")
+    if not src:
+        return "none"
+    return "detecting" if src.get("sentAt") else "held"   # held: the file is in and Claude was never told (the platform refused the page's comment)
 
 
 def confirm_question(job):
@@ -168,6 +171,9 @@ def view(job, floors=None, stages=None):
             r.update(shows=confirm_question(job), approve_open=True, verdict="waiting_approval")
         elif st in ("none", "empty"):
             r.update(shows=U_TXT[st], verdict="waiting_client")
+        elif st == "held":   # the tool waits for the client's "שלח ל-Claude"; a session that reads the file anyway marks it first
+            r.update(shows=U_TXT[st], verdict="waiting_client",
+                     fix="אם הסשן קורא את הקובץ בלי הלחיצה (עבודה שהתחילה בשיחה) — כתוב קודם job.source.sentAt=<עכשיו>, אחרת הכלי ממשיך להציג \"שלח ל-Claude\"")
         elif st == "detecting":
             r.update(shows=U_TXT[st], verdict="busy",
                      fix="אין job.sheet — הרץ sheet.py write ושלח את ה-job_file שלו למסד (update של plan2cad/job, file_path), או דווח שגיאה")
