@@ -586,6 +586,13 @@ def test_tool_state_is_what_the_page_shows():
     assert r["approve_open"] and r["verdict"] == "waiting_approval" and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"   # the client marks what to draw
     r = T.view({"source": SRC, "sheet": sheet([plan(1)])}); assert r["approve_open"] and r["shows"] == "בקובץ נמצאה תוכנית אחת"
     r = T.view({"source": SRC, "sheet": sheet([SEC])}); assert not r["approve_open"] and r["verdict"] == "waiting_client"   # a section only: another file
+    bad = lambda n: {**plan(n), "unreadable": True}   # no written dimension can be read: shown, never a floor
+    r = T.view({"source": SRC, "sheet": sheet([plan(1), bad(2)])}); assert r["approve_open"] and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"
+    r = T.view({"source": SRC, "sheet": sheet([bad(1), bad(2), SEC])})
+    assert not r["approve_open"] and r["verdict"] == "waiting_client" and r["shows"] == "המידות בקובץ לא קריאות — העלה סריקה איכותית יותר"
+    r = T.view({"step": "draw", "source": SRC, "sheet": sheet([plan(1), bad(2), plan(3)], status="confirmed", selected=["p1", "p2", "p3"])}, {"p1": {"step": "draw", "outline": {"vertices": V, "status": "final"}}},
+               {"p1": {k: {"status": "approved"} for k, _ in T.ROLES}})
+    assert r["floor"] == "p3", r                                                                               # an unreadable plan is skipped even if it was marked by hand
     r = T.view({"step": "upload", "source": SRC, "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])})
     assert r["verdict"] == "inconsistent" and "job.step" in r["fix"]                                            # confirmed, the step never moved
     assert T.view({"step": "trace", "source": SRC})["step"] == "upload"                                         # a step this version does not know
@@ -674,7 +681,7 @@ def test_sheet_pages_reading_and_crop():
     s = P[0]["scale"]; fa = [round(v * s) for v in (400, 300, 400 + a2.width, 300 + a2.height)]; fb = [round(v * s) for v in (3200, 300, 3200 + b2.width, 300 + b2.height)]
     sec = [200, 1300, 900, 1600]
     put = lambda items: json.dump({"items": items}, open(os.path.join(J, "sheet", "sheet.json"), "w", encoding="utf-8"), ensure_ascii=False)
-    put([{"kind": "plan", "name": "קומת קרקע", "page": 1, "px": fa}, {"kind": "plan", "name": "", "page": 1, "px": fb},
+    put([{"kind": "plan", "name": "קומת קרקע", "page": 1, "px": fa, "dims": "ok"}, {"kind": "plan", "name": "", "page": 1, "px": fb, "dims": "ok"},
          {"kind": "section", "name": "חתך A-A", "page": 1, "px": sec}, {"kind": "other", "name": "כותרת", "page": 1, "px": [2000, 1500, 2390, 1670]}])
     out = os.path.join(J, "out", "c1.json")
     u = SH.write(J, out=out, result="r")["sheet"]
@@ -690,7 +697,7 @@ def test_sheet_pages_reading_and_crop():
     fl = json.load(open(os.path.join(J, "p2", "floor.json"), encoding="utf-8")); assert fl["n"] == 2 and fl["name"] == "תוכנית 2"
     assert (fl["work_kind"], fl["final_kind"]) == ("work_2", "final_2")                                  # several plans: the floor's number is in its file names
     read_plan.prep(src, os.path.join(J, "p2")); assert os.path.exists(os.path.join(J, "p2", "overview.jpg"))
-    assert Image.open(SH.zoom(J, 1, fa[0], fa[1], fa[0] + 200, fa[1] + 100)).size == (600, 300)
+    assert Image.open(SH.zoom(J, 1, fa[0], fa[1], fa[0] + 200, fa[1] + 100, k=3)).size == (600, 300)
     try: SH.crop(J, "s1"); assert False, "a section is not cropped"
     except SystemExit: pass
     # a second detection (the client wrote in the chat): rev advances and an earlier selection is replaced
@@ -701,11 +708,12 @@ def test_sheet_pages_reading_and_crop():
         put(items)
         try: SH.write(J); return False
         except SystemExit as e: return "ERROR" in str(e)
-    assert bad([{"kind": "plan", "name": "a", "px": fa}, {"kind": "plan", "name": "b", "px": [fa[0] + 20, fa[1] + 10, fa[2] + 20, fa[3] + 10]}])  # one plan framed twice
-    assert bad([{"kind": "plan", "name": "a", "px": [2300, 100, 3300, 900]}])   # leaves the page
-    assert bad([{"kind": "plan", "name": "a", "px": [100, 100, 120, 130]}])     # too small to be a drawing
+    assert bad([{"kind": "plan", "name": "a", "px": fa, "dims": "ok"}, {"kind": "plan", "name": "b", "px": [fa[0] + 20, fa[1] + 10, fa[2] + 20, fa[3] + 10], "dims": "ok"}])  # one plan framed twice
+    assert bad([{"kind": "plan", "name": "a", "px": [2300, 100, 3300, 900], "dims": "ok"}])   # leaves the page
+    assert bad([{"kind": "plan", "name": "a", "px": [100, 100, 120, 130], "dims": "ok"}])     # too small to be a drawing
     assert bad([{"kind": "floor", "name": "a", "px": fa}])                      # a kind the tool does not know
-    assert bad([{"kind": "plan", "name": "a", "page": 3, "px": fa}])            # a page the file does not have
+    assert bad([{"kind": "plan", "name": "a", "page": 3, "px": fa, "dims": "ok"}])            # a page the file does not have
+    assert bad([{"kind": "plan", "name": "a", "px": fa}])                       # nobody looked whether the dimensions can be read
     assert json.load(open(os.path.join(J, "sheet", "sheet_update.json"), encoding="utf-8"))["sheet"]["rev"] == 2
     # a file with no plan is not an error — the tool tells the client
     put([{"kind": "section", "name": "חתך", "px": sec}])
@@ -721,12 +729,22 @@ def test_sheet_pages_reading_and_crop():
     assert abs(SH._full_scale(11339, 850, 200 / 72) - 2.278) < 0.01 and SH._full_scale(2384, 1684, 200 / 72) == 200 / 72   # a strip PDF keeps ~164 dpi; A1 the full 200
     assert SH._full_scale(14000, 2400) == 1.0 and SH._full_scale(47244, 3543) < 0.56                    # a scanned strip stays whole up to 50 megapixels
     # a plan too small in the file for its written dimensions to be read is flagged for the client
-    json.dump({"items": [{"kind": "plan", "name": "א", "page": 1, "px": [1040, 40, 1360, 352]}, {"kind": "plan", "name": "ב", "page": 1, "px": [1500, 40, 1700, 240]}]},
-              open(os.path.join(J3, "sheet", "sheet.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    # The engine takes the scale and the outline from the written dimensions alone. The script points at a plan that is small
+    # in the file ("lowres"); whoever read the sheet zoomed in and decided whether its dimensions can be read. A plan that
+    # cannot be read is kept, marked "unreadable" — the tool shows it and does not let it be marked — and is never cropped.
+    put3 = lambda items: json.dump({"items": items}, open(os.path.join(J3, "sheet", "sheet.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    put3([{"kind": "plan", "name": "א", "page": 1, "px": [1040, 40, 1360, 352], "dims": "ok"}, {"kind": "plan", "name": "ב", "page": 1, "px": [1500, 40, 1700, 240], "dims": "unreadable"},
+          {"kind": "plan", "name": "ג", "page": 1, "px": [1800, 40, 2000, 240], "dims": "ok"}])
     u4 = SH.write(J3)["sheet"]
-    assert [i.get("lowres", False) for i in u4["items"]] == [False, True] and "items[1]" in u4["note"] and "higher resolution" in u4["note"], u4["note"]
+    assert [(i["id"], i.get("lowres", False), i.get("unreadable", False)) for i in u4["items"]] == [("p1", False, False), ("p2", True, True), ("p3", True, False)], u4["items"]
+    assert "items[1]" in u4["note"] and "higher resolution" in u4["note"], u4["note"]
+    try: SH.crop(J3, "p2"); assert False, "an unreadable plan is not cropped"
+    except SystemExit: pass
+    put3([{"kind": "plan", "name": "ב", "page": 1, "px": [1500, 40, 1700, 240], "dims": "unreadable"}])
+    assert "no plan in the file can be read" in SH.write(J3)["sheet"]["note"]
+    inf = {}; z = SH.zoom(J3, 1, 1500, 40, 1700, 240, info=inf); assert inf["k"] == 6 and not inf["real"] and Image.open(z).size == (1200, 1200), inf   # 200 view px = 500 file px, shown at 1200
     # a file with one plan keeps the plain file names of the drive (work_v1.dxf), as before there were floors
-    put([{"kind": "plan", "name": "", "px": fa}]); SH.write(J); SH.crop(J, "p1")
+    put([{"kind": "plan", "name": "", "px": fa, "dims": "ok"}]); SH.write(J); SH.crop(J, "p1")
     fl = json.load(open(os.path.join(J, "p1", "floor.json"), encoding="utf-8")); assert (fl["n"], fl["work_kind"], fl["final_kind"]) == (1, "work", "final"), fl
 
 

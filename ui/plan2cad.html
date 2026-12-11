@@ -343,6 +343,8 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .sh-num{fill:#FFFFFF;font-weight:700;text-anchor:middle;dominant-baseline:central;font-family:var(--f-body)}
 .sh-plan.off .sh-frame{stroke:#94A3B8}
 .sh-plan.off .sh-dot{fill:#94A3B8}
+.sh-plan.bad .sh-frame{stroke:#D97706;stroke-dasharray:3 4}
+.sh-plan.bad .sh-dot{fill:#D97706}
 .sh-off{fill:none;stroke:#94A3B8;stroke-width:1.5;stroke-dasharray:4 5;vector-effect:non-scaling-stroke}
 .sh-offtx{fill:#475569;text-anchor:middle;font-family:var(--f-body);paint-order:stroke;stroke:#FFFFFF}
 .ask{border:1px solid var(--accent);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:12px;background:color-mix(in srgb,var(--accent) 6%,var(--sheet))}
@@ -351,6 +353,8 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .pick{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;flex:1 1 150px;min-height:44px;min-width:0;background:var(--sheet);cursor:pointer}
 .pick input{width:18px;height:18px;accent-color:var(--accent);flex:none;margin:0}
 .pick.off{border-style:dashed;color:var(--muted);background:var(--paper);cursor:default}
+.pick.bad{flex-basis:100%;border-color:var(--warn);background:var(--note-bg)}
+.pick.bad b{color:var(--note-ink)}
 /* floor tabs */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .tab{font:inherit;font-size:.93rem;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--sheet);color:var(--ink);cursor:pointer;display:flex;gap:8px;align-items:center}
@@ -661,7 +665,10 @@ const floorRef = fid => db.doc("plan2cad/job/floors/"+fid);
 const stRef = (fid,k) => db.collection("plan2cad/job/floors/"+fid+"/stages").doc(k);
 const aid = v => typeof v==="string" ? v.replace(/[^\w.-]/g,"") : null;   // an asset id from the store joins a URL: only an id's own characters are kept
 
-const plans = () => (job.sheet?.items||[]).filter(i=>i.kind==="plan");
+const allPlans = () => (job.sheet?.items||[]).filter(i=>i.kind==="plan");
+// the plans that can be drawn. A plan whose written dimensions cannot be read is shown and cannot be marked: the scale and the
+// outline come from the written dimensions alone
+const plans = () => allPlans().filter(i=>!i.unreadable);
 // the floors of this work, in drawing order: the plans the client marked on the confirmation screen
 const floorList = () => { if(demo) return [DEMO_FLOOR]; const sel=job.sheet?.selected;
   return plans().filter(p=>!sel || sel.includes(p.id)).map((p,i)=>({id:p.id, n:p.n||i+1, name:p.name||("תוכנית "+(i+1))})); };
@@ -810,12 +817,12 @@ function uploadState(){
   if(!live && !demo) return "connecting";
   const sh=job.sheet;
   if(sh?.status==="confirmed") return "confirmed";                  // the step moves on in the same write; a job left here is work Claude is asked to check
-  if(sh?.items?.length) return sh.items.some(i=>i.kind==="plan") ? "confirm" : "empty";
+  if(sh?.items?.length) return plans().length ? "confirm" : allPlans().length ? "unreadable" : "empty";   // unreadable: plans were found, none can be drawn
   if(srcLocal) return "uploading";
   if(!job.source) return "none";                                    // no file yet: waiting, nothing is working
   return job.source.sentAt ? "detecting" : "held";                  // held: the file is in, and Claude was not told — nothing works until the client sends
 }
-const U_TXT={none:"העלה תמונה או PDF של התוכנית", uploading:"מעלה את הקובץ…", held:"הקובץ הועלה", detecting:"מזהה את התוכניות בקובץ…", empty:"לא נמצאה תוכנית בקובץ — העלה קובץ אחר", confirmed:"ממשיך לשרטוט…"};
+const U_TXT={none:"העלה תמונה או PDF של התוכנית", uploading:"מעלה את הקובץ…", held:"הקובץ הועלה", detecting:"מזהה את התוכניות בקובץ…", unreadable:"המידות בקובץ לא קריאות — העלה סריקה איכותית יותר", empty:"לא נמצאה תוכנית בקובץ — העלה קובץ אחר", confirmed:"ממשיך לשרטוט…"};
 const HELD="ההודעה ל-Claude לא נשלחה";                              // a command the platform refused: the screen shows no work and no progress until it is sent
 // the upload was announced to Claude (the first time, or from the retry button): from this moment the file is being read
 function markSent(){ if(job.source && !job.source.sentAt && !job.sheet?.items?.length) saveJob({source:{...job.source, sentAt:new Date().toISOString()}}); }
@@ -872,7 +879,7 @@ function selection(){ const P=plans(), sig=(job.sheet?.rev||0)+":"+P.map(p=>p.id
   return P.filter(p=>pick.ids.has(p.id)); }
 function renderUpload(){
   if(visStep()!=="upload") return;
-  const st=uploadState(), stuck = stuckShown = curStuck(), conf = st==="confirm";
+  const st=uploadState(), stuck = stuckShown = curStuck(), conf = st==="confirm" || st==="unreadable";   // what was found is shown also when nothing of it can be drawn
   $("upZone").hidden=conf; $("cfZone").hidden=!conf;
   if(conf){ renderConfirm(); return; }
   const busy = st==="detecting" || st==="confirmed", canUp = st==="none" || st==="empty", has = busy || st==="uploading" || st==="held";
@@ -886,13 +893,13 @@ function renderUpload(){
   $("upConn").textContent = st==="connecting" ? "" : st==="none" && t==="Claude מחובר" ? t+" · ממתין לקובץ" : t;
 }
 function renderConfirm(){
-  const sh=job.sheet, P=plans(), others=sh.items.filter(i=>i.kind==="section"||i.kind==="elevation"), sel=selection(), many=P.length>1;
+  const sh=job.sheet, A=allPlans(), P=plans(), others=sh.items.filter(i=>i.kind==="section"||i.kind==="elevation"), sel=selection(), many=A.length>1;
   $("cfTitle").textContent = many ? "הגיליון שהועלה" : "הקובץ שהועלה"; $("cfFile").textContent = job.source?.name ? " · "+job.source.name : "";
-  $("cfQ").textContent = many ? `בגיליון נמצאו ${P.length} תוכניות. מה לשרטט?` : "בקובץ נמצאה תוכנית אחת";
-  const sig=pick.sig+"|"+(job.sheetViews||[]).join();
-  if(sig!==cfSig){ cfSig=sig; buildSheet(sh,P,others); buildPicks(P,others); }   // built once per reading: a redraw would take the marks' focus
+  $("cfQ").textContent = !P.length ? U_TXT.unreadable : many ? `בגיליון נמצאו ${A.length} תוכניות. מה לשרטט?` : "בקובץ נמצאה תוכנית אחת";
+  const sig=pick.sig+"|"+A.map(p=>p.id+(p.unreadable?"!":"")).join()+"|"+(job.sheetViews||[]).join();
+  if(sig!==cfSig){ cfSig=sig; buildSheet(sh,A,others); buildPicks(A,others); }   // built once per reading: a redraw would take the marks' focus
   document.querySelectorAll("#cfSheet [data-plan]").forEach(g=>g.classList.toggle("off", !pick.ids.has(g.dataset.plan)));
-  $("cfSub").textContent = !sel.length ? "סמן תוכנית אחת לפחות" : P.length===1 ? "שרטט את התוכנית" : sel.length===1 ? "שרטט את התוכנית המסומנת" : `שרטט את ${sel.length} התוכניות המסומנות`;
+  $("cfSub").textContent = !P.length ? "אין תוכנית שאפשר לשרטט — לחץ \"חזור\" והעלה קובץ אחר" : !sel.length ? "סמן תוכנית אחת לפחות" : A.length===1 ? "שרטט את התוכנית" : sel.length===1 ? "שרטט את התוכנית המסומנת" : `שרטט את ${sel.length} התוכניות המסומנות`;
   $("cfApprove").disabled = !sel.length;
 }
 // the page(s) of the file with a frame on everything that was found: plans numbered, sections and elevations marked as not drawn
@@ -904,7 +911,7 @@ function buildSheet(sh,P,others){
     if(id) add("image",{href:"/_blob/"+id,x:0,y:0,width:pg.w,height:pg.h,preserveAspectRatio:"none"}); else add("rect",{x:0,y:0,width:pg.w,height:pg.h,class:"sh-blank"});
     others.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px; add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-off"});
       const t=add("text",{x:(x0+x1)/2,y:y1,class:"sh-offtx","data-w":x1-x0}); t.textContent=i.name+" · לא נתמך"; });
-    P.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px, g=add("g",{"data-plan":i.id,class:"sh-plan"});
+    P.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px, g=add("g", i.unreadable ? {class:"sh-plan bad"} : {"data-plan":i.id,class:"sh-plan"});
       add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-frame"},g); add("circle",{cx:x0,cy:y0,class:"sh-dot"},g);
       const t=add("text",{x:x0,y:y0,class:"sh-num"},g); t.textContent=i.n; });
     svg.dataset.r=pg.w/pg.h; svg.dataset.w=pg.w; box.appendChild(svg); });
@@ -928,7 +935,9 @@ function focusSheet(){ const box=$("cfSheet"), f=box.querySelector(".sh-plan .sh
 addEventListener("resize", fitSheet);
 function buildPicks(P,others){
   const box=$("cfPicks"); box.innerHTML="";
-  P.forEach(p=>{ const l=document.createElement("label"), c=document.createElement("input"), s=document.createElement("span"), b=document.createElement("b");
+  P.forEach(p=>{ if(p.unreadable){ const d=document.createElement("div"), s=document.createElement("span"), b=document.createElement("b");   // found, and cannot be drawn
+      d.className="pick off bad"; b.textContent=p.n+" · "+(p.name||""); s.append(b," · המידות לא קריאות — נדרשת סריקה איכותית יותר"); d.appendChild(s); box.appendChild(d); return; }
+    const l=document.createElement("label"), c=document.createElement("input"), s=document.createElement("span"), b=document.createElement("b");
     l.className="pick"; c.type="checkbox"; c.id="pick-"+p.id; c.checked=pick.ids.has(p.id);
     c.onchange=()=>{ if(c.checked) pick.ids.add(p.id); else pick.ids.delete(p.id); renderConfirm(); };
     b.textContent=p.n; s.append(b," · "+(p.name||"")); l.append(c,s); box.appendChild(l); });

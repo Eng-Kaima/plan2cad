@@ -7,7 +7,7 @@ confirmation screen by job.sheet, so status and rev are written HERE and never t
 as it is (ArtifactData update of plan2cad/job, file_path).
 
 usage: python sheet.py prep  <file> <job> [--rot=0|90|180|270]
-       python sheet.py zoom  <job> <page> <x0> <y0> <x1> <y1> [--k=3]
+       python sheet.py zoom  <job> <page> <x0> <y0> <x1> <y1> [--k=N]
        python sheet.py write <job> [--prev=<job.json>] [--out=<job>/out/<cmd_id>.json] [--result=TEXT]
        python sheet.py crop  <job> <plan id>
 
@@ -18,7 +18,9 @@ prep  -> <job>/sheet/page_<n>.jpg      the page at full resolution (a PDF page i
          <job>/sheet/tile_<n>_<i>.jpg  only for a long, narrow page or a small one: enlarged, overlapping pieces of the page
                                        (TILE lines), their grid labelled in the same view pixels — the drawings are read on them
          <job>/sheet/pages.json
-zoom  -> an enlarged crop of the full-resolution page (to read a title), grid labelled in view pixels
+zoom  -> an enlarged crop of the full-resolution page, grid labelled in view pixels: to read a title, and to see whether
+         the written dimensions of a plan can be read. Without --k the crop is at the file's own resolution (or larger,
+         for a small crop); the ZOOM line says which — what is seen there is all that stage 0 will have
 write -> reads <job>/sheet/sheet.json, checks it, draws <job>/sheet/check_<n>.jpg (CHECK lines), and writes the update of
          plan2cad/job: {"sheet": {"status": "ready", "rev", "pages", "items", "note", "selected": null, "confirmedAt": null}}
          as <job>/sheet/sheet_update.json and, with --out, as <job>/out/<cmd_id>.job.json, named in the result file as
@@ -30,7 +32,9 @@ crop  -> <job>/<plan id>/src.jpg (the plan with its dimension chains, at full re
 
 sheet.json (the reading, pixels of view_<n>.jpg):
   {"items": [{"kind": "plan" | "section" | "elevation" | "other", "name": "<as written on the sheet>",
-              "page": 1, "px": [x0, y0, x1, y1]}, ...]}
+              "page": 1, "px": [x0, y0, x1, y1], "dims": "ok" | "unreadable"   <- plans only, after a zoom into the plan}, ...]}
+  "dims": "unreadable" — no written dimension of the plan can be read (or it has none). The engine takes the scale and the
+  outline from the written dimensions alone, so such a plan cannot be drawn: the tool shows it and does not let it be marked.
   plans in the order they are drawn, lowest floor first. "other" (title block, details, legends) is dropped."""
 import json
 import math
@@ -147,18 +151,26 @@ def _load_pages(job):
     return json.load(open(os.path.join(job, "sheet", "pages.json"), encoding="utf-8"))["pages"]
 
 
-def zoom(job, page, x0, y0, x1, y1, k=3):
-    """an enlarged crop taken from the full-resolution page; the grid labels are view pixels"""
+def zoom(job, page, x0, y0, x1, y1, k=None, info=None):
+    """an enlarged crop taken from the full-resolution page; the grid labels are view pixels. Without k: the file's own
+    resolution, at least 3x the view and large enough to look at, within 2400 px. info (a dict) gets k and "real" —
+    whether the crop shows the file's own pixels or is enlarged beyond them"""
     import read_plan as rp
     p = next(q for q in _load_pages(job) if q["n"] == int(page))
     x0, y0 = max(0, int(x0)), max(0, int(y0)); x1, y1 = min(p["w"], int(x1)), min(p["h"], int(y1))
     full = Image.open(os.path.join(job, "sheet", f"page_{p['n']}.jpg"))
-    s = p["scale"]
-    c = full.crop((round(x0 / s), round(y0 / s), round(x1 / s), round(y1 / s))).resize(((x1 - x0) * k, (y1 - y0) * k), Image.LANCZOS)
-    c = rp.grid(c, step=10, label_every=50, scale=k, x0=x0, y0=y0)
+    s = p["scale"]; side = max(x1 - x0, y1 - y0, 1)
+    if not k:
+        k = min(max(1 / s, 3, 1200 / side), 2400 / side, 12)
+        k = int(k) if k >= 2 else max(1.0, round(k, 2))
+    c = full.crop((round(x0 / s), round(y0 / s), round(x1 / s), round(y1 / s))).resize((round((x1 - x0) * k), round((y1 - y0) * k)), Image.LANCZOS)
+    g = 10 if k >= 3 else 25 if k >= 1.5 else 50
+    c = rp.grid(c, step=g, label_every=50 if g == 10 else 100, scale=k, x0=x0, y0=y0)
     zd = os.path.join(job, "sheet", "zoom"); os.makedirs(zd, exist_ok=True)
     out = os.path.join(zd, f"p{p['n']}_{x0}_{y0}.jpg")
     c.save(out, quality=90)
+    if info is not None:
+        info.update(k=k, real=k <= 1.05 / s)
     return out
 
 
@@ -194,6 +206,11 @@ def check_reading(doc, pages):
         if x0 < -OUTSIDE * w or y0 < -OUTSIDE * h or x1 > pg["w"] + OUTSIDE * w or y1 > pg["h"] + OUTSIDE * h:
             E.append(f"{tag}: the frame leaves the page ({pg['w']}x{pg['h']} px) — px are pixels of view_{pg['n']}.jpg"); continue
         box = [round(max(0, x0)), round(max(0, y0)), round(min(pg["w"], x1)), round(min(pg["h"], y1))]
+        across = max(box[2] - box[0], box[3] - box[1]) / (pg.get("scale") or 1)   # in the file's own pixels
+        if kind == "plan" and it.get("dims") not in ("ok", "unreadable"):   # the script only points (lowres); whoever sees the image decides
+            E.append(f"{tag}: \"dims\" is missing — zoom into the plan (sheet.py zoom {pg['n']} {' '.join(map(str, box))}) and write \"ok\" when written "
+                     f"dimension values can be read there, \"unreadable\" when none can"
+                     + (f". The plan is only {round(across)} px across in the file" if across < LOW_RES else "")); continue
         counts[kind] += 1
         name = str(it.get("name") or "").strip()
         if not name:
@@ -202,10 +219,11 @@ def check_reading(doc, pages):
         rec = {"id": f"{kind[0]}{counts[kind]}", "kind": kind, "name": name, "page": pg["n"], "px": box}
         if kind == "plan":
             rec["n"] = counts["plan"]
-            across = max(box[2] - box[0], box[3] - box[1]) / (pg.get("scale") or 1)   # in the file's own pixels
             if across < LOW_RES:
                 rec["lowres"] = True
-                W.append(f"{tag}: the plan is only {round(across)} px across in the file — too small to read its written dimensions; "
+            if it["dims"] == "unreadable":
+                rec["unreadable"] = True
+                W.append(f"{tag}: no written dimension can be read — the tool shows the plan and does not let the client mark it; "
                          f"a scan at a higher resolution is needed")
         items.append(rec)
     P = [x for x in items if x["kind"] == "plan"]
@@ -215,6 +233,8 @@ def check_reading(doc, pages):
                 E.append(f"plans {P[a]['id']} and {P[b]['id']} cover the same area — one plan was framed twice, or two frames must be separated")
     if not P and not E:
         W.append("no floor plan was found in the file")
+    elif P and all(x.get("unreadable") for x in P) and not E:
+        W.append("no plan in the file can be read — the tool asks the client for a better scan")
     return items, E, W
 
 
@@ -283,6 +303,8 @@ def crop(job, pid):
     it = next((x for x in items if x["id"] == pid and x["kind"] == "plan"), None)
     if not it:
         raise SystemExit(f"no plan {pid!r} in sheet/sheet_update.json — plans: {[x['id'] for x in items if x['kind'] == 'plan']}")
+    if it.get("unreadable"):
+        raise SystemExit(f"plan {pid!r} is marked unreadable (no written dimension can be read) — it is not drawn")
     p = next(q for q in _load_pages(job) if q["n"] == it["page"])
     x0, y0, x1, y1 = it["px"]; s = p["scale"]
     mx, my = MARGIN * (x1 - x0), MARGIN * (y1 - y0)
@@ -311,7 +333,8 @@ def main(argv):
         if d["skipped_pages"]:
             print("WARN", f"{d['skipped_pages']} pages after page {MAX_PAGES} were left out")
     elif cmd == "zoom" and len(pos) == 7:
-        print(zoom(pos[1], pos[2], *map(float, pos[3:7]), k=int(s("k") or 3)))
+        inf = {}; f = zoom(pos[1], pos[2], *map(float, pos[3:7]), k=float(s("k")) if s("k") else None, info=inf)
+        print("ZOOM", f"k={inf['k']}", "the file's own resolution" if inf["real"] else "ENLARGED beyond the file's resolution — there is no more detail than this", f)
     elif cmd == "write" and len(pos) == 2:
         write(pos[1], prev=s("prev"), out=s("out"), result=s("result"))
     elif cmd == "crop" and len(pos) == 3:

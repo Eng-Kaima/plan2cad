@@ -34,6 +34,7 @@ ROLES = [("wall_ext", "קירות חוץ"), ("slab", "רצפות / תקרות"),
 DONE = ("approved", "self_fixed", "skip")
 # the upload step: what the tool says while no plan is being drawn yet
 U_TXT = {"none": "העלה תמונה או PDF של התוכנית", "held": "הקובץ הועלה", "detecting": "מזהה את התוכניות בקובץ…",
+         "unreadable": "המידות בקובץ לא קריאות — העלה סריקה איכותית יותר",
          "empty": "לא נמצאה תוכנית בקובץ — העלה קובץ אחר", "confirmed": "ממשיך לשרטוט…"}
 # stage 0 of a floor: a request the page opened and Claude has not answered yet
 O_BUSY = ("analyzing", "update_requested", "comments", "approve_requested", "self_fixed")
@@ -70,8 +71,14 @@ def _pos(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
 
 
-def plans(job):
+def all_plans(job):
     return [i for i in (job.get("sheet") or {}).get("items") or [] if i.get("kind") == "plan"]
+
+
+def plans(job):
+    """the plans that can be drawn (ui: plans). A plan whose written dimensions cannot be read is shown and cannot be marked:
+    the engine takes the scale and the outline from the written dimensions alone."""
+    return [i for i in all_plans(job) if not i.get("unreadable")]
 
 
 def picked(job):
@@ -86,7 +93,7 @@ def sheet_state(job):
     if sh.get("status") == "confirmed":
         return "confirmed"
     if sh.get("items"):
-        return "confirm" if plans(job) else "empty"
+        return "confirm" if plans(job) else "unreadable" if all_plans(job) else "empty"
     src = job.get("source")
     if not src:
         return "none"
@@ -94,7 +101,7 @@ def sheet_state(job):
 
 
 def confirm_question(job):
-    n = len(plans(job))
+    n = len(all_plans(job))
     return "בקובץ נמצאה תוכנית אחת" if n == 1 else f"בגיליון נמצאו {n} תוכניות. מה לשרטט?"
 
 
@@ -169,7 +176,7 @@ def view(job, floors=None, stages=None):
         r.update(stage="sheet", status=st)
         if st == "confirm":
             r.update(shows=confirm_question(job), approve_open=True, verdict="waiting_approval")
-        elif st in ("none", "empty"):
+        elif st in ("none", "empty", "unreadable"):
             r.update(shows=U_TXT[st], verdict="waiting_client")
         elif st == "held":   # the tool waits for the client's "שלח ל-Claude"; a session that reads the file anyway marks it first
             r.update(shows=U_TXT[st], verdict="waiting_client",

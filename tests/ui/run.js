@@ -387,6 +387,21 @@ const scenarios = {
       tops: [...document.querySelectorAll(".rail button")].map(x => Math.round(x.getBoundingClientRect().top))}));
     check("the header is one row on a 360px phone with enlarged text", new Set(hd.tops).size === 1 && hd.h < 76 && hd.w <= 360, hd); return {w, w2, hd};
   },
+  async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
+    const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};
+    const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: BAD, sheetViews: ["v1"]})}); let s = await ui(p); await shot(p, "33-plan-unreadable");
+    const dom = () => p.evaluate(() => ({marks: [...document.querySelectorAll("#cfPicks input")].map(c => c.id), labels: [...document.querySelectorAll("#cfPicks .pick")].map(e => e.textContent),
+      frames: [...document.querySelectorAll("#cfSheet .sh-plan")].map(g => (g.dataset.plan || "-") + ":" + g.className.baseVal)}));
+    let d = await dom();
+    check("the plan is listed without a mark, and says why", s.conf && s.act === "בגיליון נמצאו 3 תוכניות. מה לשרטט?" && s.approve && s.sub === "שרטט את 2 התוכניות המסומנות"
+      && d.marks.join() === "pick-p1,pick-p3" && d.labels[1] === "2 · קומה א׳ · המידות לא קריאות — נדרשת סריקה איכותית יותר" && d.frames[1] === "-:sh-plan bad", {s, d});
+    await p.click("#cfApprove"); await p.clock.runFor(300); const job = await fake(p, "read", "plan2cad/job"); s = await ui(p);
+    check("only the readable plans become floors", job.sheet.selected.join() === "p1,p3" && s.tabs.length === 2 && s.tabs.join("|") === "קומת קרקע/בעבודה on|גג/ממתין x", {sel: job.sheet.selected, tabs: s.tabs});
+    const q = await open(b, {docs: docs({...JOB, source: SRC, sheet: {...SHEET3, items: SHEET3.items.map(i => i.kind === "plan" ? {...i, unreadable: true} : i)}, sheetViews: ["v1"]})});
+    s = await ui(q); await shot(q, "34-nothing-readable");
+    check("nothing can be drawn: said, approve closed, the way out is another file", s.conf && s.act === "המידות בקובץ לא קריאות — העלה סריקה איכותית יותר" && !s.approve && s.sub === "אין תוכנית שאפשר לשרטט — לחץ \"חזור\" והעלה קובץ אחר" && !s.stuck, s);
+    await q.click("#cfBack"); await q.clock.runFor(200); s = await ui(q); check("back to the upload", s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s); return s;
+  },
   async long_permit_sheet(b) { // a permit sheet is a long strip: it keeps a height its drawings can be told apart at, and scrolls inside its own box
     const STRIP = {...SHEET3, pages: [{n: 1, w: 2400, h: 400}], items: [plan(1, "קומת קרקע", [1060, 230, 1240, 395]), plan(2, "קומה א׳", [1060, 30, 1240, 180]),
       {...SEC, px: [540, 60, 770, 210]}, {id: "e1", kind: "elevation", name: "חזית", page: 1, px: [280, 90, 500, 180]}]};
@@ -419,6 +434,9 @@ const STATES = [
   ["no plan in the file", {...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}}, {}, {}, {}],
   ["plans to confirm", UP3, {}, {}, {}],
   ["one plan to confirm", {...JOB, source: SRC, sheet: SHEET1}, {}, {}, {}],
+  ["one plan of three unreadable", {...JOB, source: SRC, sheet: {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true} : i)}}, {}, {}, {}],
+  ["no plan can be read", {...JOB, source: SRC, sheet: {...SHEET1, items: SHEET1.items.map(i => ({...i, unreadable: true}))}}, {}, {}, {}],
+  ["second floor after an unreadable plan", DRAW({...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true} : i)}, ["p1", "p3"]), {p1: FINAL, p3: ROOF()}, {p1: approvedTo(15)}, open1],
   ["confirmed, step not moved", {...JOB, source: SRC, sheet: {...SHEET1, status: "confirmed", selected: ["p1"], confirmedAt: ago(5)}}, {}, {}, open1],
   ["floor analysing", DRAW(), {p1: FLOOR()}, {}, open1],
   ["floor without a document", DRAW(), {}, {}, open1],
