@@ -878,6 +878,8 @@ function sessText(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_
 function sessInd(){ const [c,t]=sessText(); [["connDot","connTxt"],["cfDot","cfConn"]].forEach(([d,x])=>{ $(d).className="dot "+c; $(x).textContent=t; }); }
 let upEta=null;
 function paintUpBar(e){ if(e!==undefined) upEta=e; const i=document.querySelector("#upBar i"); if(i) i.style.width = upEta ? Math.round(etaShare(upEta)*1000)/10+"%" : "0"; }
+let upErr=null;   // {name, why}: the last file that did not make it into the tool. Said on the upload screen until another file is chosen — a toast is gone in 2 s, and the screen behind it still speaks of the file before
+const MAX_UP=32*1024*1024;   // the platform's limit for one uploaded file
 let cfSig="", pick=null, fitW=0; // the marks on the confirmation screen, before "מאשר": every plan is marked to begin with; fitW = the width of the box the sheet was last fitted to
 function selection(){ const P=plans(), sig=(job.sheet?.rev||0)+":"+P.map(p=>p.id).join();
   if(!pick || pick.sig!==sig) pick={sig, ids:new Set(P.map(p=>p.id))};
@@ -885,6 +887,7 @@ function selection(){ const P=plans(), sig=(job.sheet?.rev||0)+":"+P.map(p=>p.id
 function renderUpload(){
   if(visStep()!=="upload") return;
   const st=uploadState(), stuck = stuckShown = curStuck(), conf = st==="confirm" || st==="unreadable";   // what was found is shown also when nothing of it can be drawn
+  if(upErr && !["none","empty","uploading","connecting"].includes(st)) upErr=null;   // a file is in: the one that failed before it is no longer the news
   $("upZone").hidden=conf; $("cfZone").hidden=!conf;
   if(conf){ renderConfirm(); return; }
   const busy = st==="detecting" || st==="confirmed", canUp = st==="none" || st==="empty", has = busy || st==="uploading" || st==="held";
@@ -892,7 +895,7 @@ function renderUpload(){
   const src=srcLocal||job.source; $("upFile").hidden=!(has&&src); $("upFile").textContent = src ? src.name : "";
   $("upWrap").hidden=!canUp; $("upSrc").disabled=!canUp; $("upHint").hidden=!canUp;   // nothing is uploaded before the store answered, or while a file is read
   $("upStuck").hidden = stuck!=="stuck";                                              // the button takes the place of the progress
-  const note = stuck==="stuck" ? checkNote() : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
+  const note = stuck==="stuck" ? checkNote() : upErr && st!=="uploading" ? `ההעלאה של ${upErr.name} נכשלה: ${upErr.why}` : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
   paintUpBar(busy && stuck!=="stuck" ? sheetRun(st).eta : null);
   const [c,t]=sessText(); $("upDot").className="dot "+(st==="connecting" ? (linkBad?"bad":"busy") : (busy && stuck!=="stuck") || st==="uploading" ? "busy" : c);
   $("upConn").textContent = st==="connecting" ? "" : st==="none" && t==="Claude מחובר" ? t+" · ממתין לקובץ" : t;
@@ -1107,7 +1110,10 @@ document.addEventListener("click",e=>{ const b=e.target.closest?.("[data-retry]"
 async function takeFile(f){
   if(!f) return;
   if(!live || !["none","empty"].includes(uploadState())) return;       // still connecting, or a file is already being read: nothing is uploaded
-  if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
+  const fail=why=>{ upErr={name:f.name, why}; render(); toast("ההעלאה נכשלה: "+why); };   // said twice: now, and on the screen until another file is chosen
+  upErr=null;
+  if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ fail("אפשר להעלות תמונה או PDF בלבד"); return; }
+  if(f.size>MAX_UP){ fail("הקובץ גדול מ-32MB"); return; }               // refused before the wait, not after it
   if(!assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
   srcLocal={name:f.name,type:f.type}; render();
   let sent=false, lost=false;                                          // inside the browser's gesture when the picker keeps it; refused → the retry button
@@ -1116,7 +1122,7 @@ async function takeFile(f){
   try{ const a=await assets.upload(f), at=new Date().toISOString(); srcLocal=null; pick=null; cfSig="";
     await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at, sentAt:sent?at:null}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
     toast(job.source?.sentAt ? "הקובץ הועלה — מזהה את התוכניות" : "הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל"); }
-  catch(err){ lost=true; srcLocal=null; drop(); render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } // no file → back to waiting, not "detecting" — whenever the refusal of the send arrives
+  catch(err){ lost=true; srcLocal=null; drop(); fail(err.message||err.code||"שגיאה לא ידועה"); } // no file → back to waiting, not "detecting" — whenever the refusal of the send arrives
 }
 $("upSrc").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; takeFile(f); };
 (()=>{ const d=$("drop"), ok=()=>live && ["none","empty"].includes(uploadState());

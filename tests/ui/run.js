@@ -151,7 +151,17 @@ const scenarios = {
     await u.clock.runFor(8000); s = await ui(u); check("then read, and the progress counts from there", s.act === "מזהה את התוכניות בקובץ…" && !zero(s.bar) && parseFloat(s.bar) < 5, s);
     const q = await open(b, {docs: docs(JOB), uploadFail: true});
     await q.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
-    check("failed upload → waiting again, not reading", s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s); return s;
+    check("failed upload → waiting again, not reading", s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s);
+    check("and the screen keeps saying which file failed, and why", s.note === "ההעלאה של plan.png נכשלה: upload failed", s.note);
+    await q.clock.runFor(60000); s = await ui(q); check("the line stays after the toast is gone", s.note === "ההעלאה של plan.png נכשלה: upload failed" && !s.stuck, s);
+    const dropFile = (name, type, bytes) => q.evaluate(([name, type, bytes]) => { const dt = new DataTransfer(); dt.items.add(new File([new ArrayBuffer(bytes)], name, {type}));
+      document.getElementById("drop").dispatchEvent(new DragEvent("drop", {dataTransfer: dt, bubbles: true, cancelable: true})); return window.__fake.uploads; }, [name, type, bytes]);
+    const told = (await sent(q)).length, n0 = await dropFile("huge.pdf", "application/pdf", 33 * 1024 * 1024); await q.clock.runFor(300); s = await ui(q);
+    check("a file over 32MB is refused before the wait: nothing uploaded, Claude not woken", s.note === "ההעלאה של huge.pdf נכשלה: הקובץ גדול מ-32MB" && n0 === 0 && (await sent(q)).length === told && s.upload, {note: s.note, n0, told, upload: s.upload});
+    await dropFile("notes.txt", "text/plain", 10); await q.clock.runFor(300); s = await ui(q);
+    check("a file of another kind is named the same way", s.note === "ההעלאה של notes.txt נכשלה: אפשר להעלות תמונה או PDF בלבד" && s.upload, s.note);
+    await q.evaluate(() => { window.__fake.uploadFail = false; }); await q.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
+    check("the next file that gets in clears the line", s.note === "" && s.act === "מזהה את התוכניות בקובץ…", s); return s;
   },
   async drop_a_file(b) { // "אפשר גם לגרור קובץ לכאן"
     const p = await open(b, {docs: docs(JOB)});
@@ -184,7 +194,9 @@ const scenarios = {
     check("sent once, for the file that is in the store", (await sent(p)).length === 1 && !!job.source.sentAt && s.act === "מזהה את התוכניות בקובץ…" && s.retry === "", {s, job});
     const q = await open(b, {docs: docs(EMPTY), sendFail: true, uploadFail: true});   // the new file never arrives
     await q.setInputFiles("#upSrc", {name: "permit.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
-    check("a file that never arrived leaves nothing to send", s.retry === "" && s.upload && (await sent(q)).length === 0, s); return s;
+    check("a file that never arrived leaves nothing to send", s.retry === "" && s.upload && (await sent(q)).length === 0, s);
+    await shot(q, "38-upload-failed-after-no-plan");
+    check("the verdict on the file before stays, and under it the line names the file that failed", s.act === "לא נמצאה תוכנית בקובץ — העלה קובץ אחר" && s.note === "ההעלאה של permit.jpg נכשלה: upload failed", s); return s;
   },
   async held_upload_after_a_reload(b) { // the page was loaded again (a phone coming back to the app): the store says Claude was never told
     const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(5400), sentAt: null}})}); let s = await ui(p); await shot(p, "06b-file-not-sent");
