@@ -294,6 +294,8 @@ def write(job, prev=None, out=None, result=None):
         print("WARN", w)
     n = sum(1 for x in items if x["kind"] == "plan")
     print("SHEET", "status=ready", f"rev={upd['sheet']['rev']}", f"plans={n}", f"sections_elevations={len(items) - n}", "job_file", jf)   # "other" items are not part of job.sheet
+    if out:
+        print("OUT", out)   # the result file that names the job_file: both were written
     return upd
 
 
