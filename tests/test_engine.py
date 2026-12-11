@@ -726,6 +726,12 @@ def test_sheet_pages_reading_and_crop():
     assert all(T[i]["px"][2] - T[i + 1]["px"][0] >= 100 for i in range(len(T) - 1))                    # neighbours overlap: a drawing cut by one is whole in the next
     assert all(os.path.exists(t["file"]) for t in T) and Image.open(T[0]["file"]).size == (1440, 800)   # enlarged from the full-resolution page
     assert P[0]["tiles"] == [] and P2[0]["tiles"] == []                                                 # an ordinary sheet is read on its overview
+    # a real permit strip is taller in the view (2400 x 560): its tiles are enlarged as well — a factor of 1.98 was once cut to 1,
+    # and a 15360 x 3583 scan was read six times smaller than the file
+    strip2 = Image.new("RGB", (4800, 1120), "white"); sp2 = os.path.join(d, "strip2.png"); strip2.save(sp2)
+    PS2 = SH.prep(sp2, os.path.join(d, "job4"))["pages"][0]; T2 = PS2["tiles"]
+    assert (PS2["w"], PS2["h"]) == (2400, 560) and len(T2) == 3, PS2
+    assert all(Image.open(t["file"]).width >= 1.9 * (t["px"][2] - t["px"][0]) for t in T2), [(t["px"], Image.open(t["file"]).size) for t in T2]
     assert abs(SH._full_scale(11339, 850, 200 / 72) - 2.278) < 0.01 and SH._full_scale(2384, 1684, 200 / 72) == 200 / 72   # a strip PDF keeps ~164 dpi; A1 the full 200
     assert SH._full_scale(14000, 2400) == 1.0 and SH._full_scale(47244, 3543) < 0.56                    # a scanned strip stays whole up to 50 megapixels
     # a plan too small in the file for its written dimensions to be read is flagged for the client

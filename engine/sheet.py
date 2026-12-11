@@ -117,7 +117,7 @@ def _tiles(job, n, full, v, s):
         a = round(i * step); b = min(L, a + tl)
         box = [a, 0, b, S] if wide else [0, a, S, b]
         k = min(6.0, TILE_SIDE / max(b - a, S))
-        k = int(k) if k >= 1 else k
+        k = int(k) if k >= 2 else round(k, 2)   # a whole factor only from 2 up: 1.98 cut to 1 left a real permit strip (2400 x 560 in the view) with tiles that enlarged nothing
         c = full.crop(tuple(round(x / s) for x in box)).resize((round((box[2] - box[0]) * k), round((box[3] - box[1]) * k)), Image.LANCZOS)
         g = 10 if k >= 4 else 25 if k >= 2 else 50
         c = rp.grid(c, step=g, label_every=50 if g == 10 else 100, scale=k, x0=box[0], y0=box[1])
@@ -293,7 +293,7 @@ def write(job, prev=None, out=None, result=None):
     for w in W:
         print("WARN", w)
     n = sum(1 for x in items if x["kind"] == "plan")
-    print("SHEET", "status=ready", f"rev={upd['sheet']['rev']}", f"plans={n}", f"other={len(items) - n}", "job_file", jf)
+    print("SHEET", "status=ready", f"rev={upd['sheet']['rev']}", f"plans={n}", f"sections_elevations={len(items) - n}", "job_file", jf)   # "other" items are not part of job.sheet
     return upd
 
 
