@@ -172,6 +172,20 @@ const scenarios = {
     check("sent from the button: the reading starts now, and its progress with it", (await sent(p)).length === 1 && s.retry === "" && s.act === "מזהה את התוכניות בקובץ…"
       && Date.parse(job.source.sentAt) - Date.parse(job.source.at) >= 120000 && parseFloat(s.bar) < 3, {s, job}); return s;
   },
+  async second_file_after_no_plan(b) { // "no plan in the file", and the client chooses another file on a phone (the send is refused): the new file is said as uploading, and the button waits for it
+    const EMPTY = {...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}};
+    const p = await open(b, {docs: docs(EMPTY), sendFail: true, uploadMs: 5000}); let s = await ui(p);
+    check("the file before had no plan", s.act === "לא נמצאה תוכנית בקובץ — העלה קובץ אחר" && s.upload, s);
+    await p.setInputFiles("#upSrc", {name: "permit.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x")}); await p.clock.runFor(1000); s = await ui(p);
+    check("while the new file is on its way: its name, 'uploading', and nothing to send yet", s.act === "מעלה את הקובץ…" && s.file === "permit.jpg" && s.retry === "" && !s.upload && (await sent(p)).length === 0, s);
+    await p.clock.runFor(8000); s = await ui(p); let job = await fake(p, "read", "plan2cad/job");
+    check("uploaded: the reading of the file before is gone, and the button is offered", s.act === "הקובץ הועלה" && s.retry === "לחץ כדי להתחיל את הניתוח" && job.sheet === null && job.source.name === "permit.jpg" && job.source.sentAt === null, {s, job});
+    await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#upRetry [data-retry]"); await p.clock.runFor(300); s = await ui(p); job = await fake(p, "read", "plan2cad/job");
+    check("sent once, for the file that is in the store", (await sent(p)).length === 1 && !!job.source.sentAt && s.act === "מזהה את התוכניות בקובץ…" && s.retry === "", {s, job});
+    const q = await open(b, {docs: docs(EMPTY), sendFail: true, uploadFail: true});   // the new file never arrives
+    await q.setInputFiles("#upSrc", {name: "permit.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
+    check("a file that never arrived leaves nothing to send", s.retry === "" && s.upload && (await sent(q)).length === 0, s); return s;
+  },
   async held_upload_after_a_reload(b) { // the page was loaded again (a phone coming back to the app): the store says Claude was never told
     const p = await open(b, {docs: docs({...JOB, source: {...SRC, at: ago(5400), sentAt: null}})}); let s = await ui(p); await shot(p, "06b-file-not-sent");
     check("the same screen as before the reload", s.act === "הקובץ הועלה" && s.retry === "לחץ כדי להתחיל את הניתוח" && !s.stuck && zero(s.bar) && s.file === "sheet_A1.pdf" && !s.upload, s);

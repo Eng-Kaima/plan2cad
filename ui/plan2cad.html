@@ -819,10 +819,10 @@ function outlineRun(st){
 let srcLocal=null; // {name,type} of the file chosen in this view, while it uploads
 function uploadState(){
   if(!live && !demo) return "connecting";
+  if(srcLocal) return "uploading";                                  // a file on its way comes first: what was read in the file before it ("no plan found") is no longer the news
   const sh=job.sheet;
   if(sh?.status==="confirmed") return "confirmed";                  // the step moves on in the same write; a job left here is work Claude is asked to check
   if(sh?.items?.length) return plans().length ? "confirm" : allPlans().length ? "unreadable" : "empty";   // unreadable: plans were found, none can be drawn
-  if(srcLocal) return "uploading";
   if(!job.source) return "none";                                    // no file yet: waiting, nothing is working
   return job.source.sentAt ? "detecting" : "held";                  // held: the file is in, and Claude was not told — nothing works until the client sends
 }
@@ -868,7 +868,8 @@ const checkNote = () => { const c=[...cmdDocs].reverse().find(c=>CMD_END.include
 /* ---------- step 1: upload, and the plans found in the file ---------- */
 // what waits for the client's own click to reach Claude: a refused command of this view, or — read from the store, so it
   // survives a reload and shows on every device — an uploaded file that was never announced
-  const heldCmd = () => pendingWake || (live && !srcLocal && uploadState()==="held" ? {cmd:"source"} : null);
+  // While the file itself is still on its way nothing is offered: a "source" sent then reaches Claude before there is a file to read.
+  const heldCmd = () => srcLocal ? null : pendingWake || (live && uploadState()==="held" ? {cmd:"source"} : null);
 function retryRows(){ const h=heldCmd(), t = h ? (h.cmd==="source" ? "לחץ כדי להתחיל את הניתוח" : "לחץ כדי לשלוח אותה") : "";
   [["upRetry","upRetryTxt"],["cfRetry","cfRetryTxt"],["retry","retryTxt"]].forEach(([r,x])=>{ $(r).hidden=!h; $(x).textContent=t; }); }
 function sessText(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_ok")==="1"; }catch(e){}
@@ -1109,12 +1110,13 @@ async function takeFile(f){
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ toast("אפשר להעלות תמונה או PDF בלבד"); return; }
   if(!assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
   srcLocal={name:f.name,type:f.type}; render();
-  let sent=false;                                                      // inside the browser's gesture when the picker keeps it; refused → the retry button
-  wake("source", $("drop")).then(ok=>{ sent=ok; if(ok) markSent(); }); // an answer that comes after the file is saved marks it then
+  let sent=false, lost=false;                                          // inside the browser's gesture when the picker keeps it; refused → the retry button
+  const drop=()=>{ if(pendingWake?.cmd==="source"){ pendingWake=null; render(); } };   // a file that never arrived leaves nothing to send
+  wake("source", $("drop")).then(ok=>{ sent=ok; if(ok) markSent(); else if(lost) drop(); }); // an answer that comes after the file is saved marks it then
   try{ const a=await assets.upload(f), at=new Date().toISOString(); srcLocal=null; pick=null; cfSig="";
     await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at, sentAt:sent?at:null}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
     toast(job.source?.sentAt ? "הקובץ הועלה — מזהה את התוכניות" : "הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל"); }
-  catch(err){ srcLocal=null; render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } // no file → back to waiting, not "detecting"
+  catch(err){ lost=true; srcLocal=null; drop(); render(); toast("ההעלאה נכשלה: "+(err.message||err.code)); } // no file → back to waiting, not "detecting" — whenever the refusal of the send arrives
 }
 $("upSrc").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; takeFile(f); };
 (()=>{ const d=$("drop"), ok=()=>live && ["none","empty"].includes(uploadState());
