@@ -55,6 +55,14 @@ async function open(browser, init, size) {
   return page;
 }
 // what the client sees: the screen, its one line of state ("act"), and whether "מאשר" can be pressed
+// the tags on the uploaded sheet, as they lie on the screen
+const TAGS = () => { const box = document.getElementById("cfSheet"), R = e => e.getBoundingClientRect(), bx = R(box), sv = R(box.querySelector("svg"));
+  const tags = [...box.querySelectorAll(".sh-item")].map(g => { const t = R(g.querySelector(".sh-tagbg")), x = R(g.querySelector(".sh-tagtx")), f = R(g.frame);
+    return {id: g.dataset.plan || g.querySelector(".sh-tagtx").textContent, l: t.left, r: t.right, t: t.top, b: t.bottom, w: Math.round(t.width), h: Math.round(t.height),
+      fits: x.left >= t.left - 1 && x.right <= t.right + 1, seen: t.left >= bx.left && t.right <= bx.right, frameSeen: f.left >= bx.left && f.right <= bx.right}; });
+  return {page: document.documentElement.scrollWidth, win: innerWidth, h: Math.round(sv.height), inner: box.scrollWidth > box.clientWidth, tags,
+    apart: tags.every((a, i) => tags.every((c, j) => i >= j || a.r <= c.l || c.r <= a.l || a.b <= c.t || c.b <= a.t)),
+    inside: tags.every(a => a.l >= sv.left - 1 && a.r <= sv.right + 1 && a.t >= sv.top - 1 && a.b <= sv.bottom + 1), fits: tags.every(a => a.fits)}; };
 const ui = page => page.evaluate(() => { const $ = i => document.getElementById(i), shown = e => !!e && !e.closest("[hidden]");
   const screen = !$("s-upload").hidden ? "upload" : !$("s-draw").hidden ? "draw" : "layers", conf = screen === "upload" && !$("cfZone").hidden;
   const li0 = document.querySelector("#catList li.cat"), cur = document.querySelector("#catList li.cat.cur");
@@ -190,24 +198,32 @@ const scenarios = {
   async plans_to_confirm(b) {
     const p = await open(b, {docs: docs(UP3)}); let s = await ui(p); await shot(p, "07-plans-multi");
     const dom = () => p.evaluate(() => ({title: document.getElementById("cfTitle").textContent + document.getElementById("cfFile").textContent,
-      marks: [...document.querySelectorAll("#cfPicks input")].map(c => c.checked), labels: [...document.querySelectorAll("#cfPicks .pick")].map(e => e.textContent),
-      frames: [...document.querySelectorAll("#cfSheet .sh-plan")].map(g => g.dataset.plan + (g.classList.contains("off") ? ":off" : "")),
-      other: document.querySelectorAll("#cfSheet .sh-off").length, img: document.querySelector("#cfSheet image")?.getAttribute("href")}));
+      marks: [...document.querySelectorAll("#cfSheet .sh-item.plan")].map(g => g.getAttribute("aria-checked")), labels: [...document.querySelectorAll("#cfSheet .sh-item .sh-tagtx")].map(e => e.textContent),
+      frames: [...document.querySelectorAll("#cfSheet .sh-frame.plan")].map(f => f.dataset.plan + (f.classList.contains("unmarked") ? ":off" : "")),
+      other: document.querySelectorAll("#cfSheet .sh-frame.off").length, list: document.querySelectorAll("#cfPicks, #cfZone .pick, #cfZone .ask > :not(#cfQ)").length,
+      toast: document.getElementById("toast").textContent, img: document.querySelector("#cfSheet image")?.getAttribute("href")}));
     let d = await dom();
     check("the question is in the tool", s.conf && s.act === "בגיליון נמצאו 3 תוכניות. מה לשרטט?" && s.approve && s.sub === "שרטט את 3 התוכניות המסומנות", s);
-    check("every plan marked, section and elevation named and closed", d.title === "הגיליון שהועלה · sheet_A1.pdf" && d.marks.join() === "true,true,true"
-      && d.labels.join("|") === "1 · קומת קרקע|2 · קומה א׳|3 · גג|חתך A-A · זוהה, לא נתמך בגרסה זו|חזית דרומית · זוהה, לא נתמך בגרסה זו", d);
+    check("every frame carries its tag: the plans marked, section and elevation as not supported", d.title === "הגיליון שהועלה · sheet_A1.pdf" && d.marks.join() === "true,true,true"
+      && d.labels.join("|") === "חתך A-A · לא נתמך|חזית דרומית · לא נתמך|1 · קומת קרקע|2 · קומה א׳|3 · גג", d);
+    check("the tags are the list: nothing is repeated under the sheet", d.list === 0, d);
     check("frames on the sheet", d.frames.join() === "p1,p2,p3" && d.other === 2 && d.img === "/_blob/v1", d);
     check("the autopilot switch is shown, off and locked", s.sw, s);
-    await p.uncheck("#pick-p2"); await fake(p, "merge", "plan2cad/job", {sheetEta: null}); await p.clock.runFor(100); s = await ui(p); d = await dom();
-    check("a mark survives a redraw", d.marks.join() === "true,false,true" && d.frames.join() === "p1,p2:off,p3" && s.sub === "שרטט את 2 התוכניות המסומנות", {s, d});
-    await p.uncheck("#pick-p1"); s = await ui(p); check("one left", s.sub === "שרטט את התוכנית המסומנת" && s.approve, s);
-    await p.uncheck("#pick-p3"); s = await ui(p); check("none marked: nothing to approve", s.sub === "סמן תוכנית אחת לפחות" && !s.approve, s); return s;
+    await p.click('#cfSheet .sh-item[data-plan="p2"]'); await fake(p, "merge", "plan2cad/job", {sheetEta: null}); await p.clock.runFor(100); s = await ui(p); d = await dom();
+    check("a press on a tag unmarks its plan, and the mark survives a redraw", d.marks.join() === "true,false,true" && d.frames.join() === "p1,p2:off,p3" && s.sub === "שרטט את 2 התוכניות המסומנות", {s, d});
+    await shot(p, "07b-plans-one-unmarked");
+    await p.click('#cfSheet .sh-frame[data-plan="p1"]'); s = await ui(p); check("a press on the plan itself does the same: one left", s.sub === "שרטט את התוכנית המסומנת" && s.approve, s);
+    await p.focus('#cfSheet .sh-item[data-plan="p3"]'); await p.keyboard.press("Space"); s = await ui(p);
+    check("none marked: nothing to approve, and the line says where to mark", s.sub === "סמן תוכנית אחת לפחות — לחץ על התגית שלה בגיליון" && !s.approve, s);
+    await p.keyboard.press("Enter"); s = await ui(p); d = await dom();
+    check("the keyboard marks a plan too", d.marks.join() === "false,false,true" && s.sub === "שרטט את התוכנית המסומנת" && s.approve, {s, d});
+    await p.click("#cfSheet .sh-item.off"); s = await ui(p); d = await dom();
+    check("a section's tag says why it is not drawn, and marks nothing", d.toast === "חתך A-A: זוהה, לא נתמך בגרסה זו" && d.marks.join() === "false,false,true" && s.approve, {s, d}); return s;
   },
   async one_plan_to_confirm(b) { // a file with one plan gets the same screen
     const p = await open(b, {docs: docs({...JOB, source: {...SRC, name: "plan_ground.pdf"}, sheet: SHEET1})}); const s = await ui(p); await shot(p, "08-plans-single");
-    const d = await p.evaluate(() => [document.getElementById("cfTitle").textContent + document.getElementById("cfFile").textContent, document.querySelectorAll("#cfPicks .pick").length]);
-    check("one plan", s.act === "בקובץ נמצאה תוכנית אחת" && s.sub === "שרטט את התוכנית" && s.approve && d[0] === "הקובץ שהועלה · plan_ground.pdf" && d[1] === 1, {s, d}); return s;
+    const d = await p.evaluate(() => [document.getElementById("cfTitle").textContent + document.getElementById("cfFile").textContent, [...document.querySelectorAll("#cfSheet .sh-item .sh-tagtx")].map(e => e.textContent).join("|")]);
+    check("one plan", s.act === "בקובץ נמצאה תוכנית אחת" && s.sub === "שרטט את התוכנית" && s.approve && d[0] === "הקובץ שהועלה · plan_ground.pdf" && d[1] === "1 · קומת קרקע", {s, d}); return s;
   },
   async back_to_the_upload(b) {
     const p = await open(b, {docs: docs(UP3)}); await p.click("#cfBack"); await p.clock.runFor(200);
@@ -215,7 +231,7 @@ const scenarios = {
     check("\"חזור\" drops the file", !s.conf && s.act === "העלה תמונה או PDF של התוכנית" && s.upload && job.source === null && job.sheet === null && (await sent(p)).length === 0, {s, job}); return s;
   },
   async confirm_starts_the_first_floor(b) {
-    const p = await open(b, {docs: docs(UP3)}); await p.uncheck("#pick-p2"); await p.click("#cfApprove"); await p.clock.runFor(400);
+    const p = await open(b, {docs: docs(UP3)}); await p.click('#cfSheet .sh-item[data-plan="p2"]'); await p.click("#cfApprove"); await p.clock.runFor(400);
     const s = await ui(p), st = await sent(p), job = await fake(p, "read", "plan2cad/job"), fl = await fake(p, "read", "plan2cad/job/floors/p1"), cmds = await fake(p, "list", "cmds");
     await shot(p, "09-first-floor-starts");
     check("Claude is woken for the first floor", st.length === 1 && /^plan2cad cmd \d+: plans:confirmed \[p1\] /.test(st[0]) && cmds[0].cmd === "plans:confirmed" && cmds[0].floor === "p1", {st, cmds});
@@ -379,7 +395,9 @@ const scenarios = {
     const w = await p.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll", w <= 400, w);
     const q = await open(b, {docs: docs(UP3)}, {width: 400, height: 800}); await shot(q, "29-phone-plans");
     const w2 = await q.evaluate(() => document.documentElement.scrollWidth); check("no sideways scroll on the confirmation", w2 <= 400, w2);
-    const dot = await q.evaluate(() => document.querySelector("#cfSheet .sh-dot").getBoundingClientRect().width); check("the plan numbers can be read on a phone", dot >= 20, dot);
+    const tag = await q.evaluate(() => { const R = e => e.getBoundingClientRect(), sv = document.querySelector("#cfSheet svg"), g = document.querySelector("#cfSheet .sh-item.plan");
+      return {h: Math.round(R(g.querySelector(".sh-tagbg")).height), font: Math.round(parseFloat(g.querySelector(".sh-tagtx").style.fontSize) * R(sv).width / +sv.dataset.w * 10) / 10}; });
+    check("the tags can be read on a phone", tag.h >= 22 && tag.font >= 12, tag);
     // a real phone: 360 px, and Android enlarges a page's text by the system font size — the four steps stay in one row
     const r = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}, {width: 360, height: 740});
     await r.addStyleTag({content: "html{font-size:130%}"}); await r.clock.runFor(100); await shot(r, "28b-phone-360-large-text");
@@ -390,11 +408,13 @@ const scenarios = {
   async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
     const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};
     const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: BAD, sheetViews: ["v1"]})}); let s = await ui(p); await shot(p, "33-plan-unreadable");
-    const dom = () => p.evaluate(() => ({marks: [...document.querySelectorAll("#cfPicks input")].map(c => c.id), labels: [...document.querySelectorAll("#cfPicks .pick")].map(e => e.textContent),
-      frames: [...document.querySelectorAll("#cfSheet .sh-plan")].map(g => (g.dataset.plan || "-") + ":" + g.className.baseVal)}));
+    const dom = () => p.evaluate(() => ({marks: [...document.querySelectorAll("#cfSheet .sh-item[data-plan]")].map(g => g.dataset.plan), labels: [...document.querySelectorAll("#cfSheet .sh-item:not(.off) .sh-tagtx")].map(e => e.textContent),
+      frames: [...document.querySelectorAll("#cfSheet .sh-frame:not(.off)")].map(f => (f.dataset.plan || "-") + ":" + f.className.baseVal), toast: document.getElementById("toast").textContent}));
     let d = await dom();
-    check("the plan is listed without a mark, and says why", s.conf && s.act === "בגיליון נמצאו 3 תוכניות. מה לשרטט?" && s.approve && s.sub === "שרטט את 2 התוכניות המסומנות"
-      && d.marks.join() === "pick-p1,pick-p3" && d.labels[1] === "2 · קומה א׳ · המידות לא קריאות — נדרשת סריקה איכותית יותר" && d.frames[1] === "-:sh-plan bad", {s, d});
+    check("the plan's tag says it cannot be read, and carries no mark", s.conf && s.act === "בגיליון נמצאו 3 תוכניות. מה לשרטט?" && s.approve && s.sub === "שרטט את 2 התוכניות המסומנות"
+      && d.marks.join() === "p1,p3" && d.labels.join("|") === "1 · קומת קרקע|2 · לא קריא|3 · גג" && d.frames[1] === "-:sh-frame bad", {s, d});
+    await p.click("#cfSheet .sh-item.bad"); s = await ui(p); d = await dom();
+    check("pressed, the tag says why — and marks nothing", d.toast === "המידות בקומה א׳ לא קריאות — נדרשת סריקה איכותית יותר" && d.marks.join() === "p1,p3" && s.sub === "שרטט את 2 התוכניות המסומנות", {s, d});
     await p.click("#cfApprove"); await p.clock.runFor(300); const job = await fake(p, "read", "plan2cad/job"); s = await ui(p);
     check("only the readable plans become floors", job.sheet.selected.join() === "p1,p3" && s.tabs.length === 2 && s.tabs.join("|") === "קומת קרקע/בעבודה on|גג/ממתין x", {sel: job.sheet.selected, tabs: s.tabs});
     const q = await open(b, {docs: docs({...JOB, source: SRC, sheet: {...SHEET3, items: SHEET3.items.map(i => i.kind === "plan" ? {...i, unreadable: true} : i)}, sheetViews: ["v1"]})});
@@ -408,10 +428,25 @@ const scenarios = {
     let m;
     for (const [w, name] of [[400, "31-phone-long-sheet"], [794, "32-long-sheet"]]) {
       const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: STRIP, sheetViews: ["v1"]})}, {width: w, height: 800}); await shot(p, name);
-      m = await p.evaluate(() => { const box = document.getElementById("cfSheet"), R = e => e.getBoundingClientRect(), bx = R(box), f = R(box.querySelector(".sh-plan .sh-frame"));
-        return {page: document.documentElement.scrollWidth, win: innerWidth, h: Math.round(R(box.querySelector("svg")).height), inner: box.scrollWidth > box.clientWidth,
-          seen: f.left >= bx.left && f.right <= bx.right, dot: Math.round(R(box.querySelector(".sh-dot")).width), labels: [...box.querySelectorAll(".sh-offtx")].map(t => t.style.display)}; });
-      check(`long sheet at ${w}px: readable height, scrolls inside its box, opens on the first plan`, m.page <= m.win && m.h >= 200 && m.inner && m.seen && m.dot >= 20, m);
+      m = await p.evaluate(TAGS); const t = m.tags.find(x => x.id === "p1");
+      check(`long sheet at ${w}px: readable height, scrolls inside its box, opens on the first plan and its tag`, m.page <= m.win && m.h >= 200 && m.inner && t.frameSeen && t.seen && t.h >= 22, m);
+      check(`long sheet at ${w}px: no tag on another, none off the page, every text inside its tag`, m.apart && m.inside && m.fits, m);
+    }
+    return m;
+  },
+  async tags_on_a_crowded_sheet(b) { // drawings side by side, narrower than their tags: a tag never lies on another — and a press on a tag is its own plan's, whatever frame it lies over
+    const CROWD = {...SHEET3, items: [plan(1, "תוכנית קומת קרקע", [100, 200, 500, 900]), plan(2, "תוכנית קומה א׳", [520, 200, 920, 900]), plan(3, "תוכנית גג", [940, 210, 1340, 900]),
+      {...SEC, px: [1360, 200, 1760, 700]}, {id: "e1", kind: "elevation", name: "חזית דרומית", page: 1, px: [1780, 205, 2390, 700]}, {id: "e2", kind: "elevation", name: "חזית מזרחית", page: 1, px: [1900, 1400, 2395, 1675]}]};
+    let m;
+    for (const [w, name] of [[1280, "35-crowded-sheet"], [794, "36-crowded-sheet-beside-chat"], [400, "37-crowded-sheet-phone"]]) {
+      const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: CROWD, sheetViews: ["v1"]})}, {width: w, height: 800}); await shot(p, name);
+      m = await p.evaluate(TAGS);
+      check(`crowded sheet at ${w}px: no tag on another, none off the page, every text inside its tag`, m.tags.length === 6 && m.apart && m.inside && m.fits && m.page <= m.win, m);
+      const marks = () => p.evaluate(() => [...document.querySelectorAll("#cfSheet .sh-item.plan")].map(g => g.dataset.plan + ":" + g.getAttribute("aria-checked")).join());
+      for (const [id, want] of [["p2", "p1:true,p2:false,p3:true"], ["p1", "p1:false,p2:false,p3:true"], ["p3", "p1:false,p2:false,p3:false"]]) {
+        const wd = m.tags.find(x => x.id === id).w; await p.click(`#cfSheet .sh-item[data-plan="${id}"]`, {position: {x: wd - 8, y: 12}});   // the far end of the tag: over the next drawing's frame
+        const got = await marks(); check(`crowded sheet at ${w}px: the far end of the tag of ${id} marks ${id} alone`, got === want, got);
+      }
     }
     return m;
   },

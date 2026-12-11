@@ -338,23 +338,28 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .sheet svg{display:block;height:auto;max-width:none;direction:ltr;border:1px solid #CBD5E1;flex:none;margin-inline:auto}   /* the width is set by the script; a long sheet is wider than the box and scrolls inside it */
 .sh-blank{fill:#F1F5F9}
 #cfFile{font-family:var(--f-body);font-size:.88rem}
-.sh-frame{fill:none;stroke:#0EA5E9;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke}
-.sh-dot{fill:#0EA5E9}
-.sh-num{fill:#FFFFFF;font-weight:700;text-anchor:middle;dominant-baseline:central;font-family:var(--f-body)}
-.sh-plan.off .sh-frame{stroke:#94A3B8}
-.sh-plan.off .sh-dot{fill:#94A3B8}
-.sh-plan.bad .sh-frame{stroke:#D97706;stroke-dasharray:3 4}
-.sh-plan.bad .sh-dot{fill:#D97706}
-.sh-off{fill:none;stroke:#94A3B8;stroke-width:1.5;stroke-dasharray:4 5;vector-effect:non-scaling-stroke}
-.sh-offtx{fill:#475569;text-anchor:middle;font-family:var(--f-body);paint-order:stroke;stroke:#FFFFFF}
-.ask{border:1px solid var(--accent);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:12px;background:color-mix(in srgb,var(--accent) 6%,var(--sheet))}
+.sh-frame{fill:transparent;stroke:#0EA5E9;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke}
+.sh-frame.plan,.sh-item.plan{cursor:pointer}
+.sh-frame.plan.unmarked{stroke:#94A3B8}
+.sh-frame.bad{stroke:#D97706;stroke-dasharray:3 4}
+.sh-frame.off{stroke:#94A3B8;stroke-width:1.5;stroke-dasharray:4 5}
+.sh-frame.bad,.sh-frame.off,.sh-item.bad,.sh-item.off{cursor:help}
+.sh-tagbg{fill:#0EA5E9;stroke:#0EA5E9;stroke-width:1;vector-effect:non-scaling-stroke}
+.sh-tagtx{fill:#FFFFFF;font-weight:600;text-anchor:middle;dominant-baseline:central;font-family:var(--f-body);direction:rtl;unicode-bidi:isolate}
+.sh-box{fill:#FFFFFF}
+.sh-tick{fill:none;stroke:#0EA5E9;stroke-linecap:round;stroke-linejoin:round}
+.sh-item.plan:focus{outline:none}
+.sh-item.plan:focus-visible .sh-tagbg{stroke:#0F172A;stroke-width:2.5}
+.sh-item.plan.unmarked .sh-tagbg{fill:#FFFFFF;stroke:#94A3B8}
+.sh-item.plan.unmarked .sh-tagtx{fill:#475569}
+.sh-item.plan.unmarked .sh-box{fill:#FFFFFF;stroke:#94A3B8;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.sh-item.plan.unmarked .sh-tick{display:none}
+.sh-item.bad .sh-tagbg{fill:#FEF3E2;stroke:#D97706}
+.sh-item.bad .sh-tagtx{fill:#92400E}
+.sh-item.off .sh-tagbg{fill:#F1F5F9;stroke:#94A3B8}
+.sh-item.off .sh-tagtx{fill:#475569;font-weight:500}
+.ask{border:1px solid var(--accent);border-radius:8px;padding:12px 14px;background:color-mix(in srgb,var(--accent) 6%,var(--sheet))}
 .ask > b{font-size:1.05rem}
-.picks{display:flex;flex-wrap:wrap;gap:8px}
-.pick{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;flex:1 1 150px;min-height:44px;min-width:0;background:var(--sheet);cursor:pointer}
-.pick input{width:18px;height:18px;accent-color:var(--accent);flex:none;margin:0}
-.pick.off{border-style:dashed;color:var(--muted);background:var(--paper);cursor:default}
-.pick.bad{flex-basis:100%;border-color:var(--warn);background:var(--note-bg)}
-.pick.bad b{color:var(--note-ink)}
 /* floor tabs */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .tab{font:inherit;font-size:.93rem;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--sheet);color:var(--ink);cursor:pointer;display:flex;gap:8px;align-items:center}
@@ -450,7 +455,6 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       </div>
       <div class="ask">
         <b id="cfQ"></b>
-        <div class="picks" id="cfPicks"></div>
       </div>
       <div class="act">
         <div class="retry" id="cfRetry" hidden><span id="cfRetryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
@@ -873,7 +877,7 @@ function sessText(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_
 function sessInd(){ const [c,t]=sessText(); [["connDot","connTxt"],["cfDot","cfConn"]].forEach(([d,x])=>{ $(d).className="dot "+c; $(x).textContent=t; }); }
 let upEta=null;
 function paintUpBar(e){ if(e!==undefined) upEta=e; const i=document.querySelector("#upBar i"); if(i) i.style.width = upEta ? Math.round(etaShare(upEta)*1000)/10+"%" : "0"; }
-let cfSig="", pick=null; // the marks on the confirmation screen, before "מאשר": every plan is marked to begin with
+let cfSig="", pick=null, fitW=0; // the marks on the confirmation screen, before "מאשר": every plan is marked to begin with; fitW = the width of the box the sheet was last fitted to
 function selection(){ const P=plans(), sig=(job.sheet?.rev||0)+":"+P.map(p=>p.id).join();
   if(!pick || pick.sig!==sig) pick={sig, ids:new Set(P.map(p=>p.id))};
   return P.filter(p=>pick.ids.has(p.id)); }
@@ -897,53 +901,62 @@ function renderConfirm(){
   $("cfTitle").textContent = many ? "הגיליון שהועלה" : "הקובץ שהועלה"; $("cfFile").textContent = job.source?.name ? " · "+job.source.name : "";
   $("cfQ").textContent = !P.length ? U_TXT.unreadable : many ? `בגיליון נמצאו ${A.length} תוכניות. מה לשרטט?` : "בקובץ נמצאה תוכנית אחת";
   const sig=pick.sig+"|"+A.map(p=>p.id+(p.unreadable?"!":"")).join()+"|"+(job.sheetViews||[]).join();
-  if(sig!==cfSig){ cfSig=sig; buildSheet(sh,A,others); buildPicks(A,others); }   // built once per reading: a redraw would take the marks' focus
-  document.querySelectorAll("#cfSheet [data-plan]").forEach(g=>g.classList.toggle("off", !pick.ids.has(g.dataset.plan)));
-  $("cfSub").textContent = !P.length ? "אין תוכנית שאפשר לשרטט — לחץ \"חזור\" והעלה קובץ אחר" : !sel.length ? "סמן תוכנית אחת לפחות" : A.length===1 ? "שרטט את התוכנית" : sel.length===1 ? "שרטט את התוכנית המסומנת" : `שרטט את ${sel.length} התוכניות המסומנות`;
+  if(sig!==cfSig){ cfSig=sig; buildSheet(sh,A,others); }   // built once per reading: a redraw would take the marks' focus
+  document.querySelectorAll("#cfSheet [data-plan]").forEach(g=>{ const on=pick.ids.has(g.dataset.plan); g.classList.toggle("unmarked", !on); if(g.hasAttribute("role")) g.setAttribute("aria-checked", String(on)); });
+  if($("cfSheet").clientWidth!==fitW) fitSheet();   // the box changed width with no window resize (it was hidden when the sheet was built)
+  $("cfSub").textContent = !P.length ? "אין תוכנית שאפשר לשרטט — לחץ \"חזור\" והעלה קובץ אחר" : !sel.length ? "סמן תוכנית אחת לפחות — לחץ על התגית שלה בגיליון" : A.length===1 ? "שרטט את התוכנית" : sel.length===1 ? "שרטט את התוכנית המסומנת" : `שרטט את ${sel.length} התוכניות המסומנות`;
   $("cfApprove").disabled = !sel.length;
 }
-// the page(s) of the file with a frame on everything that was found: plans numbered, sections and elevations marked as not drawn
-function buildSheet(sh,P,others){
+// The page(s) of the file with a frame on everything that was found, and a tag on every frame: a plan's tag carries its mark
+// ("1 · קומת קרקע" — pressed to mark or unmark it), a plan that cannot be read and a section / elevation say so in theirs.
+// The tags ARE the list: nothing is repeated under the sheet. Every tag lies over every frame, so a press on a tag is never
+// taken by the frame of the drawing next to it.
+const WHY={bad:n=>`המידות ב${n} לא קריאות — נדרשת סריקה איכותית יותר`, off:n=>`${n}: זוהה, לא נתמך בגרסה זו`};
+function buildSheet(sh,A,others){
   const box=$("cfSheet"), NS="http://www.w3.org/2000/svg"; box.innerHTML="";
-  (sh.pages||[]).forEach((pg,pi)=>{ const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox",`0 0 ${pg.w} ${pg.h}`); svg.setAttribute("role","img"); svg.setAttribute("aria-label","הקובץ שהועלה, עמוד "+pg.n);
+  (sh.pages||[]).forEach((pg,pi)=>{ const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox",`0 0 ${pg.w} ${pg.h}`); svg.setAttribute("role","group"); svg.setAttribute("aria-label","הקובץ שהועלה, עמוד "+pg.n);
     const add=(t,a,par=svg)=>{ const e=document.createElementNS(NS,t); for(const k in a) e.setAttribute(k,a[k]); par.appendChild(e); return e; };
     const id=(job.sheetViews||[])[pi];
     if(id) add("image",{href:"/_blob/"+id,x:0,y:0,width:pg.w,height:pg.h,preserveAspectRatio:"none"}); else add("rect",{x:0,y:0,width:pg.w,height:pg.h,class:"sh-blank"});
-    others.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px; add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-off"});
-      const t=add("text",{x:(x0+x1)/2,y:y1,class:"sh-offtx","data-w":x1-x0}); t.textContent=i.name+" · לא נתמך"; });
-    P.filter(i=>i.page===pg.n).forEach(i=>{ const [x0,y0,x1,y1]=i.px, g=add("g", i.unreadable ? {class:"sh-plan bad"} : {"data-plan":i.id,class:"sh-plan"});
-      add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-frame"},g); add("circle",{cx:x0,cy:y0,class:"sh-dot"},g);
-      const t=add("text",{x:x0,y:y0,class:"sh-num"},g); t.textContent=i.n; });
+    const frames=add("g",{}), tags=add("g",{});
+    const item=(i,cls,label,full,press)=>{ const [x0,y0,x1,y1]=i.px, f=add("rect",{x:x0,y:y0,width:x1-x0,height:y1-y0,class:"sh-frame "+cls},frames), g=add("g",{class:"sh-item "+cls,"data-x":x0,"data-y":y0},tags);
+      add("rect",{class:"sh-tagbg"},g); if(cls==="plan"){ add("rect",{class:"sh-box"},g); add("path",{class:"sh-tick"},g); }
+      add("text",{class:"sh-tagtx"},g).textContent=label; add("title",{},g).textContent=full; g.frame=f; f.onclick=g.onclick=press;
+      if(cls!=="plan"){ g.setAttribute("role","img"); g.setAttribute("aria-label",full); } return g; };
+    others.filter(i=>i.page===pg.n).forEach(i=>item(i,"off",i.name+" · לא נתמך",WHY.off(i.name),()=>toast(WHY.off(i.name))));
+    A.filter(i=>i.page===pg.n).forEach(i=>{ const name=i.name||("תוכנית "+i.n);
+      if(i.unreadable){ item(i,"bad",i.n+" · לא קריא",WHY.bad(name),()=>toast(WHY.bad(name))); return; }
+      const flip=()=>{ if(pick.ids.has(i.id)) pick.ids.delete(i.id); else pick.ids.add(i.id); renderConfirm(); };
+      const g=item(i,"plan",i.n+" · "+name,name,flip); g.dataset.plan=g.frame.dataset.plan=i.id; g.setAttribute("role","checkbox"); g.setAttribute("tabindex","0"); g.setAttribute("aria-label",name);
+      g.onkeydown=e=>{ if(e.key===" "||e.key==="Enter"){ e.preventDefault(); flip(); } }; });
     svg.dataset.r=pg.w/pg.h; svg.dataset.w=pg.w; box.appendChild(svg); });
   fitSheet(); focusSheet();
 }
 // A page is shown whole — as wide as the box allows and no taller than half the window, so the question and "מאשר" stay in
 // sight. A long, narrow sheet (a permit strip) keeps a height its drawings can be told apart at, and scrolls sideways inside
-// the box. The marks are sized in screen pixels, whatever the sheet's own size.
-function fitSheet(){ const box=$("cfSheet"); if(!box.clientWidth) return;
+// the box. The tags are sized in screen pixels, whatever the sheet's own size.
+function fitSheet(){ const box=$("cfSheet"); if(!box.clientWidth) return; fitW=box.clientWidth;
   const avail=Math.max(120, box.clientWidth-26), Hmax=Math.max(240, Math.min(520, innerHeight*0.5)), Hmin=Math.min(Hmax,220);
-  box.querySelectorAll("svg").forEach(s=>{ const r=+s.dataset.r||1.4; let w=Math.min(avail, 880, Hmax*r); if(w/r<Hmin) w=Hmin*r;
-    s.style.width=Math.round(w)+"px"; const u=(+s.dataset.w||w)/w;   // sheet pixels per screen pixel
-    s.querySelectorAll(".sh-dot").forEach(c=>c.setAttribute("r", 11*u));
-    s.querySelectorAll(".sh-num").forEach(t=>{ t.style.fontSize=13*u+"px"; });
-    s.querySelectorAll(".sh-offtx").forEach(t=>{ t.style.fontSize=11*u+"px"; t.style.strokeWidth=3*u+"px"; t.setAttribute("dy", -5*u); t.style.display="";
-      if(t.getComputedTextLength() > +t.dataset.w - 6*u) t.style.display="none"; });   // a frame too narrow for its label: the list below names it
+  box.querySelectorAll("svg").forEach(s=>{ const r=+s.dataset.r||1.4, W=+s.dataset.w||1; let w=Math.min(avail, 880, Hmax*r); if(w/r<Hmin) w=Hmin*r;
+    s.style.width=Math.round(w)+"px"; const u=W/w, H=W/r, put=[];   // u = sheet pixels per screen pixel: a tag is 24 screen pixels high on any sheet
+    const rank=g=>g.classList.contains("plan") ? 0 : g.classList.contains("bad") ? 1 : 2;   // the plans take their corners first
+    [...s.querySelectorAll(".sh-item")].sort((a,b)=>rank(a)-rank(b)).forEach(g=>{ const tx=g.querySelector(".sh-tagtx"), bg=g.querySelector(".sh-tagbg"), bx=g.querySelector(".sh-box"), tk=g.querySelector(".sh-tick");
+      tx.style.fontSize=12.5*u+"px"; const tw=tx.getComputedTextLength(), pad=8*u, cb=bx ? 20*u : 0, w2=tw+2*pad+cb, h2=24*u;
+      const x=Math.max(0, Math.min(W-w2, +g.dataset.x-3*u)), gap=2*u; let y=Math.max(0, Math.min(H-h2, +g.dataset.y-h2/2));   // on the frame's top edge, at its corner; kept inside the page
+      for(let n=0;n<12;n++){ const hit=put.find(q=>x<q.x+q.w+gap && q.x<x+w2+gap && y<q.y+h2+gap && q.y<y+h2+gap); if(!hit) break; y=Math.min(H-h2, hit.y+h2+gap); }   // a tag never lies on another: it moves down, into its own frame
+      put.push({x,y,w:w2});
+      bg.setAttribute("x",x); bg.setAttribute("y",y); bg.setAttribute("width",w2); bg.setAttribute("height",h2); bg.setAttribute("rx",5*u);
+      tx.setAttribute("x",x+pad+tw/2); tx.setAttribute("y",y+h2/2);
+      if(bx){ const s2=14*u, cx=x+w2-pad-s2, cy=y+(h2-s2)/2; bx.setAttribute("x",cx); bx.setAttribute("y",cy); bx.setAttribute("width",s2); bx.setAttribute("height",s2); bx.setAttribute("rx",3*u);
+        tk.setAttribute("d",`M${cx+3*u} ${cy+7.2*u} l${2.8*u} ${2.8*u} l${5.2*u} ${-5.6*u}`); tk.style.strokeWidth=1.9*u+"px"; }
+    });
   }); }
 // a sheet wider than its box opens on the first plan
-function focusSheet(){ const box=$("cfSheet"), f=box.querySelector(".sh-plan .sh-frame"); if(!f || box.scrollWidth<=box.clientWidth+1) return;
-  const a=f.getBoundingClientRect(), b=box.getBoundingClientRect(); box.scrollLeft += (a.left+a.width/2) - (b.left+b.width/2); }
+function focusSheet(){ const box=$("cfSheet"), g=box.querySelector(".sh-item.plan, .sh-item.bad"); if(!g || box.scrollWidth<=box.clientWidth+1) return;
+  const f=g.frame.getBoundingClientRect(), t=g.querySelector(".sh-tagbg").getBoundingClientRect(), b=box.getBoundingClientRect(), l=Math.min(f.left,t.left), r=Math.max(f.right,t.right);
+  box.scrollLeft += r-l<=b.width-16 ? (l+r)/2-(b.left+b.width/2) : l-b.left-8; }   // the plan and its tag in the middle; a plan wider than the box is shown from its tag
 addEventListener("resize", fitSheet);
-function buildPicks(P,others){
-  const box=$("cfPicks"); box.innerHTML="";
-  P.forEach(p=>{ if(p.unreadable){ const d=document.createElement("div"), s=document.createElement("span"), b=document.createElement("b");   // found, and cannot be drawn
-      d.className="pick off bad"; b.textContent=p.n+" · "+(p.name||""); s.append(b," · המידות לא קריאות — נדרשת סריקה איכותית יותר"); d.appendChild(s); box.appendChild(d); return; }
-    const l=document.createElement("label"), c=document.createElement("input"), s=document.createElement("span"), b=document.createElement("b");
-    l.className="pick"; c.type="checkbox"; c.id="pick-"+p.id; c.checked=pick.ids.has(p.id);
-    c.onchange=()=>{ if(c.checked) pick.ids.add(p.id); else pick.ids.delete(p.id); renderConfirm(); };
-    b.textContent=p.n; s.append(b," · "+(p.name||"")); l.append(c,s); box.appendChild(l); });
-  others.forEach(o=>{ const d=document.createElement("div"), s=document.createElement("span"), b=document.createElement("b");
-    d.className="pick off"; b.textContent=o.name; s.append(b," · זוהה, לא נתמך בגרסה זו"); d.appendChild(s); box.appendChild(d); });
-}
+document.fonts?.ready?.then(()=>fitSheet()); document.fonts?.addEventListener?.("loadingdone", ()=>fitSheet());   // a tag is as wide as its text: measured again once the page's font arrived
 function renderTrace(){
   const o = curOutline(), fl = F();
   const svg=$("dsvg"), empty=$("cover");
