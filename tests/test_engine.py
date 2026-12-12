@@ -754,6 +754,20 @@ def test_sheet_pages_reading_and_crop():
     fl = json.load(open(os.path.join(J, "p1", "floor.json"), encoding="utf-8")); assert (fl["n"], fl["work_kind"], fl["final_kind"]) == (1, "work", "final"), fl
 
 
+def test_preview_keeps_the_ring_open_beside_other_wall_pieces():
+    """render.py: the exterior wall is still a whole ring (no opening cut yet) and free-standing walls of the same layer were
+    added (yard walls) — the inner face of the ring is a hole, and the building's interior stays see-through in the preview"""
+    import tempfile, ezdxf, render
+    from PIL import Image
+    d = tempfile.mkdtemp(); doc = ezdxf.new(); msp = doc.modelspace(); sq = lambda x0, y0, x1, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    for pts, layer in ((sq(0, 0, 1000, 800), "A-WALL-EXTR"), (sq(20, 20, 980, 780), "A-WALL-EXTR"), (sq(1100, 0, 1120, 300), "A-WALL-EXTR"), (sq(0, 0, 1000, 800), "A-FLOR-OTLN")):
+        msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": layer})
+    f = os.path.join(d, "w.dxf"); doc.saveas(f); out = os.path.join(d, "p.png"); render.render(f, out, "A-WALL-EXTR")
+    im = Image.open(out).convert("RGBA"); mn, mx, sc, H = render.frame(ezdxf.readfile(f)); px = lambda x, y: im.getpixel((round(80 + (x - mn[0]) * sc), round(80 + (mx[1] - y) * sc)))
+    assert px(500, 400)[3] == 0, px(500, 400)          # inside the building: nothing drawn
+    assert px(10, 400)[3] == 255 and px(1110, 150)[3] == 255   # the wall itself, and the yard wall, are filled
+
+
 def test_stage_status_for_chat_written_by_script():
     """a stage that waits for the client in the chat, is fixed after it, or carries what was agreed: the status and the
     chat state are written by stage_run.py / outline_stage.py — complete, because the store merges nested objects"""
@@ -798,6 +812,7 @@ def test_stage_status_for_chat_written_by_script():
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
-              test_sheet_pages_reading_and_crop, test_stage_status_for_chat_written_by_script]:
+              test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
+              test_stage_status_for_chat_written_by_script]:
         t()
         print("ok", t.__name__)

@@ -56,11 +56,23 @@ def render(path, out, current, W=2200, pad=80, layers=None):
     walls = [p for l, p in polys if l == "A-WALL-EXTR"]
     wc = HI if current in ("A-WALL-EXTR", "A-WALL-EXTR-RINGS") else (170, 170, 170)
     from shapely.geometry import Polygon as _Pg
-    if len(walls) == 2 and (current == "A-WALL-EXTR-RINGS" or _Pg(walls[0]).contains(_Pg(walls[1]))):  # ring (before openings)
+    def _in(a, b):   # is piece a inside piece b
+        try:
+            return _Pg(b).contains(_Pg(a))
+        except Exception:
+            return False
+    if len(walls) == 2 and (current == "A-WALL-EXTR-RINGS" or _in(walls[1], walls[0])):  # ring (before openings)
         d.polygon(S(walls[0]), fill=wc); d.polygon(S(walls[1]), fill=WHITE)
-    else:  # wall pieces (after openings): each closed piece filled
-        for p in walls:
-            d.polygon(S(p), fill=wc, outline=(40, 40, 40))
+    else:
+        # Wall pieces, each closed piece filled. A piece inside another is the inner face of a ring that is still whole
+        # (yard walls were added before the openings cut it): a hole, not a second fill — the building's interior stays open.
+        hole = [any(j != i and _in(walls[i], walls[j]) for j in range(len(walls))) for i in range(len(walls))]
+        for i, p in enumerate(walls):
+            if not hole[i]:
+                d.polygon(S(p), fill=wc, outline=(40, 40, 40))
+        for i, p in enumerate(walls):
+            if hole[i]:
+                d.polygon(S(p), fill=WHITE, outline=(40, 40, 40))
     from shapely.geometry import Polygon as _P
     intr = [p for l, p in polys if l == "A-WALL-INTR"]
     ic = HI if current == "A-WALL-INTR" else (170, 170, 170)
