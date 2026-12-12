@@ -764,6 +764,13 @@ def test_stage_status_for_chat_written_by_script():
     json.dump(json.load(open(os.path.join(R, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
     st = stage_run.main([d, "window", "c1", "--job-id=t"])["stages"]["window"]
     assert st["status"] == "ready" and st["chat"] is None                       # every run writes chat: null replaces an earlier one
+    # a stage note is shown to the client: never more than 100 characters, and what was left out is counted
+    assert stage_run.short_note([]) == "" and stage_run.short_note(["קצר"]) == "קצר"
+    n = stage_run.short_note(["א" * 60, "ב" * 60, "ג" * 10]); assert len(n) <= 100 and n.endswith("ועוד 2"), n
+    assert len(stage_run.short_note(["א" * 150, "ב"])) <= 100 and len(stage_run.short_note(["א" * 150])) <= 100
+    # approve -> the skeleton at once: the outline update the same command wrote stays named in the result file
+    out = os.path.join(d, "out", "c1.json"); r = json.load(open(out, encoding="utf-8")); r["job_file"] = "x.job.json"; json.dump(r, open(out, "w", encoding="utf-8"))
+    stage_run.main([d, "window", "c1", "--job-id=t"]); assert json.load(open(out, encoding="utf-8"))["job_file"] == "x.job.json"
     r = stage_run.main([d, "window", "c2", "--job-id=t", "--clarify=שני חלונות לא ברורים בסריקה"]); st = r["stages"]["window"]
     assert st["status"] == "clarify" and st["chat"]["status"] == "asked" and st["chat"]["text"].startswith("שני") and st["chat"]["summary"] is None and r["work_dxf"]
     r = stage_run.main([d, "window", "c3", "--chat-begin", "--chat-summary=החלון בחדר השינה ברוחב 120"]); st = r["stages"]["window"]

@@ -85,6 +85,23 @@ def chat(status, text=None, summary=None):
     return {"status": status, "text": text, "summary": summary, "at": _now()}
 
 
+NOTE_MAX = 100   # a stage note is shown to the client in the tool: what they must check on the drawing, never a work log
+
+
+def short_note(items, limit=NOTE_MAX):
+    """the items that fit in `limit` characters, and how many were left out (all of them stay in "warnings" / "issues")"""
+    out = []
+    for i, it in enumerate(items):
+        cand = "; ".join(out + [it])
+        left = len(items) - i - 1
+        if len(cand) + (len(f" · ועוד {left}") if left else 0) > limit:
+            if not out:
+                return it[:limit - 1] + "…" if left == 0 else it[:limit - 10] + f"… · ועוד {left}"
+            return "; ".join(out) + f" · ועוד {len(items) - i}"
+        out.append(it)
+    return "; ".join(out)
+
+
 def main(argv):
     job, cat, cmd_id = argv[:3]
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv[3:] if a.startswith("--")}
@@ -107,7 +124,7 @@ def main(argv):
     if not opt.get("no-draw"):
         m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
-        note = "; ".join(warns + [i for i in m["issues"] if cat in i or READ.get(cat, "~") in i])
+        note = short_note(warns + [i for i in m["issues"] if cat in i or READ.get(cat, "~") in i])
         st = {"status": "ready", "note": note, "chat": None}
         if s("clarify"):
             st.update(status="clarify", chat=chat("asked", text=s("clarify")))
@@ -124,6 +141,13 @@ def main(argv):
                 res["stages"][k] = {"status": "ready", "note": ""}
     os.makedirs(os.path.join(job, "out"), exist_ok=True)
     p = os.path.join(job, "out", f"{cmd_id}.json")
+    if os.path.exists(p):   # the same command already wrote the outline (approve -> the skeleton at once): its job_file stays in the result
+        try:
+            jf = json.load(open(p, encoding="utf-8")).get("job_file")
+        except ValueError:
+            jf = None
+        if jf:
+            res["job_file"] = jf
     with open(p, "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     for i in imgs:

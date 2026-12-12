@@ -385,6 +385,10 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 /* one action panel */
 .actnote{margin:0;font-size:.9rem;color:var(--muted);padding:8px 10px;border-radius:6px;background:var(--note-bg)}
 .actnote b{color:var(--note-ink)}
+#actNote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;padding-bottom:0;border-bottom:8px solid transparent}   /* a long note never takes the screen: three lines, the rest on a press (the border, not padding, closes the box: a fourth line would show through padding) */
+#actNote.long{cursor:pointer}
+#actNote.open{display:block}
+#chatLine{margin:0;padding:10px 12px;border-radius:6px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--sheet));color:var(--ink);font-size:.95rem;font-weight:600}
 .act-main{display:flex;flex-wrap:wrap;gap:8px}
 .act-main .opt{flex:1 1 220px;min-height:44px}
 .opt.main.send{background:var(--accent);border-color:var(--accent);justify-content:center}
@@ -1149,6 +1153,7 @@ let viewKey=null;           // a finished stage the viewer is looking back at ("
 let vb=null;                // current viewBox [x,y,w,h]
 let fitBox=null;
 const draft={text:"",imgs:[],open:false};
+let noteSig="";   // the note now shown under the stage: its text decides whether it is open
 let chatHint=false, stageSig="";   // "הבהרה בשיחה" was pressed on this stage: the line under the buttons stays until the stage changes
 function currentStage(){ const st=S(); return ROLES.find(r=>!DONE_ST.includes(st[r.key].status)); }
 const ICON={pending:"",working:"",ready:"!",comments:"✎",clarify:"!",approved:"✓",self_fixed:"✓",stuck:"!"};
@@ -1334,6 +1339,10 @@ function renderDraw(){
   // the note line: Claude's line on a stage that stopped, or what the stage on screen carries
   const nt = stuckNote ? ["", stuckNote] : viewing ? null : note;
   $("actNote").hidden=!nt; $("actNoteK").textContent = nt ? nt[0] : ""; $("actNoteT").textContent = nt ? (nt[0] ? " " : "")+nt[1] : "";
+  const ntSig = nt ? nt.join("|") : ""; if(ntSig!==noteSig){ noteSig=ntSig; $("actNote").classList.remove("open"); }   // a note takes three lines at most until it is pressed; another note starts closed again
+  const nl = !!nt && ($("actNote").classList.contains("open") || $("actNote").scrollHeight > $("actNote").clientHeight+2);
+  $("actNote").classList.toggle("long", nl); $("actNote").tabIndex = nl ? 0 : -1;
+  if(nl) $("actNote").setAttribute("aria-expanded", String($("actNote").classList.contains("open"))); else $("actNote").removeAttribute("aria-expanded");
   // one action panel: "מאשר" (or "שלח הערות" once a note is written), and the three ways to answer a stage
   const send = canNote && hasDraft();
   $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : last ? "המשך לשכבות" : "המשך לשלב הבא";
@@ -1349,10 +1358,13 @@ async function addFiles(files){ for(const f of files){ if(!f.type.startsWith("im
 $("cmText").addEventListener("paste",e=>{ const fs=[...(e.clipboardData?.files||[])]; if(fs.length){ e.preventDefault(); addFiles(fs); } });
 $("cmText").oninput=e=>{ const was=hasDraft(); draft.text=e.target.value; if(was!==hasDraft()) renderDraw(); }; // only the main button changes; the text itself is never touched
 $("cmFile").onchange=e=>{ addFiles([...e.target.files]); e.target.value=""; };
+// a note longer than three lines opens and closes on a press
+{ const n=$("actNote"), flip=()=>{ if(n.classList.contains("long")){ n.classList.toggle("open"); n.setAttribute("aria-expanded", String(n.classList.contains("open"))); } };
+  n.addEventListener("click", flip); n.addEventListener("keydown", e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); flip(); } }); }
 $("act").addEventListener("click",async e=>{
   const a=e.target.closest("[data-a]")?.dataset.a; if(!a) return;
   if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; }
-  if(a==="chat"){ chatHint=true; render(); return; }             // nothing is written: the session finds the floor and the stage in the store
+  if(a==="chat"){ chatHint=true; render(); toast($("chatLine").textContent); $("chatLine").scrollIntoView({block:"nearest"}); return; }             // nothing is written: the session finds the floor and the stage in the store
   if(a==="main"){ if(hasDraft()) await sendNotes(); else await approve(); return; }
   if(a==="self") await selfFixed();
 });

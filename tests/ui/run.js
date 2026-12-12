@@ -327,7 +327,22 @@ const scenarios = {
   async client_prefers_the_chat(b) { // on any stage that waits: the stage stays open for approval
     const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: WIN})}); await p.click("#oChat"); let s = await ui(p);
     check("line shown, approval still open", s.chatLine && s.approve && !s.ask && (await sent(p)).length === 0, s);
+    const seen = await p.evaluate(() => { const R = e => e.getBoundingClientRect(), c = R(document.getElementById("chatLine")), t = document.getElementById("toast");
+      return {toast: t.classList.contains("show") ? t.textContent : "", inView: c.top >= 0 && c.bottom <= innerHeight, h: Math.round(c.height)}; });
+    check("and the press is answered where the eye is: a toast, and a marked line brought into view", seen.toast === "כתוב ל-Claude בחלון השיחה" && seen.inView && seen.h >= 36, seen);
     await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p); check("the line goes with the stage", !s.chatLine, s); return s;
+  },
+  async notes_stay_short(b) { // a note never takes the screen: three lines at most, the rest on a press — and the next note starts closed
+    const LONG = Array.from({length: 18}, (_, i) => `מועמד ${i + 1}: קו ציר ביחידה השמאלית — לא תוכן שרטוט`).join("; ");
+    const st = {...approvedTo(3), window: {status: "ready", note: LONG, history: []}};
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: st})}, {width: 400, height: 800});
+    const note = () => p.evaluate(() => { const n = document.getElementById("actNote"); return {h: Math.round(n.getBoundingClientRect().height), long: n.classList.contains("long"), open: n.classList.contains("open"), w: document.documentElement.scrollWidth}; });
+    let n = await note(); await shot(p, "39-long-note-closed");
+    check("a long note takes three lines on a phone", n.h > 0 && n.h <= 96 && n.long && !n.open && n.w <= 400, n);
+    await p.click("#actNote"); n = await note(); check("a press opens it", n.open && n.h > 300, n);
+    await p.click("#actNote"); n = await note(); check("and another closes it", !n.open && n.h <= 96, n);
+    await p.click("#actNote"); await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {note: "דלת אחת לבדיקה"}); await p.clock.runFor(200); n = await note();
+    check("another note starts closed, and a short one is not a button", !n.open && !n.long && n.h <= 60, n); return n;
   },
   async back_from_the_chat(b) { // mock-up 03c-back: while Claude fixes — locked; then "סוכם בשיחה: …"
     const fix = {status: "comments", eta: {startedAt: ago(20), estSec: 150}, chat: {status: "fixing", text: null, summary: "הדלת לרחצה נפתחת פנימה; הפתח למסדרון בלי דלת.", at: ago(20)}, history: []};

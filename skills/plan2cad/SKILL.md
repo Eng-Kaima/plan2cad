@@ -63,7 +63,8 @@ description: This skill should be used when the user starts or continues a plan2
   by the script). Read the CHECK image(s) it prints; fix the JSON and run it again (max 2 rounds). Each CANDIDATE n [x0,y0,x1,y1]
   is ink nothing drawn covers (coverage_check.jpg, red): crop it (read_plan.py crop, --k 4) and decide — belongs to
   this category -> add it and run again; a later category / text / dimension / not drawing content -> leave it.
-  Put each decision in the stage note ("מועמד n: …").
+  Write each decision to F/out/<cmd_id>.candidates.json ([{"n": 1, "decision": "…"}, …]) — never into a note.
+  A stage note is shown to the client: only what they must check on the drawing, at most 100 characters; nothing to check -> empty.
   The image cannot decide something and the answer changes the drawing (not a detail to flag for review): draw what is
   certain and add --clarify="<the question in one Hebrew line>"; put the full question, with what you see, in "question"
   of the result file. A fix agreed in the chat: add --chat-summary="<what was agreed, one Hebrew line>".
@@ -83,6 +84,7 @@ description: This skill should be used when the user starts or continues a plan2
   קריאת הגיליון (פקודת `source`) — תדריך קצר משלה, בסעיף "קריאת הגיליון".
 - **אחרי שהסוכן חוזר** (פקודה של קומה): קרא את `F/out/<cmd_id>.json` → העלה את `previews` ו-`bg` (Artifact, `asset:true`, `file_paths` — קריאה אחת) → `work_dxf` לדרייב (סעיף 5 ב"בכל התעוררות") → **batch אחד** של ArtifactData: `plan2cad/job` (שדות `job`, `files`), `plan2cad/job/floors/<plan id>` (שדות `floor`, `bgAssetId`, `localHint`), `…/stages/<key>` (עם `previewAssetId`), `cmds/<id>.local` → יש `job_file` בקובץ התוצאה (שלב 0)? מיד אחרי ה-batch: `update` של **מסמך הקומה** `plan2cad/job/floors/<plan id>` עם `file_path` = הקובץ הזה, **כמו שהוא** — הקונטור המלא עם `status`, `rev` ומחיקת השדות שהקונטור החדש צרך; `outline` לא מוקלד ב-`data` → **בדיקת סיום** (למטה) → שורה אחת בצ'אט.
 - **כתיבת `stages`:** כל `previews` מעודכנים בכל פעם (`previewAssetId` לכל קטגוריה); `status` נכתב רק לקטגוריה שאינה `approved`/`self_fixed`, ורק כפי שכתוב בקובץ התוצאה (עם `chat` ו-`eta` אם יש). אחרי השלד — כל קטגוריה שאין לה קריאה (`wall_ext`, `dims`, `text`, `sections`) ← `ready` מיד; קריאה שמכסה כמה קטגוריות (פתחים, תוספות) ← כולן `ready`. מסמך קטגוריה שלא חזר בקריאה → `set`.
+- **הערת שלב (`note`) קצרה.** היא מוצגת ללקוח בכלי: רק מה שעליו לבדוק בשרטוט, עד 100 תווים; אין מה לבדוק → ריקה. `stage_run.py` מקצר בעצמו את מה שהוא כותב (הרשימה המלאה נשארת ב-`issues` / `warnings` של קובץ התוצאה). הכרעות על מועמדי כיסוי ויומן עבודה — ב-`F/out/<cmd_id>.candidates.json`, לא בהערה ולא במסד.
 - **אישור בלי עבודה נשאר בכלי:** הכלי מעיר את Claude באישור רק כשהקטגוריה הבאה עוד `pending` (צריך לקרוא/לשרטט). קטגוריה הבאה כבר `ready` → האישור נכתב במסד בלבד, בלי התעוררות. התעוררות `stage:<key>:approved` שבכל זאת מגיעה בלי עבודה — עדכון סטטוס בלבד, בלי סוכן.
 
 ## בכל התעוררות
