@@ -77,6 +77,8 @@ const ui = page => page.evaluate(() => { const $ = i => document.getElementById(
     note: screen === "upload" ? ($("upNote").hidden ? "" : $("upNote").textContent) : ($("actNote").hidden ? "" : $("actNote").textContent),
     retry: shown($(screen === "upload" ? (conf ? "cfRetry" : "upRetry") : "retry")) ? $(screen === "upload" ? (conf ? "cfRetryTxt" : "upRetryTxt") : "retryTxt").textContent : "",
     bar: screen === "upload" ? document.querySelector("#upBar i").style.width : $("bnFill").style.width, meta: $("bnMeta").textContent,
+    moving: (screen === "upload" ? $("upBar") : $("bnFill").parentElement).classList.contains("moving"),   // work with no known length: the bar moves, it does not fill
+    times: /נותרו|דק׳|דקות/.test(document.body.innerText),                                                   // no time is promised anywhere
     tabs: $("tabs").hidden ? [] : [...document.querySelectorAll("#tabs .tab")].map(t => [...t.children].map(c => c.textContent).join("/") + (t.classList.contains("on") ? " on" : "") + (t.disabled ? " x" : "")),
     btns: ["oComments", "oSelf", "oChat"].map(i => !$(i).disabled), ask: $("oChat").classList.contains("ask"), chatLine: !$("chatLine").hidden, cm: !$("cm").hidden,
     rail: [...document.querySelectorAll(".rail button")].map(b => b.querySelector(".t").textContent + ":" + (b.classList.contains("on") ? "on" : b.classList.contains("done") ? "done" : "-") + (b.disabled ? ":x" : "")),
@@ -165,8 +167,8 @@ const scenarios = {
     check("the job holds the file, and that Claude was told", job.source.assetId === "asset1" && !!job.source.sentAt && job.sheet === null && job.step === "upload", job);
     const u = await open(b, {docs: docs(JOB), uploadMs: 5000});   // while the file itself is on its way, nothing is being read yet
     await u.setInputFiles("#upSrc", {name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.from("x")}); await u.clock.runFor(1000); s = await ui(u);
-    check("uploading is said as uploading", s.act === "מעלה את הקובץ…" && s.file === "big.pdf" && zero(s.bar) && !s.upload && !s.stuck && s.retry === "", s);
-    await u.clock.runFor(8000); s = await ui(u); check("then read, and the progress counts from there", s.act === "מזהה את התוכניות בקובץ…" && !zero(s.bar) && parseFloat(s.bar) < 5, s);
+    check("uploading is said as uploading", s.act === "מעלה את הקובץ…" && s.file === "big.pdf" && zero(s.bar) && !s.moving && !s.upload && !s.stuck && s.retry === "", s);
+    await u.clock.runFor(8000); s = await ui(u); check("then read: the bar moves, with no percentage and no time", s.act === "מזהה את התוכניות בקובץ…" && s.moving && zero(s.bar) && !s.times, s);
     const q = await open(b, {docs: docs(JOB), uploadFail: true});
     await q.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await q.clock.runFor(300); s = await ui(q);
     check("failed upload → waiting again, not reading", s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s);
@@ -192,13 +194,13 @@ const scenarios = {
     const p = await open(b, {docs: docs(JOB), sendFail: true});
     await p.setInputFiles("#upSrc", {name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await p.clock.runFor(300);
     let s = await ui(p), job = await fake(p, "read", "plan2cad/job");
-    check("the file is in, Claude was not told: no work is shown, no progress", s.act === "הקובץ הועלה" && s.file === "plan.png" && zero(s.bar) && s.retry === "לחץ כדי להתחיל את הניתוח"
+    check("the file is in, Claude was not told: no work is shown, no progress", s.act === "הקובץ הועלה" && s.file === "plan.png" && zero(s.bar) && !s.moving && s.retry === "לחץ כדי להתחיל את הניתוח"
       && (await sent(p)).length === 0 && !s.stuck && !s.upload && job.source.sentAt === null, {s, job});
     await p.clock.runFor(120000); s = await ui(p);
-    check("it waits for the client as long as it takes — never 'stuck'", s.act === "הקובץ הועלה" && zero(s.bar) && !s.stuck && s.retry !== "", s);
+    check("it waits for the client as long as it takes — never 'stuck'", s.act === "הקובץ הועלה" && zero(s.bar) && !s.moving && !s.stuck && s.retry !== "", s);
     await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#upRetry [data-retry]"); await p.clock.runFor(300); s = await ui(p); job = await fake(p, "read", "plan2cad/job");
     check("sent from the button: the reading starts now, and its progress with it", (await sent(p)).length === 1 && s.retry === "" && s.act === "מזהה את התוכניות בקובץ…"
-      && Date.parse(job.source.sentAt) - Date.parse(job.source.at) >= 120000 && parseFloat(s.bar) < 3, {s, job}); return s;
+      && Date.parse(job.source.sentAt) - Date.parse(job.source.at) >= 120000 && s.moving, {s, job}); return s;
   },
   async second_file_after_no_plan(b) { // "no plan in the file", and the client chooses another file on a phone (the send is refused): the new file is said as uploading, and the button waits for it
     const EMPTY = {...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}};
@@ -226,13 +228,13 @@ const scenarios = {
     const p = await open(b, {docs: docs(UP3), sendFail: true});
     await p.click("#cfApprove"); await p.clock.runFor(400); let s = await ui(p);
     check("no work, no progress on the floor that did not start", s.screen === "draw" && s.act === "ההודעה ל-Claude לא נשלחה" && s.retry === "לחץ כדי לשלוח אותה" && !s.stuck && s.cover === "ההודעה ל-Claude לא נשלחה", s);
-    const w0 = s.bar; await p.clock.runFor(60000); s = await ui(p); check("the bar does not move", s.bar === w0 && !s.stuck, {w0, s});
+    const w0 = s.bar; await p.clock.runFor(60000); s = await ui(p); check("the bar does not move", s.bar === w0 && !s.moving && !s.stuck, {w0, s});
     await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#retry [data-retry]"); await p.clock.runFor(300); s = await ui(p);
     check("sent: the floor is being read", s.act === "מנתח את התמונה…" && s.retry === "" && /plans:confirmed \[p1\]/.test((await sent(p))[0]), s); return s;
   },
   async detecting(b) { // a state the mock-up does not draw: between the upload and the confirmation Claude reads the file
     const p = await open(b, {docs: docs({...JOB, source: SRC}, {}, {}, {[id(50)]: {...working, cmd: "source"}})}); const s = await ui(p); await shot(p, "06-detecting");
-    check("reading the file", s.act === "מזהה את התוכניות בקובץ…" && s.file === "sheet_A1.pdf" && !s.upload && !s.approve && !s.stuck && !zero(s.bar), s); return s;
+    check("reading the file", s.act === "מזהה את התוכניות בקובץ…" && s.file === "sheet_A1.pdf" && !s.upload && !s.approve && !s.stuck && s.moving, s); return s;
   },
   async no_plan_in_the_file(b) {
     const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: {...SHEET1, items: [SEC]}})}); const s = await ui(p);
@@ -309,7 +311,7 @@ const scenarios = {
   // ---- the drawing screen: one panel for every stage ----
   async stage_waits_for_approval(b) { // mock-up 03b: stage 5 of 16
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); const s = await ui(p); await shot(p, "12-draw-step");
-    check("banner", s.act === "מחכה לאישורך" && s.meta === "שלב 5 מתוך 16 · נותרו כ-28 דק׳" && s.bar === "28.1%", s);
+    check("banner", s.act === "מחכה לאישורך" && s.meta === "שלב 5 מתוך 16" && s.bar === "28.1%" && !s.moving && !s.times, s);
     check("the stage and its note", s.cur === "חלונות" && /s-ready/.test(s.curCls) && s.title === "חלונות · שכבה A-GLAZ" && s.note === "לבדיקה: רוחב החלון במטבח נמדד מהתמונה.", s);
     check("one panel", s.approve && s.main === "מאשר|המשך לשלב הבא" && s.btns.join() === "true,false,true" && !s.cm && !s.chatLine && s.sw, s);
     check("floor tabs", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/בעבודה on", "קומה א׳/ממתין x", "גג/ממתין x"]), s.tabs);
@@ -325,7 +327,7 @@ const scenarios = {
     await p.fill("#cmText", "  "); s = await ui(p); check("blank again: \"מאשר\"", s.main === "מאשר|המשך לשלב הבא", s);
     await p.fill("#cmText", "החלון במטבח ברוחב 100"); await p.click("#oApprove"); await p.clock.runFor(300);
     s = await ui(p); const w = await fake(p, "read", "plan2cad/job/floors/p1/stages/window"), st = await sent(p);
-    check("the note is sent for this stage", w.status === "comments" && w.feedback.text === "החלון במטבח ברוחב 100" && w.chat === null && w.eta.estSec === 150 && /: stage:window:comments \[p1\] /.test(st[0]), {w, st});
+    check("the note is sent for this stage", w.status === "comments" && w.feedback.text === "החלון במטבח ברוחב 100" && w.chat === null && !!w.eta.startedAt && w.eta.estSec === undefined && /: stage:window:comments \[p1\] /.test(st[0]), {w, st});
     check("the stage is fixed, the box is closed", s.act === "מתקן לפי ההערות…" && !s.cm && !s.mainOn && s.btns.join() === "false,false,false", s); return s;
   },
   async approval_stays_in_the_page(b) { // the next category is already drawn: no need to wake Claude
@@ -466,17 +468,20 @@ const scenarios = {
     const s = await ui(p); await shot(p, "25-stuck-error-line");
     check("button with Claude's line", s.stuck && s.note === "הקובץ לא נקרא — העלה סריקה חדה יותר", s); return s;
   },
-  async stuck_overrun(b) { // a category runs past twice its estimate while its command is still "working"
-    const st = {wall_ext: {status: "working", eta: {startedAt: ago(1200), estSec: 240}, history: []}};
-    const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: st}, {[id(1200)]: {...working, cmd: "outline:final"}})});
-    const s = await ui(p); await shot(p, "26-stuck-category");
-    check("button on a category", s.stuck && s.act === "העבודה מתעכבת" && /s-stuck/.test(s.curCls) && s.cur === "קירות חוץ", s); return s;
+  async stuck_overrun(b) { // no estimate is kept: a category whose command is still "working" is called stuck only after 90 minutes with no change
+    const run = async sec => { const st = {wall_ext: {status: "working", eta: {startedAt: ago(sec)}, history: []}};
+      return ui(await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: st}, {[id(sec)]: {...working, cmd: "outline:final"}})})); };
+    let s = await run(3600); check("an hour of work is work", !s.stuck && s.act === "משרטט" && s.moving && !s.times, s);
+    s = await run(5460); await shot(opened[opened.length - 1], "26-stuck-category");
+    check("button on a category", s.stuck && s.act === "העבודה מתעכבת" && /s-stuck/.test(s.curCls) && s.cur === "קירות חוץ" && !s.moving, s); return s;
   },
   async within_estimate(b) { // mock-up 03: everything locked while Claude draws
-    const st = {...approvedTo(3), window: {status: "working", eta: {startedAt: ago(100), estSec: 240}, history: []}};
+    const st = {...approvedTo(3), window: {status: "working", eta: {startedAt: ago(100)}, history: []}};
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: st}, {[id(100)]: {...working, cmd: "stage:column:approved"}})});
     const s = await ui(p); await shot(p, "27-drawing");
-    check("no button while it works", !s.stuck && s.act === "משרטט" && /s-working/.test(s.curCls) && s.bar === "27.6%" && !s.mainOn && s.btns.join() === "false,false,false", s); return s;
+    check("no button while it works", !s.stuck && s.act === "משרטט" && /s-working/.test(s.curCls) && s.bar === "25%" && s.moving && !s.times && !s.mainOn && s.btns.join() === "false,false,false", s);
+    await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {eta: {startedAt: ago(100), steps: 4, step: 2}}); await p.clock.runFor(2500); const k = await ui(p);
+    check("steps the engine reports fill the bar", k.bar === "28.1%" && !k.moving, k); return s;
   },
   async approved_but_not_moved(b) { // outline approved, the floor never moved on: shown as work, so the button can appear
     const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({traceFinalAt: ago(300), outline: {...OUTLINE, status: "final"}})}, {}, {[id(300)]: {...working, local: {status: "done", t_done: T0 - 290000}}})});

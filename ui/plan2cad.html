@@ -432,6 +432,10 @@ table.layers.locked .chip{cursor:default;opacity:.65}
   .layers tr.drop,table.layers.picking tbody tr{background:color-mix(in srgb,var(--accent) 8%,transparent)}
   .layers tr.drop td,table.layers.picking tbody td{background:none}
 }
+/* work with no known length: a light that runs along the bar (no time is shown, no percentage) */
+@keyframes p2c-move{from{background-position:140% 0}to{background-position:-40% 0}}
+.pbar.moving,.bn-bar.moving{background-image:linear-gradient(90deg,transparent,var(--accent),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:p2c-move 1.6s linear infinite}
+@media (prefers-reduced-motion:reduce){.pbar.moving,.bn-bar.moving{animation:none;background-position:50% 0}}
 </style>
 
 <header class="topbar" dir="rtl">
@@ -846,12 +850,12 @@ function outlineState(){
   if(o?.vertices?.length) return s==="final" ? "final" : "updated"; // an outline with no status (or one the page does not know) is ready for review
   return "analyzing";                                               // a floor on the drawing screen has its plan: without an outline, Claude is reading it
 }
-// when the work shown in stage 0 began, and its estimate. outlineEta counts only when Claude wrote it for this run.
+// when the work shown in stage 0 began. outlineEta counts only when Claude wrote it for this run.
 function outlineRun(st){
   const fl=F(), o=curOutline(), at = st==="analyzing" ? fl.startedAt : st==="comments" ? o?.feedback?.at : st==="final" ? (fl.traceFinalAt||o?.request?.at) : o?.request?.at;
   const t0=Date.parse(at||"")||0, e=fl.outlineEta;
   if(e && Date.parse(e.startedAt)>=t0-5000) return {t0:Date.parse(e.startedAt), eta:e};
-  return {t0, eta:{startedAt:at||new Date().toISOString(), estSec:st==="analyzing"?720:180}};
+  return {t0, eta:{startedAt:at||new Date().toISOString()}};
 }
 // ---- what the upload step shows — ONE place as well (engine/tool_state.py: sheet_state) ----
 let srcLocal=null; // {name,type} of the file chosen in this view, while it uploads
@@ -871,13 +875,14 @@ function markSent(){ if(job.source && !job.source.sentAt && !job.sheet?.items?.l
 function sheetRun(st){
   const at = st==="confirmed" ? job.sheet?.confirmedAt : (job.source?.sentAt||job.source?.at), t0=Date.parse(at||"")||0, e=job.sheetEta;
   if(e && Date.parse(e.startedAt)>=t0-5000) return {t0:Date.parse(e.startedAt), eta:e};
-  return {t0, eta:{startedAt:at||new Date().toISOString(), estSec:120}};
+  return {t0, eta:{startedAt:at||new Date().toISOString()}};
 }
 // ---- a stage that stopped moving ----
 // cmds/<id>.local is the session's answer to each click. The page reads the collection only to notice that a stage still shows
 // work while nothing is working on it: every command was answered (none is on its way) and the stage did not change, or the
-// work runs past twice its estimate. Then the indicator gives way to "בדוק מצב", which wakes Claude to sync (cmd "check").
-const CMD_END=["done","error"], GRACE=20000, CHECK_WAIT=120000, CMD_LOST=300000;
+// work shows no change for a very long time (STUCK_AFTER: a safety net for a session that died with its command open; no stage
+// measured so far came near it). Then the indicator gives way to "בדוק מצב", which wakes Claude to sync (cmd "check").
+const CMD_END=["done","error"], GRACE=20000, CHECK_WAIT=120000, CMD_LOST=300000, STUCK_AFTER=90*60000;
 const STUCK=["","העבודה מתעכבת"], CHECKING=["busy","בודק מצב…"];
 let cmdDocs=[], cmdSeen={}, cmdsKnown=false, waking=0, checkAt=0, stuckShown=null, stuckT0=0; // cmdsKnown: the store answered for the commands (or 10 s passed)
 function stuckOf(t0, eta){
@@ -887,7 +892,7 @@ function stuckOf(t0, eta){
   const open=cmdDocs.filter(c=>!ended(c) && (c.local || now-Number(c.id)<CMD_LOST)); // a command nobody picked up in 5 minutes is lost
   const last=Math.max(0,...cmdDocs.filter(ended).map(c=>Math.min(Number(c.local.t_done)||Infinity, cmdSeen[c.id]||Infinity)));
   const idle = !open.length && now-last>GRACE && now-t0>GRACE;
-  const over = !!eta && now-Date.parse(eta.startedAt) > 2000*(eta.estSec||60);
+  const over = !!eta && now-Date.parse(eta.startedAt) > STUCK_AFTER;
   return idle||over ? "stuck" : null;
 }
 function curStuck(){
@@ -915,7 +920,8 @@ function sessText(){ let asked=false; try{ asked=localStorage.getItem("p2c_wake_
   return [!live ? "" : sess==="available" ? "ok" : sess==="unknown" ? "" : "bad", t]; }
 function sessInd(){ const [c,t]=sessText(); [["connDot","connTxt"],["cfDot","cfConn"]].forEach(([d,x])=>{ $(d).className="dot "+c; $(x).textContent=t; }); }
 let upEta=null;
-function paintUpBar(e){ if(e!==undefined) upEta=e; const i=document.querySelector("#upBar i"); if(i) i.style.width = upEta ? Math.round(etaShare(upEta)*1000)/10+"%" : "0"; }
+function paintUpBar(e){ if(e!==undefined) upEta=e; const b=$("upBar"), sh = upEta ? etaShare(upEta) : null;
+  b.querySelector("i").style.width = sh ? Math.round(sh*1000)/10+"%" : "0"; b.classList.toggle("moving", !!upEta && sh===null); }
 let upErr=null;   // {name, why}: the last file that did not make it into the tool. Said on the upload screen until another file is chosen — a toast is gone in 2 s, and the screen behind it still speaks of the file before
 const MAX_UP=32*1024*1024;   // the platform's limit for one uploaded file
 let cfSig="", pick=null, fitW=0; // the marks on the confirmation screen, before "מאשר": every plan is marked to begin with; fitW = the width of the box the sheet was last fitted to
@@ -1104,7 +1110,7 @@ function renderTrace(){
       ext=[Math.min(ext[0],a[0]-30*K,b[0]-30*K),Math.min(ext[1],a[1]-20*K,b[1]-20*K),Math.max(ext[2],a[0]+30*K,b[0]+30*K),Math.max(ext[3],a[1]+20*K,b[1]+20*K)];
       el("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:"o-dim"+(sg.excluded?" x":"")});
       [a,b].forEach(q=>el("line",{x1:q[0]-5*K,y1:q[1]+5*K,x2:q[0]+5*K,y2:q[1]-5*K,class:"o-dim"}));
-      const ed=(o.chainEdits||{})[key], v=ed??sg.v;
+      const ed=(o.chainEdits||{})[key] ?? sg.chosen, v=ed??sg.v;   // typed over, or chosen by answering a question: shown as the client set it
       const inp=document.createElement("input"); inp.type="number"; inp.step="1"; inp.min="1"; inp.className="dimtag"+(ed!=null?" edited":""); inp.value=v; inp.disabled=locked;
       if(sg.conf==="x") inp.classList.add("c-est"); else if(sg.conf==="likely") inp.classList.add("c-likely");
       if(sg.excluded) inp.classList.add("c-off"); else if(Math.abs(sg.res)>3 && ed==null) inp.classList.add("c-bad");
@@ -1266,23 +1272,20 @@ function paintDrawing(key){
   sv.innerHTML = showUpto<0 ? "" : demoSvg(showUpto, showUpto===idx?key:null, changedKeys());
   fitBox=[-320,-1180,1900,1550]; if(first||!vb) fit();
 }
-// default estimate (s) per stage until the engine writes its own; empty categories are quick
-const EST={wall_ext:240,slab:180,column:60,window:240,door_ext:120,wall_view:180,wall_int:240,door_int:180,stairs:180,sanitary:180,furniture:60,kitchen:60,dims:180,text:180,sections:120}, EST0=720;
-const etaNow=(k,s)=>({startedAt:new Date().toISOString(),estSec:s||EST[k]||180,steps:0,step:0});
-// the share of a running stage that is behind us: max(time share, step share), held below 95% until it is ready
-const etaShare = e => { const t=(Date.now()-Date.parse(e.startedAt))/1000/(e.estSec||60), k=(e.steps ? (e.step||0)/e.steps : 0); return Math.max(0, Math.min(.95, Math.max(t,k)||0)); };
+// No time is shown to the client: how long a stage takes is not known well enough yet (measured runs are kept in docs/timings.md).
+// A stage at work shows a bar that moves; where the engine reports real steps (eta.steps), the bar fills by them.
+const etaNow=()=>({startedAt:new Date().toISOString(),steps:0,step:0});
+const etaShare = e => e && e.steps ? Math.max(0, Math.min(.95, (e.step||0)/e.steps)) : null;   // null: no steps — the bar moves, it does not fill
 // the banner's bar: the floor's stages that are done, plus the share of the one on screen (half of it while it waits for the client)
 let barBase=0, barEta=null;
-function paintBanner(){ const p = barBase<0 ? 1 : (barBase + (barEta ? etaShare(barEta) : .5))/(ROLES.length+1); $("bnFill").style.width=Math.round(Math.min(1,p)*1000)/10+"%"; }
-// "שלב n מתוך 16 · נותרו כ-N דק׳": the floor's 16 stages (the outline and 15 categories) and the estimates of what is not drawn yet
+function paintBanner(){ const sh = barEta ? etaShare(barEta) : null, p = barBase<0 ? 1 : (barBase + (barEta ? sh||0 : .5))/(ROLES.length+1);
+  $("bnFill").style.width=Math.round(Math.min(1,p)*1000)/10+"%"; $("bnFill").parentElement.classList.toggle("moving", !!barEta && sh===null); }
+// "שלב n מתוך 16": the floor's 16 stages (the outline and 15 categories)
 function bannerMeta(outCur, cur, ost){
   const st=S(), total=ROLES.length+1;
   if(!outCur && !cur) return {text:`כל ${total} השלבים שורטטו`, base:-1};
   const done=(outCur?0:1)+ROLES.filter(r=>DONE_ST.includes(st[r.key].status)).length;
-  let left = outCur && ost!=="updated" ? (F().outlineEta?.estSec||EST0) : 0;
-  ROLES.forEach(r=>{ const s=st[r.key]; if(!DONE_ST.includes(s.status) && !["ready","clarify"].includes(s.status)) left += s.eta?.estSec||EST[r.key]||180; });
-  const min=Math.round(left/60);
-  return {text:`שלב ${done+1} מתוך ${total}`+(min>0 ? ` · נותרו כ-${min} דק׳` : ""), base:done};
+  return {text:`שלב ${done+1} מתוך ${total}`, base:done};
 }
 const hasDraft = () => draft.open && (draft.text.trim().length>0 || draft.imgs.length>0);
 function renderDraw(){
@@ -1359,7 +1362,7 @@ function renderDraw(){
     canApprove = !viewing && (last || (!!cur && s.status==="ready" && !oc.length));
     canNote = !viewing && !!cur && s.status==="ready" && !oc.length;
     clar = !viewing && !!cur && s.status==="clarify";
-    if(cur && ["working","comments"].includes(s.status)) eta = s.eta||null;
+    if(cur && ["working","comments"].includes(s.status)) eta = s.eta||{};
     if(cur){ if(s.status==="clarify") note=["הבהרה:", s.chat?.text||""]; else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=["לבדיקה:", s.note]; }
     $("demoBar").hidden = !demo || !cur;
     $("demoReady").disabled = !cur || s.status!=="working" || !!viewKey;
@@ -1436,14 +1439,14 @@ async function sendNotes(){
   const clear=()=>{ Object.assign(draft,{text:"",imgs:[],open:false}); $("cmText").value=""; $("cmText").blur(); drawThumbs(); render(); };
   if(F().step!=="draw"){ await outlineAct("comments",fb); clear(); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
-  await saveStage(k,{status:"comments",eta:etaNow(k,150),chat:null,feedback:{at:now,...fb},history:[...st.history,{at:now,action:"comments",text:fb.text,images:n}]},fid);
+  await saveStage(k,{status:"comments",eta:etaNow(),chat:null,feedback:{at:now,...fb},history:[...st.history,{at:now,action:"comments",text:fb.text,images:n}]},fid);
   clear(); wake("stage:"+k+":comments", null, fid); toast("ההערות נשלחו — מתקן");
   if(demo) setTimeout(()=>{ stOf(fid)[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
 }
 $("backCur").onclick=()=>{ viewKey=null; render(); };
 // true = the next category still has to be read / drawn, so Claude must wake; false = it is already drawn (same work file) — the approval stays in the page
 async function nextStage(fid=activeFloorId()){ const st=stOf(fid), n=ROLES.find(r=>!DONE_ST.includes(st[r.key].status));
-  if(n && st[n.key].status==="pending"){ await saveStage(n.key,{status:"working",eta:etaNow(n.key)},fid); return true; } return false; }
+  if(n && st[n.key].status==="pending"){ await saveStage(n.key,{status:"working",eta:etaNow()},fid); return true; } return false; }
 // a floor's last open stage, and the floor that follows it
 const lastStage = fid => { const st=stOf(fid); return ROLES.filter(r=>!DONE_ST.includes(st[r.key].status)).length===1; };
 const nextOf = fid => { const L=floorList(); return L[L.findIndex(f=>f.id===fid)+1] || null; };

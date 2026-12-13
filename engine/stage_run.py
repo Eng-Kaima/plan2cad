@@ -12,7 +12,7 @@ The status of the category is written HERE and never typed by hand:
                        drawn, the status is "clarify" and TEXT is the one-line question the tool shows ("הבהרה: …");
                        the full question is asked in the chat
   --chat-begin         the client and Claude agreed in the chat and the fix starts now: nothing is read or drawn, the status is
-                       "comments" with a new eta — the tool shows work on the stage and locks "מאשר" (needs --chat-summary)
+                       "comments" and the time it began — the tool shows work on the stage and locks "מאשר" (needs --chat-summary)
   --chat-summary=TEXT  what was agreed in the chat, one line; with a normal run the stage is "ready" and the tool shows "סוכם בשיחה: …"
 "chat" is written on every run — an object with all its fields, or null — because the store merges nested objects."""
 import datetime
@@ -136,7 +136,7 @@ def main(argv):
         if not s("chat-summary"):
             raise SystemExit("--chat-begin needs --chat-summary=<what was agreed, one line>")
         res = {"result": opt.get("result", ""), "job": {}, "floor": {}, "previews": {}, "work_dxf": None, "bg": None, "check": [], "warnings": [],
-               "stages": {cat: {"status": "comments", "eta": {"startedAt": _now(), "estSec": 150, "steps": 0, "step": 0},
+               "stages": {cat: {"status": "comments", "eta": {"startedAt": _now(), "steps": 0, "step": 0},
                                 "chat": chat("fixing", summary=s("chat-summary"))}}}
         os.makedirs(os.path.join(job, "out"), exist_ok=True)
         p = os.path.join(job, "out", f"{cmd_id}.json")

@@ -22,7 +22,7 @@
 | `layersStatus=apply_requested` | `layers_stage.py apply-job <job.json> <work.dxf> <final.dxf>` לכל קומה → `final…dxf` לדרייב (`final_kind`), `layersStatus:"applied"` |
 - שכבות הלקוח: ברירת המחדל AIA. הלקוח ביקש בשיחה את שכבות המשרד → הוא שם קובץ DXF של המשרד בתיקיית העבודה בדרייב → `layers_stage.py job-layers` (ר' SKILL, "שכבות").
 - תצוגות: `python engine/previews.py <job>/draw/work.dxf <job>/pv <job>/frame.json` — המסגרת של שלב 0 נשמרת לכל שלבי הקומה (תמונת הרקע מיושרת).
-- פס התקדמות: בתחילת עבודה על שלב — `stages/<role>.eta = {startedAt, estSec, steps, step}` (הערכה לפי משכי עבר: קריאת הגיליון ≈ 120, שלב 0 ≈ 600–900, שלב רגיל ≈ 150–240, שלב ריק ≈ 30, תיקון ≈ 60–180 שנ'); לעדכן `step` במעבר בין שלבי משנה. קריאת הגיליון: `job.sheetEta`; שלב 0: `outlineEta` במסמך הקומה.
+- פס התקדמות: בלי הערכת זמן (הכלי מציג פס נע). בתחילת עבודה על שלב — `stages/<role>.eta = {startedAt, steps, step}`; `steps` / `step` רק כשיש שלבי משנה אמיתיים, ואז לעדכן `step` במעבר ביניהם. קריאת הגיליון: `job.sheetEta`; שלב 0: `outlineEta` במסמך הקומה.
 - אחרי כל שלב: `python tests/test_engine.py` (עם `PLAN2CAD_JOB=<job>`) + בדיקת התנגשויות/נגישות. כשל → לתקן לפני `ready`.
 - `outline` (מסמך הקומה) ו-`sheet` (מסמך העבודה) נכתבים למסד רק מהקובץ שהסקריפט כתב (`job_file` בקובץ התוצאה; `update` עם `file_path`), לא ב-`data`: `update` ממזג אובייקטים מקוננים, והקובץ כולל את מחיקת השדות שהעדכון צרך.
 - פרט שהלקוח צריך לבדוק בקטגוריה — ב-`stages/<role>.note` (העמוד מציג "לבדיקה: …"), לא בצ'אט.

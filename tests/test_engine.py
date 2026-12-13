@@ -189,6 +189,19 @@ def test_layers_from_the_tool():
     assert L.from_job({"layers": j["layers"]})[1] == {"A-WALL-EXTR": "WALL-EXT", "A-WALL-INTR": "WALL-INT", "A-ANNO-DIMS": "DIM"}   # what the screen shows is what is applied
 
 
+def test_timings_from_the_store():
+    """the measurements for docs/timings.md: minutes from the client's press to the end of each finished command"""
+    import json, os, tempfile, timings
+    d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "cmds"))
+    t0 = 1797018612200
+    docs = {"1": {"cmd": "plans:confirmed", "floor": "p1", "t0": t0, "local": {"status": "done", "t_done": t0 + 49.2 * 60000}},
+            "2": {"cmd": "source", "t0": t0, "local": {"status": "error", "t_done": t0 + 60000}},      # an error is not a measurement of the stage
+            "3": {"cmd": "stage:window:approved", "floor": "p1", "t0": t0, "local": {"status": "working"}}}
+    for k, v in docs.items():
+        json.dump(v, open(os.path.join(d, "cmds", k + ".json"), "w"))
+    assert timings.rows(d) == [{"date": "2026-12-11", "cmd": "plans:confirmed", "floor": "p1", "min": 49.2}]
+
+
 def test_rooms_solver():
     """two rooms 300|10|270 inside 20-walls, total 620 written; one chain misread (290) -> question offers the alt that closes"""
     import json, os, tempfile, rooms
@@ -905,7 +918,7 @@ def test_stage_status_for_chat_written_by_script():
     r = stage_run.main([d, "window", "c2", "--job-id=t", "--clarify=שני חלונות לא ברורים בסריקה"]); st = r["stages"]["window"]
     assert st["status"] == "clarify" and st["chat"]["status"] == "asked" and st["chat"]["text"].startswith("שני") and st["chat"]["summary"] is None and r["work_dxf"]
     r = stage_run.main([d, "window", "c3", "--chat-begin", "--chat-summary=החלון בחדר השינה ברוחב 120"]); st = r["stages"]["window"]
-    assert st["status"] == "comments" and st["chat"]["status"] == "fixing" and st["eta"]["estSec"] == 150 and r["work_dxf"] is None
+    assert st["status"] == "comments" and st["chat"]["status"] == "fixing" and st["eta"]["startedAt"] and "estSec" not in st["eta"] and r["work_dxf"] is None
     assert json.load(open(os.path.join(d, "out", "c3.json"), encoding="utf-8"))["stages"]["window"]["chat"]["summary"].endswith("120")
     try: stage_run.main([d, "window", "c4", "--chat-begin"]); assert False, "the fix needs what was agreed"
     except SystemExit: pass
@@ -927,7 +940,7 @@ def test_stage_status_for_chat_written_by_script():
 
 
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
               test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
               test_stage_status_for_chat_written_by_script]:
