@@ -328,7 +328,9 @@ def test_openings_check_flags_corner():
     ops = [{"edge": 4, "type": "window", "s": 360, "e": 444}, {"edge": 0, "type": "window", "s": 0, "e": 80}]
     json.dump(ops, open(os.path.join(j, "openings_cm.json"), "w"))
     W = R.openings_check(j)
-    assert len(W) == 1 and "edge 0" in W[0] and os.path.exists(os.path.join(j, "crops", "open_4.png"))
+    assert len(W) == 1 and W[0].startswith("חלון 1 בקיר 0") and os.path.exists(os.path.join(j, "crops", "open_4.png"))
+    import re
+    assert not re.search(r"[A-Za-z]{3,}", W[0]), W[0]            # the warning reaches the client as the stage's note: Hebrew only
 
 
 def test_partitions_snap_and_dims():
@@ -378,10 +380,67 @@ def test_wide_door_becomes_window():
     L = abs(a[0] - b[0])
     json.dump([{"edge": 3, "a": a, "b": b, "len": L, "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w"))
     px = lambda s: R._tf(H, [[a[0] - s, a[1]]])[0]
-    json.dump([{"edge": 3, "type": "door", "a_px": px(200), "b_px": px(470)}, {"edge": 3, "type": "door", "a_px": px(600), "b_px": px(690)}],
-              open(os.path.join(j, "openings.json"), "w"))
+    json.dump([{"edge": 3, "type": "door", "a_px": px(200), "b_px": px(470)}, {"edge": 3, "type": "door", "a_px": px(600), "b_px": px(690), "swing": "out"},
+               {"edge": 3, "type": "door", "a_px": px(800), "b_px": px(890)}], open(os.path.join(j, "openings.json"), "w"))
     res = R.openings_cm(j)
-    assert [o["type"] for o in res] == ["window", "door"] and "רחב מדלת ציר" in res[0]["note"]
+    assert [o["type"] for o in res] == ["window", "door", "door"] and "רחב מדלת ציר" in res[0]["note"]
+    assert [o["swing"] for o in res[1:]] == ["out", "in"]          # the side a door opens to, as read; inward when nothing was read
+
+
+def test_door_swing_is_drawn_on_its_side():
+    """a door that opens outward has its leaf outside the wall, one that opens inward — inside"""
+    import ezdxf, skeleton_stage as S
+    doc = ezdxf.new(); msp = doc.modelspace()
+    # the wall runs along +x between y = 0 (outer face) and y = 20; the opening is 100..190; n points inward
+    leaf = lambda sw: doc.entitydb[S.draw_opening(msp, {"type": "door", "hinge": "start", "swing": sw}, (100, 0), (190, 0), (0, 1), 20)[0]].dxf.end.y
+    assert leaf("in") > 20 and leaf("out") < 0
+
+
+def test_written_wall_thickness_is_not_flagged():
+    """a wall as thick as a dimension written on the plan (22, 12) is what the plan says; a thickness nobody wrote is flagged"""
+    import json, os, tempfile, rooms
+    tmp = tempfile.mkdtemp()
+    corr = {"pairs": [[[0, 0], [0, 100]], [[100, 0], [50, 100]], [[100, 100], [50, 50]], [[0, 100], [0, 50]]]}
+    px = lambda x: x / 2; py = lambda y: 100 - y / 2
+    def solve(X, segs, total):
+        Y = {"bot_o": 0, "bot_i": 20, "top_i": 380, "top_o": 400}
+        d = {"lines": {"x": {k: [px(v), 50] for k, v in X.items()}, "y": {k: [py(v), 50] for k, v in Y.items()}},
+             "chains": [{"id": "H", "axis": "x", "at_px": 0, "segs": segs}, {"id": "T", "axis": "x", "at_px": 0, "segs": [{"from": "o0", "to": "o1", "v": total}]},
+                        {"id": "V", "axis": "y", "at_px": 0, "segs": [{"from": "bot_o", "to": "top_o", "v": 400}]}],
+             "rooms": [{"id": "A", "name": "a", "x": ["i0", "a"], "y": ["bot_i", "top_i"]}, {"id": "B", "name": "b", "x": ["b", "i1"], "y": ["bot_i", "top_i"]}],
+             "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
+        cp, kp = os.path.join(tmp, "c.json"), os.path.join(tmp, "k.json")
+        json.dump(d, open(cp, "w")); json.dump(corr, open(kp, "w"))
+        return rooms.run(cp, kp)["gaps"][0]
+    S = lambda *v: [{"from": a, "to": b, "v": x} for (a, b), x in zip([("o0", "i0"), ("i0", "a"), ("a", "b"), ("b", "i1"), ("i1", "o1")], v)]
+    g = solve({"o0": 0, "i0": 20, "a": 320, "b": 342, "i1": 612, "o1": 632}, S(20, 300, 22, 270, 20), 632)
+    assert (g["t"], g["status"]) == (22, "ok"), g                 # 22 is written between the rooms
+    segs = [x for x in S(20, 300, 0, 263, 20) if x["v"]]          # the wall between the rooms has no dimension of its own
+    g = solve({"o0": 0, "i0": 20, "a": 320, "b": 337, "i1": 600, "o1": 620}, segs, 620)
+    assert (g["t"], g["status"]) == (17, "bad"), g
+
+
+def test_notes_are_hebrew_and_go_to_their_category():
+    """what the client is told about a stage: Hebrew, under the category it is about; no exterior door at all is said"""
+    import json, re, shutil, tempfile, stage_run as SR, read_plan as R
+    assert [SR.issue_cat(t) for t in ("דלת פנים 2: רוחב לא כתוב", "דלת 1 בקיר 3: חופף לפתח 1", "חלון 2 בקיר 6: בפינת הקיר", "מחיצה 1: כולה בתוך קיר",
+                                      "אסלה 1: אין קיר מאחוריו", "שרשרת H: נכתב 1264, במודל 1242.0", "לאורך ~100 ס״מ מהקונטור אין קיר חוץ")] == \
+        ["door_int", "door_ext", "window", "wall_int", "sanitary", "dims", "wall_ext"]
+    n = SR.notes_for("window", ["חלון 2 בקיר 6: בפינת הקיר", "דלת 1 בקיר 3: חופף לפתח 1"], ["מחיצה 1: כולה בתוך קיר", "חלון 2 בקיר 6: בפינת הקיר"])
+    assert n == {"window": "חלון 2 בקיר 6: בפינת הקיר", "door_ext": "דלת 1 בקיר 3: חופף לפתח 1"}, n   # each under its own; said once; partitions are not this run's
+    assert SR.notes_for("stairs", ["משהו שהבדיקה מצאה"], [])["stairs"] == "משהו שהבדיקה מצאה"      # a warning of the run's own check is never lost
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    j = tempfile.mkdtemp(); R.prep(os.path.join(ex, "source_rot.jpg"), j, 0)
+    for f in ("corr.json", "rooms.json"):
+        shutil.copy(os.path.join(ex, f), j)
+    R.edges(j); E = json.load(open(os.path.join(j, "edges.json"))); H = R._H(j)
+    e = E[0]; a, b = e["a"], e["b"]; u = [(b[0] - a[0]) / e["len"], (b[1] - a[1]) / e["len"]]
+    px = lambda s: R._tf(H, [[a[0] + u[0] * s, a[1] + u[1] * s]])[0]
+    json.dump([{"edge": e["edge"], "type": "window", "a_px": px(2), "b_px": px(82)}], open(os.path.join(j, "openings.json"), "w"))   # a window at the corner, no door
+    r = SR.main([j, "window", "c1", "--job-id=t"])
+    w, d = r["stages"]["window"]["note"], r["stages"]["door_ext"]["note"]
+    assert "בפינת הקיר" in w and w.startswith("חלון") and SR.NO_DOOR in d, (w, d)
+    assert not re.search(r"[A-Za-z]{3,}", w + d), (w, d)
 
 
 def test_doors_int_cut_and_drawn():
@@ -810,7 +869,7 @@ def test_stage_status_for_chat_written_by_script():
 
 
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
               test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
               test_stage_status_for_chat_written_by_script]:

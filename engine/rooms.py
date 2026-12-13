@@ -99,7 +99,21 @@ def questions(d, L, answers, res):
     return uniq
 
 
-def rooms_and_gaps(d, pos):
+def written_thicknesses(d, answers=None):
+    """thicknesses that the plan itself states: every written chain segment up to 60 cm, with the client's answer where one
+    was given. A wall as thick as one of them is what the plan says — the written dimension is the source — so it is not flagged."""
+    vals = (answers or {}).get("vals", {})
+    W = set()
+    for c in d["chains"]:
+        for i, s in enumerate(c["segs"]):
+            v = float(vals.get(f"{c['id']}:{i}", s["v"]))
+            if 1 < v < 60:
+                W.add(round(v))
+    return W
+
+
+def rooms_and_gaps(d, pos, answers=None):
+    known = set(WALLS) | written_thicknesses(d, answers)
     R = []
     for r in d["rooms"]:
         x0, x1 = sorted((pos[r["x"][0]], pos[r["x"][1]])); y0, y1 = sorted((pos[r["y"][0]], pos[r["y"][1]]))
@@ -113,7 +127,7 @@ def rooms_and_gaps(d, pos):
         for k, (gap, ov) in enumerate(((max(bx0 - ax1, ax0 - bx1), oy), (max(by0 - ay1, ay0 - by1), ox))):
             if ov > 30 and -1 < gap < 60:
                 t = round(gap)
-                st = "open" if t <= 1 else ("ok" if any(abs(t - s) <= 1 for s in WALLS) else "bad")
+                st = "open" if t <= 1 else ("ok" if any(abs(t - s) <= 1 for s in known) else "bad")
                 if k == 0:
                     at = [(ax1 + bx0) / 2 if bx0 >= ax1 else (bx1 + ax0) / 2, (max(ay0, by0) + min(ay1, by1)) / 2]
                 else:
@@ -127,7 +141,7 @@ def run(chains_path, corr, answers=None):
     answers = answers or {}
     pos, res = solve(d, L, answers)  # answers: {"vals": {"<chain>:<i>": cm}} — from the page: outline.chainEdits + chosen question options
     qs = questions(d, L, answers, res)
-    R, G = rooms_and_gaps(d, pos)
+    R, G = rooms_and_gaps(d, pos, answers)
     V = [[round(pos[a], 1), round(pos[b], 1)] for a, b in d["outline"]]
     chains = []
     for c in d["chains"]:

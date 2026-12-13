@@ -328,15 +328,18 @@ def openings_cm(job):
             typ, note = "window", (note + "; " if note else "") + f"פתח {s1 - s0:.0f} — רחב מדלת ציר, שורטט כחלון/ויטרינה"
         res.append({"edge": o["edge"], "type": typ, "s": round(s0, 1), "e": round(s1, 1), "width": round(s1 - s0, 1),
                     "measured": round(w_meas, 1), "written": o.get("width_cm"), "hinge": o.get("hinge", "start"),
-                    "conf": o.get("conf", "ok"), "note": note})
+                    "swing": o.get("swing", "in"), "conf": o.get("conf", "ok"), "note": note})
     json.dump(res, open(os.path.join(job, "openings_cm.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return res
+
+
+OPEN_NAME = {"window": "חלון", "door": "דלת"}   # a warning opens with what it is about: stage_run sends it to that category's note
 
 
 def openings_check(job, pad_px=45, k=3):
     """openings_cm.json drawn back on each exterior-wall crop (crops/open_<edge>.png): window cyan, door green, numbered.
     Claude compares each crop with the photo: every drawn opening sits on a symbol, every symbol has one.
-    -> warnings: an opening touching a corner (no wall on one side), overlapping openings."""
+    -> warnings, in Hebrew (they reach the client as the stage's note): an opening at a corner (no wall on one side), overlapping openings."""
     from PIL import ImageDraw as _D
     E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json")))}
     O = json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))
@@ -351,9 +354,9 @@ def openings_check(job, pad_px=45, k=3):
             dr.polygon([tuple(p) for p in P], fill=col + (70,), outline=col + (255,))
             c = np.mean(P, axis=0); dr.text((c[0] + 4, c[1] - 14), f"{j + 1}", fill=col + (255,), font=_font(14))
             if o["s"] < 10 or e["len"] - o["e"] < 10:
-                W.append(f"edge {i} #{j + 1} ({o['type']}): touches a corner — an opening needs wall on both sides; check the photo")
+                W.append(f"{OPEN_NAME[o['type']]} {j + 1} בקיר {i}: בפינת הקיר, בלי קיר מצד אחד — בדוק מול התוכנית")
             if j and o["s"] < mine[j - 1]["e"]:
-                W.append(f"edge {i} #{j + 1}: overlaps #{j}")
+                W.append(f"{OPEN_NAME[o['type']]} {j + 1} בקיר {i}: חופף לפתח {j}")
         x0, x1 = sorted((e["a_px"][0], e["b_px"][0])); y0, y1 = sorted((e["a_px"][1], e["b_px"][1]))
         x0, y0, x1, y1 = max(0, x0 - pad_px), max(0, y0 - pad_px), min(im.width, x1 + pad_px), min(im.height, y1 + pad_px)
         c = im.crop((int(x0), int(y0), int(x1), int(y1))); c = c.resize((c.width * k, c.height * k))

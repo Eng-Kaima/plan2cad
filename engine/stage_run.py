@@ -102,6 +102,32 @@ def short_note(items, limit=NOTE_MAX):
     return "; ".join(out)
 
 
+# What the client is told about a stage is said in Hebrew and opens with what it is about (the drawing's issues, the warnings
+# of the check images). The opening words name the category whose note shows it; anything else is about the outline, the rooms
+# and the exterior walls.
+ISSUE_OF = (("דלת פנים", "door_int"), ("מחיצה", "wall_int"), ("חלון", "window"), ("דלת", "door_ext"), ("מדרגות", "stairs"),
+            ("עמוד", "column"), ("שרשרת", "dims"), ("קו בלי מידה", "dims"), ("כלי", "sanitary"), ("אסלה", "sanitary"),
+            ("כיור", "sanitary"), ("מקלחת", "sanitary"), ("אמבטיה", "sanitary"), ("בידה", "sanitary"))
+NO_DOOR = "לא זוהו דלתות חוץ — בדוק מול התוכנית"
+
+
+def issue_cat(text):
+    return next((c for pre, c in ISSUE_OF if text.startswith(pre)), "wall_ext")
+
+
+def notes_for(cat, warns, issues):
+    """-> {category: note} for the categories this run writes (the category and the ones drawn by the same reading): each gets
+    what is about it. A warning of this run's own check that names no category of the run stays with the category asked for."""
+    mine = [cat] + [k for k, rd in READ.items() if k != cat and READ.get(cat) and rd == READ.get(cat)]
+    by = {k: [] for k in mine}
+    for t in warns:
+        by[issue_cat(t) if issue_cat(t) in by else cat].append(t)
+    for t in issues:
+        if issue_cat(t) in by:
+            by[issue_cat(t)].append(t)
+    return {k: short_note(list(dict.fromkeys(v))) for k, v in by.items()}
+
+
 def main(argv):
     job, cat, cmd_id = argv[:3]
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv[3:] if a.startswith("--")}
@@ -124,8 +150,11 @@ def main(argv):
     if not opt.get("no-draw"):
         m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
-        note = short_note(warns + [i for i in m["issues"] if cat in i or READ.get(cat, "~") in i])
-        st = {"status": "ready", "note": note, "chat": None}
+        if READ.get(cat) == "openings" and _has(job, "openings_cm.json") and not any(
+                o["type"] == "door" for o in json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))):
+            warns = warns + ["דלת: " + NO_DOOR]   # a house with no exterior door: more likely a door that was not read
+        notes = notes_for(cat, warns, m["issues"])
+        st = {"status": "ready", "note": notes[cat], "chat": None}
         if s("clarify"):
             st.update(status="clarify", chat=chat("asked", text=s("clarify")))
         elif s("chat-summary"):
@@ -138,7 +167,7 @@ def main(argv):
         # furniture, kitchen): all of them are drawn now, so the page approves them without waking Claude
         for k, rd in READ.items():
             if k != cat and rd == READ.get(cat):
-                res["stages"][k] = {"status": "ready", "note": ""}
+                res["stages"][k] = {"status": "ready", "note": notes.get(k, "")}
     os.makedirs(os.path.join(job, "out"), exist_ok=True)
     p = os.path.join(job, "out", f"{cmd_id}.json")
     if os.path.exists(p):   # the same command already wrote the outline (approve -> the skeleton at once): its job_file stays in the result
