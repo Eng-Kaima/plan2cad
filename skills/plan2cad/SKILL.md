@@ -200,6 +200,8 @@ description: This skill should be used when the user starts or continues a plan2
 
 ## שכבות (`layers:apply_requested`)
 אחרי שכל הקומות אושרו, הלקוח עובר בכלי לשלב השכבות (מיפוי אחד לכל הקומות). לכל קומה: `python engine/layers_stage.py apply F/draw/work.dxf <client_layers.json> <mapping.json> F/final.dxf` → דרייב עם `final_kind` מ-`F/floor.json` → אחרי כולן `job.layersStatus = "applied"`. הכלי מציג "הועבר — הקבצים מוכנים" (קומה אחת: "הקובץ מוכן").
+- **נעילה:** מהלחיצה על "העבר לשכבות וסיים" (`layersStatus` = `apply_requested` / `applied`) התגיות נעולות בכלי — `job.layers` נקרא פעם אחת ואינו משתנה בזמן ההעברה ואחריה.
+- **שינוי אחרי ההעברה** — אין לו כפתור: הכלי מציג "לשינוי — כתוב ל-Claude בחלון השיחה". הלקוח ביקש בשיחה → `update` של `plan2cad/job`: `{layersStatus: null}` (המסך נפתח) → בדיקת סיום (`waiting_client`) → שורה בצ'אט עם הקישור לכלי. הוא משנה ולוחץ שוב → פקודה חדשה → גרסה חדשה של כל `final_<n>`.
 
 ## כללי שרטוט
 כל הכללים ב-`prompts/04-client-run.md` (סעיפי "שלב 0", "כללים") בתוקף: המידה הכתובה היא המקור; קיר לא חורג מגבול יחידה; בלוקים בשכבה 0 + BYBLOCK והשכבה על ה-INSERT; שכבות AIA; לא ממציאים ריהוט; כל שינוי בשלב שאושר מוצג גם שם.

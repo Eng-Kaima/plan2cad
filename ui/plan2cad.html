@@ -397,8 +397,8 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .opt.ask:not(:disabled) b{color:var(--accent-ink)}
 .swb{all:unset;box-sizing:border-box;flex:0 1 clamp(220px,37%,310px);min-height:44px;border:1px dashed var(--line);border-radius:8px;background:var(--sheet);color:var(--ink);padding:8px 12px;display:flex;align-items:center;gap:10px}
 .swb:disabled{opacity:.45;cursor:not-allowed}
-.sw{flex:none;width:40px;height:22px;border-radius:999px;background:#94A3B8;position:relative}
-.sw .kn{position:absolute;top:3px;inset-inline-start:3px;width:16px;height:16px;border-radius:50%;background:#FFFFFF}
+.swb .sw{flex:none;width:40px;height:22px;border-radius:999px;background:#94A3B8;position:relative}   /* .sw alone is the colour swatch of the layers table */
+.swb .sw .kn{position:absolute;top:3px;inset-inline-start:3px;width:16px;height:16px;border-radius:50%;background:#FFFFFF}
 .swt{display:flex;flex-direction:column;min-width:0}
 .swt b{font-size:.93rem}
 .swt span{font-size:.82rem;color:var(--muted)}
@@ -411,6 +411,12 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (min-width:700px) and (max-width:960px){.dlayout{grid-template-columns:172px minmax(0,1fr);gap:12px}.cat .ly{display:none}.cat button{padding-inline:6px}}
 @media (max-width:640px){.topbar-in{flex-direction:row;align-items:center;gap:8px}.rail{justify-content:flex-start;gap:2px}.rail button{padding:8px 5px;gap:6px}.rail button:not(.on) .t{display:none}}
 @media (max-width:480px){.topbar .logo{width:38px}}   /* the mark without the name: the four steps stay in one row, also with enlarged text */
+/* layers: a finger that starts on a tag scrolls the page (two taps move a tag); once the transfer is asked for nothing moves */
+.chip{touch-action:manipulation}
+.chip.sel{outline:2px solid var(--accent);outline-offset:1px;background:color-mix(in srgb,var(--accent) 30%,transparent)}
+table.layers.picking tbody tr{cursor:pointer}
+table.layers.picking tbody td{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+table.layers.locked .chip{cursor:default;opacity:.65}
 </style>
 
 <header class="topbar" dir="rtl">
@@ -544,7 +550,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       <div>
         <h2>העברה לשכבות שלך</h2>
         <p class="lmsg" id="layersMsg" hidden></p>
-        <p class="note" id="layersSrc">השרטוט נעשה בשכבות ברירת מחדל. כאן מופיעות השכבות מהקובץ הפתוח אצלך באוטוקד: גרור כל תגית לשכבה שאליה יועבר התוכן שלה (המספר על התגית הוא שלב השרטוט). תגית שנשארת על שכבת ברירת מחדל — התוכן נשאר בה.</p>
+        <p class="note" id="layersSrc">השרטוט נעשה בשכבות ברירת מחדל. כאן מופיעות השכבות מהקובץ הפתוח אצלך באוטוקד: גרור כל תגית לשכבה שאליה יועבר התוכן שלה (המספר על התגית הוא שלב השרטוט). תגית שנשארת על שכבת ברירת מחדל — התוכן נשאר בה. במסך מגע אין גרירה: לחץ על תגית, ואז על השכבה.</p>
       </div>
       <div class="row">
         <button class="btn small" id="sugOnly">חזור להצעה שלי</button>
@@ -561,6 +567,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       <span class="status"><span class="dot" id="lyDot"></span><span id="lyStatus"></span></span>
       <button class="btn ok" id="layersNext">העבר לשכבות וסיים</button>
     </div>
+    <p class="note" id="lyAfter" hidden>התגיות נעולות אחרי ההעברה. לשינוי — כתוב ל-Claude בחלון השיחה.</p>
   </section>
 
 </div>
@@ -719,24 +726,39 @@ function render(){
 }
 document.querySelectorAll(".rail button").forEach(b=>b.onclick=()=>{ if(!b.disabled){ viewStep=b.dataset.step; render(); }});
 /* ---------- step 4: layers ---------- */
+// From the press on "העבר לשכבות וסיים" the tags are fixed: Claude reads them once, so nothing may move while the content is
+// transferred, nor after it. A client who wants a change afterwards writes in the chat, and the session opens the screen again.
+const layersLocked = () => ["apply_requested","applied"].includes(job.layersStatus);
+let lyPick=null, ptrType="";   // touch: a tag moves by two taps (the tag, then its layer) — a finger that starts on a tag scrolls the page
+function moveRole(key, fromIdx, to){ const L=job.layers; if(to===fromIdx) return;
+  if(fromIdx!=null) L[fromIdx].roles=rolesOf(L[fromIdx]).filter(k=>k!==key);
+  if(!rolesOf(L[to]).includes(key)) L[to].roles=[...rolesOf(L[to]),key]; L[to].on=true;
+  saveJob({layers:L}); toast(`${ROLE[key].label} ← ${L[to].name}`); }
 function chipEl(key, fromIdx){
   const r=ROLE[key], c=document.createElement("span"); c.className="chip"+(fromIdx==null?" pal":""); c.dataset.role=key;
   c.innerHTML=`<span class="sn">${stageNo(r.stage)}</span><span class="tx"></span>`; c.querySelector(".tx").textContent=r.label;
-  c.addEventListener("pointerdown",e=>startDrag(e,key,fromIdx,c));
+  if(lyPick && lyPick.key===key) c.classList.add("sel");
+  c.addEventListener("pointerdown",e=>{ ptrType=e.pointerType; if(layersLocked() || e.pointerType==="touch") return; startDrag(e,key,fromIdx,c); });
+  c.addEventListener("click",e=>{ if(layersLocked() || ptrType!=="touch") return; e.stopPropagation();
+    lyPick = lyPick && lyPick.key===key ? null : {key,fromIdx}; if(lyPick) toast(`${r.label}: לחץ על השכבה שאליה יעבור`); renderLayers(); });
   return c;
 }
 function renderLayers(){
   const used=new Set(job.layers.flatMap(rolesOf));
   const tb=$("layerRows"); tb.innerHTML="";
+  const lock=layersLocked(); if(lock) lyPick=null;
+  tb.closest("table").classList.toggle("locked",lock); tb.closest("table").classList.toggle("picking",!!lyPick);
+  $("sugOnly").disabled=lock; $("layersNext").disabled=lock; $("lyAfter").hidden=job.layersStatus!=="applied";
   const msg=$("layersMsg"), nOrig=job.layers.filter(l=>!l.isNew).length;
   if(job.layersError){ msg.hidden=false; msg.className="lmsg err"; msg.textContent="קריאת השכבות מאוטוקד נכשלה ("+job.layersError+"). אפשר לסיים עם שכבות ברירת המחדל, או לפתוח את הקובץ שלך באוטוקד ולחכות לקריאה חוזרת."; }
   else if(live && !job.layersSource){ msg.hidden=false; msg.className="lmsg"; msg.textContent="ממתין לקריאת השכבות מהקובץ שלך באוטוקד. אם אין לך קובץ עם שכבות — לחץ \"העבר לשכבות וסיים\" והשרטוט יישאר בשכבות ברירת המחדל."; }
   else if(nOrig && job.layers.some(l=>l.isNew&&rolesOf(l).length)){ msg.hidden=false; msg.className="lmsg"; msg.textContent="לחלק מהתפקידים לא מצאתי שכבה מתאימה אצלך, אז הם נשארים בשכבת ברירת מחדל. אפשר לגרור אותם לשכבות שלך."; }
   else msg.hidden=true;
+  if(lock) msg.hidden=true;   // it tells the client to press a button that is closed now
   const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok", floorList().length>1 ? "הועבר — הקבצים מוכנים" : "הועבר — הקובץ מוכן"]}[job.layersStatus]||["",""];
   $("lyDot").className="dot "+lys[0]; $("lyStatus").textContent=lys[1]; $("lyDot").hidden=!lys[1];
   job.layers.forEach((l,i)=>{
-    const tr=document.createElement("tr"); tr.dataset.i=i; const emptyNew=l.isNew&&!rolesOf(l).length; if(emptyNew) tr.className="off";
+    const tr=document.createElement("tr"); tr.dataset.i=i; tr.onclick=()=>{ if(!lyPick || layersLocked()) return; const k=lyPick; lyPick=null; moveRole(k.key,k.fromIdx,i); renderLayers(); }; const emptyNew=l.isNew&&!rolesOf(l).length; if(emptyNew) tr.className="off";
     tr.innerHTML=`<td><span class="lname"></span></td><td><span class="sw"></span> <span class="lname">${l.aci??""}</span></td>
       <td><span class="lname">${l.linetype||""}</span></td><td><div class="chips"></div></td>`;
     tr.querySelector(".lname").textContent=l.name;
@@ -759,17 +781,14 @@ function startDrag(e,key,fromIdx,src){
   const mv=ev=>{ g.style.left=ev.clientX+"px"; g.style.top=ev.clientY+"px";
     const tr=document.elementFromPoint(ev.clientX,ev.clientY)?.closest("#layerRows tr");
     if(dragS.row!==tr){ dragS.row?.classList.remove("drop"); dragS.row=tr; tr?.classList.add("drop"); } };
-  const up=()=>{ window.removeEventListener("pointermove",mv); window.removeEventListener("pointerup",up); window.removeEventListener("pointercancel",up);
+  const up=ev=>{ window.removeEventListener("pointermove",mv); window.removeEventListener("pointerup",up); window.removeEventListener("pointercancel",up);
     g.remove(); document.body.classList.remove("dragging"); const tr=dragS.row; tr?.classList.remove("drop");
-    if(tr){ const to=+tr.dataset.i, L=job.layers;
-      if(to!==fromIdx){ if(fromIdx!=null) L[fromIdx].roles=rolesOf(L[fromIdx]).filter(k=>k!==key);
-        if(!rolesOf(L[to]).includes(key)) L[to].roles=[...rolesOf(L[to]),key]; L[to].on=true;
-        saveJob({layers:L}); toast(`${ROLE[key].label} ← ${L[to].name}`); } }
+    if(tr && ev?.type!=="pointercancel" && !layersLocked()) moveRole(key,fromIdx,+tr.dataset.i);
     dragS=null; };
   mv(e); window.addEventListener("pointermove",mv); window.addEventListener("pointerup",up); window.addEventListener("pointercancel",up);
 }
-$("sugOnly").onclick=()=>{ job.layers.forEach(l=>{ l.roles=[...(l.sugRoles||[])]; }); saveJob({layers:job.layers}); };
-$("layersNext").onclick=async()=>{ await saveJob({layersStatus:"apply_requested", layersConfirmedAt:new Date().toISOString()}); wake("layers:apply_requested", $("layersNext")); toast("מעביר לשכבות שלך");
+$("sugOnly").onclick=()=>{ if(layersLocked()) return; lyPick=null; job.layers.forEach(l=>{ l.roles=[...(l.sugRoles||[])]; }); saveJob({layers:job.layers}); };
+$("layersNext").onclick=async()=>{ if(layersLocked()) return; lyPick=null; await saveJob({layersStatus:"apply_requested", layersConfirmedAt:new Date().toISOString()}); wake("layers:apply_requested", $("layersNext")); toast("מעביר לשכבות שלך");
   if(demo) setTimeout(()=>{ job.layersStatus="applied"; render(); },1600); };
 
 /* ---------- stage 0 of a floor: outline + sections ---------- */

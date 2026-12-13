@@ -37,14 +37,15 @@ const docs = (job, floors = {}, stages = {}, cmds = {}) => { const d = {"plan2ca
   for (const [k, v] of Object.entries(cmds)) d["cmds/" + k] = v; return d; };
 const KEYS = ["wall_ext", "slab", "column", "window", "door_ext", "wall_view", "wall_int", "door_int", "stairs", "sanitary", "furniture", "kitchen", "dims", "text", "sections"];
 const approvedTo = n => Object.fromEntries(KEYS.slice(0, n).map(k => [k, {status: "approved", history: []}]));
+const LAYERS = () => docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers"}, {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)});   // every floor approved, the layers screen before the press
 const WIN = {...approvedTo(3), window: {status: "ready", note: "רוחב החלון במטבח נמדד מהתמונה.", history: []}};   // the mock-up's moment: stage 5 of 16 waits
 
 let failed = 0, n = 0;
 const errors = [], opened = [];   // opened: the pages of the scenario that runs now
 function check(name, cond, detail) { n++; if (!cond) { failed++; console.log("  FAIL", name, detail === undefined ? "" : JSON.stringify(detail)); } }
 
-async function open(browser, init, size) {
-  const ctx = await browser.newContext({viewport: size || {width: WIDTH, height: 900}, deviceScaleFactor: SHOTS ? 2 : 1, locale: "he-IL"});
+async function open(browser, init, size, opt) {   // opt: more of the context, e.g. {hasTouch: true, isMobile: true} for a phone
+  const ctx = await browser.newContext({viewport: size || {width: WIDTH, height: 900}, deviceScaleFactor: SHOTS ? 2 : 1, locale: "he-IL", ...(opt || {})});
   const page = await ctx.newPage();
   await page.clock.install({time: T0});
   if (init) { await page.addInitScript(i => { window.__fakeInit = i; }, init); await page.addInitScript({path: FAKE}); }
@@ -82,6 +83,23 @@ const ui = page => page.evaluate(() => { const $ = i => document.getElementById(
     conn: (screen === "upload" ? (conf ? $("cfConn") : $("upConn")) : $("connTxt")).textContent, title: $("viewTitle").textContent + $("viewSub").textContent,
     sw: [...document.querySelectorAll(".swb")].every(b => b.disabled && b.getAttribute("aria-checked") === "false"), demoBar: !$("demoBar").hidden}; });
 const fake = (page, f, ...a) => page.evaluate(([f, a]) => window.__fake[f](...a), [f, a]);
+// the layers screen: what is open, which tags were moved off their default layer, and how a tag answers a finger
+const lay = page => page.evaluate(() => { const $ = i => document.getElementById(i), job = window.__fake.read("plan2cad/job") || {};
+  return {next: $("layersNext").disabled, sug: $("sugOnly").disabled, after: !!$("lyAfter") && !$("lyAfter").hidden, msg: !$("layersMsg").hidden, status: $("lyStatus").textContent,
+    locked: document.querySelector("table.layers").classList.contains("locked"), sel: [...document.querySelectorAll("#layerRows .chip.sel")].map(c => c.dataset.role),
+    moved: (job.layers || []).filter(l => JSON.stringify(l.roles) !== JSON.stringify(l.sugRoles)).map(l => l.name + ":" + (l.roles || []).join("+")).join(" "),
+    ls: job.layersStatus ?? null, touch: getComputedStyle(document.querySelector("#layerRows .chip")).touchAction,
+    sw: Math.round(document.querySelector("#layerRows .sw").getBoundingClientRect().width)}; });
+const cell = (page, row, sel) => page.evaluate(([r, s]) => { const e = document.querySelector(`#layerRows tr:nth-child(${r}) ${s}`); e.scrollIntoView({block: "center"});
+  const R = e.getBoundingClientRect(); return [R.left + R.width / 2, R.top + R.height / 2]; }, [row, sel]);
+const dragTag = async (page, from, to) => { await page.mouse.move(...await cell(page, from, ".chip")); await page.mouse.down();
+  await page.mouse.move(...await cell(page, to, "td"), {steps: 6}); await page.mouse.up(); await page.clock.runFor(100); };
+// a finger that goes down on a tag and slides to another row, as the page hears it when the browser does not scroll (touch-action: none)
+const fingerSwipe = (page, from, to) => page.evaluate(([a, b]) => { const c = document.querySelector(`#layerRows tr:nth-child(${a}) .chip`); c.scrollIntoView({block: "center"});
+  const R = e => e.getBoundingClientRect(), p0 = R(c), t = R(document.querySelector(`#layerRows tr:nth-child(${b}) td`)), x0 = p0.left + p0.width / 2, y0 = p0.top + p0.height / 2, x1 = t.left + t.width / 2, y1 = t.top + t.height / 2;
+  const ev = (type, x, y) => new PointerEvent(type, {pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true, cancelable: true, clientX: x, clientY: y});
+  c.dispatchEvent(ev("pointerdown", x0, y0)); for (let i = 1; i <= 5; i++) window.dispatchEvent(ev("pointermove", x0 + (x1 - x0) * i / 5, y0 + (y1 - y0) * i / 5));
+  window.dispatchEvent(ev("pointerup", x1, y1)); }, [from, to]);
 const sent = page => page.evaluate(() => window.__fake.sent);
 async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + ".png"), fullPage: true}); } }
 const zero = w => ["0px", "0", "0%", ""].includes(w);
@@ -377,6 +395,36 @@ const scenarios = {
     const p = await open(b, {docs: docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers", layersStatus: "applied"})});
     const q = await open(b, {docs: docs({...DRAW(), step: "layers", layersStatus: "applied"})});
     const s = await ui(p); check("a file per floor", s.act === "הועבר — הקבצים מוכנים" && (await ui(q)).act === "הועבר — הקובץ מוכן", s); return s;
+  },
+  async layers_lock(b) { // from the press the tags are fixed; only the session opens them again (the client asks for it in the chat)
+    const p = await open(b, {docs: LAYERS()});
+    let s = await lay(p); check("open before the press", !s.next && !s.sug && !s.locked && !s.after && s.msg, s);
+    check("the colour swatch is a small square", s.sw <= 16, s.sw);
+    await dragTag(p, 3, 1); s = await lay(p); check("a mouse drag moves a tag", s.moved === "A-WALL-EXTR:wall_ext+column A-COLS:", s);
+    await p.click("#layerRows tr:nth-child(5) .chip"); await p.clock.runFor(100); s = await lay(p); check("a mouse click picks nothing", s.sel.length === 0, s);
+    await p.click("#layersNext"); await p.clock.runFor(200); s = await lay(p); const m0 = s.moved, n0 = (await sent(p)).length;
+    check("locked while the content is transferred", s.ls === "apply_requested" && s.next && s.sug && s.locked && !s.after && !s.msg && s.status === "מעביר את התוכן לשכבות שלך…" && n0 === 1, {s, n0});
+    await dragTag(p, 5, 2); await p.click("#layersNext", {force: true}).catch(() => {}); await p.clock.runFor(200); s = await lay(p);
+    check("no tag moves, no second command", s.moved === m0 && (await sent(p)).length === n0, s);
+    await fake(p, "merge", "plan2cad/job", {layersStatus: "applied"}); await p.clock.runFor(200); await dragTag(p, 5, 2); s = await lay(p); await shot(p, "22-layers-locked");
+    check("locked after the transfer, and it says how to change", s.next && s.sug && s.locked && s.after && s.moved === m0 && s.status === "הועבר — הקבצים מוכנים", s);
+    await fake(p, "merge", "plan2cad/job", {layersStatus: null}); await p.clock.runFor(200); await dragTag(p, 5, 2); s = await lay(p);   // the session opened it
+    check("opened again by the session", !s.next && !s.sug && !s.locked && !s.after && s.moved !== m0, s); return s;
+  },
+  async layers_touch(b) { // a phone: a finger that starts on a tag scrolls the page and moves nothing; two taps move a tag
+    const p = await open(b, {docs: LAYERS()}, {width: 400, height: 800}, {hasTouch: true, isMobile: true});
+    let s = await lay(p); check("the browser may scroll from a tag", s.touch !== "none", s.touch);
+    await fingerSwipe(p, 5, 4); await p.clock.runFor(100); s = await lay(p); check("a finger that slides from a tag moves nothing", s.moved === "" && s.sel.length === 0, s);
+    await p.touchscreen.tap(...await cell(p, 12, ".chip")); await p.clock.runFor(100); s = await lay(p); await shot(p, "23-layers-pick");
+    check("a tap picks the tag", s.sel.join() === "kitchen" && s.moved === "", s);
+    await p.touchscreen.tap(...await cell(p, 14, "td")); await p.clock.runFor(100); s = await lay(p);
+    check("a tap on a layer moves it there", s.sel.length === 0 && s.moved === "A-FLOR-CASE: A-ANNO-TEXT:text+kitchen", s);
+    await p.touchscreen.tap(...await cell(p, 11, ".chip")); await p.clock.runFor(100); const one = (await lay(p)).sel.join();
+    await p.touchscreen.tap(...await cell(p, 11, ".chip")); await p.clock.runFor(100); s = await lay(p);
+    check("a second tap lets go", one === "furniture" && s.sel.length === 0, {one, s});
+    await fake(p, "merge", "plan2cad/job", {layersStatus: "applied"}); await p.clock.runFor(200);
+    await p.touchscreen.tap(...await cell(p, 11, ".chip")); await p.clock.runFor(100); s = await lay(p);
+    check("nothing is picked once locked", s.sel.length === 0 && s.locked, s); return s;
   },
   // ---- a stage that stopped moving ----
   async stuck_upload(b) { // the command ended, the file is still "being read"
