@@ -13,7 +13,9 @@ usage:
   python read_plan.py partitions <job>                              -> partitions_cm.json + partitions_check.jpg
   python read_plan.py openings-check <job>                          -> crops/open_<edge>.png + warnings
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
-  python read_plan.py solve <job_dir>                                 -> job_dir/corr.json, job_dir/rooms.json
+  python read_plan.py solve <job_dir> [--prev=<floor.json>]          -> job_dir/corr.json, job_dir/rooms.json
+        --prev: the floor's document from the tool's store — the dimensions the client typed over and the options they picked
+        for a dimension question are solved with (and written to job_dir/answers.json)
   python read_plan.py overlay <job_dir>                               -> job_dir/overlay.jpg (the solve drawn over work.jpg)
   python read_plan.py edges <job_dir>                                 -> job_dir/edges.json + crops/edge_<i>.png (one per exterior wall)
   python read_plan.py openings <job_dir>                              -> job_dir/openings_cm.json from openings.json (px) + edges.json
@@ -186,6 +188,17 @@ def corr_from_solution(d, out):
         seen.add((a, b))
         pairs.append([[pos[a], pos[b]], [L[a][0], L[b][0]]])
     return {"_doc": "solved line positions (cm) <-> picked px, outline + room corners", "pairs": pairs}
+
+
+def answers_from(floor):
+    """the floor's document from the tool's store -> the solver's answers: the dimensions the client typed over
+    (outline.chainEdits) and the options they picked for a dimension question ("<chain>:<i>=<cm>" in outline.choice / answers)"""
+    o = (floor or {}).get("outline") or {}
+    vals = {k: float(v) for k, v in (o.get("chainEdits") or {}).items()}
+    for v in {**(o.get("answers") or {}), **(o.get("choice") or {})}.values():
+        if isinstance(v, str) and "=" in v and ":" in v.split("=")[0]:
+            k, cm = v.rsplit("=", 1); vals[k] = float(cm)
+    return {"vals": vals}
 
 
 def solve(job, answers=None):
@@ -692,7 +705,12 @@ if __name__ == "__main__":
         for w in Wn: print("WARN", w)
         sys.exit(1 if E else 0)
     elif a[0] == "solve":
-        o = solve(a[1])
+        prev = next((x.split("=", 1)[1] for x in a[2:] if x.startswith("--prev=")), None)
+        ans = answers_from(json.load(open(prev, encoding="utf-8"))) if prev else None
+        if ans:   # what the client typed and picked in the tool, kept beside the model it was solved with
+            json.dump(ans, open(os.path.join(a[1], "answers.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            print("answers", ans["vals"])
+        o = solve(a[1], ans)
         print("rooms", len(o["rooms"]), "maxres", o["maxres"], "questions", len(o["questions"]))
         for r in o["rooms"]: print(r["id"], r["name"], r["w"], "x", r["h"], r["area"])
         print(overlay(a[1]))

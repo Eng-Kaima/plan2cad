@@ -697,7 +697,10 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
                 d = msp.add_linear_dim(base=(a, at), p1=(a, c["at"]), p2=(b, c["at"]), angle=0, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS"})
             else:
                 d = msp.add_linear_dim(base=(at, a), p1=(c["at"], a), p2=(c["at"], b), angle=90, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS"})
-            if abs(abs(b - a) - s["v"]) > 0.5:  # the model differs from the written value: show the written one, flag it
+            if s.get("chosen") is not None and abs(abs(b - a) - s["chosen"]) <= 0.5:
+                # the client chose another value for this dimension: the text is what the line measures, and what the source says
+                d.dimension.dxf.text = "<> (" + heb.encode("במקור", hebmode) + f" {s['v']:g})"
+            elif abs(abs(b - a) - s["v"]) > 0.5:  # the model differs from the written value: show the written one, flag it
                 d.dimension.dxf.text = f"{s['v']:g}"
                 issues.append(f"שרשרת {c['id']}: נכתב {s['v']:g}, במודל {abs(b - a):.1f}")
             d.render(); dims.append(d.dimension.dxf.handle)

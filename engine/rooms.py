@@ -154,6 +154,8 @@ def run(chains_path, corr, answers=None):
             segs.append({"v": s["v"], "conf": s.get("conf", "ok"), "alt": s.get("alt", []), "note": s.get("note", ""),
                          "a": round(pos[s["from"]], 1), "b": round(pos[s["to"]], 1), "res": res[k]["res"], "excluded": res[k]["excluded"],
                          "pergola": s.get("pergola", False)})
+            if k in answers.get("vals", {}) and float(answers["vals"][k]) != float(s["v"]):
+                segs[-1]["chosen"] = float(answers["vals"][k])   # the client said the written value is wrong: drawn and shown as chosen
         chains.append({"id": c["id"], "axis": c["axis"], "at": round(float(at), 1), "segs": segs})
     return {"lines": {k: round(v, 1) for k, v in pos.items()}, "chains": chains, "rooms": R, "gaps": G, "vertices": V, "questions": qs,
             "maxres": max((abs(r["res"]) for r in res.values() if not r["excluded"]), default=0)}

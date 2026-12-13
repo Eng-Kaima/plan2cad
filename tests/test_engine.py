@@ -178,6 +178,28 @@ def test_rooms_solver():
     r = {x["id"]: x for x in ok["rooms"]}
     assert r["A"]["w"] == 300 and r["B"]["w"] == 270 and ok["gaps"][0]["t"] == 10 and ok["gaps"][0]["status"] == "ok"
     assert abs(ok["vertices"][1][0] - 620) < 0.5
+    sg = ok["chains"][0]["segs"][1]
+    assert sg["v"] == 290 and sg["chosen"] == 300 and "chosen" not in ok["chains"][0]["segs"][0]   # what the plan says, and what the client chose
+    import read_plan
+    fl = {"outline": {"choice": {"H": "H:1=300", "space:1": "room"}, "answers": {"old": "V:0=400"}, "chainEdits": {"T:0": 620}}}
+    assert read_plan.answers_from(fl) == {"vals": {"T:0": 620.0, "V:0": 400.0, "H:1": 300.0}} and read_plan.answers_from({}) == {"vals": {}}
+
+
+def test_chosen_dimension_is_shown_with_its_source():
+    """the client answered that a written dimension is wrong (1264 -> 1242): the DXF dimension shows what the line measures
+    and what the source says; a model that differs from the written value with no answer still shows the written one"""
+    import json, tempfile, ezdxf, skeleton_stage as K
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    out = json.load(open(os.path.join(ex, "rooms.json"), encoding="utf-8"))
+    sg = next(s for c in out["chains"] for s in c["segs"] if not s.get("excluded") and abs(abs(s["b"] - s["a"]) - s["v"]) <= 0.5)
+    L = abs(sg["b"] - sg["a"]); sg["v"] = round(L) + 22; sg["chosen"] = round(L)
+    od = tempfile.mkdtemp(); m = K.run(out, od, "t")
+    T = [e.dxf.text for e in ezdxf.readfile(os.path.join(od, "work.dxf")).modelspace().query("DIMENSION") if e.dxf.get("text")]
+    assert any(t.startswith("<> (") and t.endswith(f" {round(L) + 22})") for t in T), T
+    assert not any("שרשרת" in i and f"נכתב {round(L) + 22}" in i for i in m["issues"])
+    del sg["chosen"]; od = tempfile.mkdtemp(); m = K.run(out, od, "t")
+    T = [e.dxf.text for e in ezdxf.readfile(os.path.join(od, "work.dxf")).modelspace().query("DIMENSION") if e.dxf.get("text")]
+    assert f"{round(L) + 22}" in T and any(f"נכתב {round(L) + 22}" in i for i in m["issues"])
 
 
 def test_run3_rooms():
@@ -869,7 +891,7 @@ def test_stage_status_for_chat_written_by_script():
 
 
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
               test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
               test_stage_status_for_chat_written_by_script]:

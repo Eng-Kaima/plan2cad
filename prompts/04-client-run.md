@@ -33,6 +33,6 @@
 ## שלב 0 = שרשראות מידה + חללים (v2)
 - קריאה: כל השרשראות הכתובות → `<job>/stage1/chains.json` (קווי פני קיר בפיקסלים, שרשראות בין קווים עם conf/alt, חללים כזוגות קווים, קונטור כזוגות קווים).
 - `python engine/rooms.py chains.json corr.json rooms.json [answers.json]` → `outline` של הקומה: `chains`, `rooms`, `gaps`, `vertices`, `questions`, `maxres`.
-- answers = `{"vals": outline.chainEdits + הבחירות ב-outline.choice ("<chain>:<i>=<cm>")}` → ריצה חוזרת ב-`approve_requested` / `comments`.
+- answers = `{"vals": outline.chainEdits + הבחירות ב-outline.choice ("<chain>:<i>=<cm>")}` → ריצה חוזרת ב-`approve_requested` / `comments`: `python engine/read_plan.py solve F --prev=<floor.json>` בונה אותן ממסמך הקומה.
 - אחרי אישור: קירות (חוץ + מחיצות) נגזרים מהקונטור והחללים; שלבים שאושרו על קונטור קודם — מוצגים שוב לבדיקה אם הקונטור זז.
 
