@@ -14,6 +14,13 @@ def sha256(path):
     return h.hexdigest()
 
 
+def root_path(chain):
+    """Where the plan2cad folder sits in the drive. chain = the get_file_metadata results from the plan2cad folder upward
+    (each one's parentId is the next), ending with the folder that has no parentId — the drive's root.
+    -> the folder names from the root down to the plan2cad folder, the root itself left out: job["root_path"]."""
+    return [m["title"] for m in chain if m.get("parentId")][::-1]
+
+
 def create_folder_args(title, parent_id=None):
     a = {"title": title, "mimeType": "application/vnd.google-apps.folder"}
     if parent_id:

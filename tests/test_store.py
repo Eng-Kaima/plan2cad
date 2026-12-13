@@ -43,6 +43,17 @@ def test_floor_files():
     assert store.plan_put(job, store.floor_kind("final", 2))["title"] == "final_2_v1.dxf" and store.floor_kind("work") == "work"
 
 
+def test_hint_follows_the_folder():
+    """the path shown for AutoCAD is where the plan2cad folder really sits in the drive, not always the drive's root"""
+    chain = [{"title": "plan2cad", "parentId": "b"}, {"title": "kaima.md", "parentId": "a"}, {"title": "פרוייקטים", "parentId": "r"}, {"title": "My Drive"}]
+    assert gdrive.root_path(chain) == ["פרוייקטים", "kaima.md", "plan2cad"] and gdrive.root_path(chain[:1] + chain[-1:]) == ["plan2cad"]
+    job = {"id": "J1", "provider": "gdrive", "folder_id": "F", "root_path": gdrive.root_path(chain)}
+    store.record_put(job, "work_2", 1, "id", "work_2_v1.dxf", "s")
+    assert store.local_hint(job, kind="work_2") == "G:\\My Drive\\פרוייקטים\\kaima.md\\plan2cad\\J1\\work_2_v1.dxf"
+    del job["root_path"]
+    assert store.local_hint(job, kind="work_2") == "G:\\My Drive\\plan2cad\\J1\\work_2_v1.dxf"
+
+
 if __name__ == "__main__":
-    for t in [test_versions_and_hint, test_onedrive_cannot_write, test_gdrive_args, test_floor_files]:
+    for t in [test_versions_and_hint, test_onedrive_cannot_write, test_gdrive_args, test_floor_files, test_hint_follows_the_folder]:
         t(); print("ok", t.__name__)

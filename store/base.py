@@ -49,7 +49,9 @@ def latest(job, kind):
 
 def local_hint(job, root=None, kind="work"):
     """Path the user opens in AutoCAD (shown in the tool). `root` overrides the provider default;
-    `kind` is the floor's file kind — floor_kind("work", <floor number>)."""
+    `kind` is the floor's file kind — floor_kind("work", <floor number>).
+    job["root_path"] = the folders from the drive's root down to the plan2cad folder, read once at setup
+    (store.gdrive.root_path); without it the plan2cad folder is taken to sit in the drive's root."""
     r = root or PROVIDERS[job["provider"]]["local_root"]
     e = latest(job, kind)
-    return "\\".join([r, "plan2cad", job["id"]] + ([e["title"]] if e else []))
+    return "\\".join([r, *(job.get("root_path") or ["plan2cad"]), job["id"]] + ([e["title"]] if e else []))
