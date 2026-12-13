@@ -153,6 +153,42 @@ def test_layers_suggest_and_apply():
     assert "A-WALL-EXTR" not in d.layers and "WALL-EXT" in d.layers
 
 
+def test_layers_from_the_tool():
+    """the tags the client arranged on the layers screen decide where each role's content goes; the client's own DXF gives the
+    screen its layers, each with the roles its name suggests"""
+    import os, tempfile, ezdxf, layers_stage as L
+    row = lambda name, roles, new=True: {"name": name, "aci": 7, "linetype": "Continuous", "roles": roles, "sugRoles": [], "on": True, **({"isNew": True} if new else {})}
+    rows = [row(L.ROLE_LAYER[r], [r]) for r in L.ROLE_LAYER if r not in ("wall_ext", "dims", "kitchen", "text")]
+    rows += [row("A-WALL-EXTR", []), row("A-ANNO-DIMS", []), row("A-FLOR-CASE", []), row("A-ANNO-TEXT", ["text", "kitchen"]),
+             row("קירות", ["wall_ext"], new=False), row("מידות", ["dims"], new=False), row("לא בשימוש", [], new=False)]
+    client, m = L.from_job({"layers": rows})
+    assert m == {"A-WALL-EXTR": "קירות", "A-ANNO-DIMS": "מידות", "A-FLOR-CASE": "A-ANNO-TEXT"}, m
+    assert [c["name"] for c in client] == ["A-ANNO-TEXT", "קירות", "מידות", "לא בשימוש"]
+    assert L.from_job({}) == ([], {}) and L.from_job({"layers": [row(v, [k]) for k, v in L.ROLE_LAYER.items()]}) == ([], {})   # nothing arranged: nothing moves
+    tmp = tempfile.mkdtemp(); doc = ezdxf.new(); msp = doc.modelspace()
+    for name in ("A-WALL-EXTR", "A-FLOR-CASE", "A-ANNO-TEXT", "A-GLAZ", "A-FURN"):
+        doc.layers.add(name)
+    for name in ("A-WALL-EXTR", "A-WALL-EXTR", "A-FLOR-CASE", "A-ANNO-TEXT", "A-GLAZ"):
+        msp.add_line((0, 0), (10, 0), dxfattribs={"layer": name})
+    w, f = os.path.join(tmp, "work.dxf"), os.path.join(tmp, "final.dxf"); doc.saveas(w)
+    b, a = L.apply(w, client, m, f)
+    assert dict(a) == {"קירות": 2, "A-ANNO-TEXT": 2, "A-GLAZ": 1}, dict(a)
+    d = ezdxf.readfile(f)
+    assert "A-WALL-EXTR" not in d.layers and "A-FURN" not in d.layers and "A-ANNO-TEXT" in d.layers and "קירות" in d.layers
+    cd = ezdxf.new()
+    for name, col in (("WALL-EXT", 1), ("WALL-INT", 8), ("DIM", 2), ("סתם", 5)):
+        cd.layers.add(name, color=col)
+    cp = os.path.join(tmp, "office.dxf"); cd.saveas(cp)
+    cl = L.read_layers(cp)
+    assert [(c["name"], c["aci"]) for c in cl] == [("WALL-EXT", 1), ("WALL-INT", 8), ("DIM", 2), ("סתם", 5)]   # 0 and Defpoints are nobody's
+    j = L.job_layers(cl, "office.dxf")
+    R = {r["name"]: r for r in j["layers"]}
+    assert R["WALL-EXT"]["roles"] == ["wall_ext"] and R["WALL-INT"]["roles"] == ["wall_int"] and R["DIM"]["roles"] == ["dims"]
+    assert R["סתם"]["roles"] == [] and not R["סתם"]["on"]
+    assert j["layersSource"] == "office.dxf" and j["layersStatus"] is None
+    assert L.from_job({"layers": j["layers"]})[1] == {"A-WALL-EXTR": "WALL-EXT", "A-WALL-INTR": "WALL-INT", "A-ANNO-DIMS": "DIM"}   # what the screen shows is what is applied
+
+
 def test_rooms_solver():
     """two rooms 300|10|270 inside 20-walls, total 620 written; one chain misread (290) -> question offers the alt that closes"""
     import json, os, tempfile, rooms
@@ -891,7 +927,7 @@ def test_stage_status_for_chat_written_by_script():
 
 
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
               test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
               test_stage_status_for_chat_written_by_script]:

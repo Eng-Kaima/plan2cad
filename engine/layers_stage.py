@@ -1,5 +1,11 @@
 """Stage 7 / layers: suggest a mapping category -> client layer, apply it to work.dxf, write final.dxf.
-usage: python layers_stage.py suggest <client_layers.json> <out_mapping.json>
+usage: python layers_stage.py apply-job  <job.json> <work.dxf> <final.dxf>
+           job.json = plan2cad/job as the tool's store holds it: the tags the client arranged on the layers screen (job.layers)
+           decide where the content of each role goes. One command per floor; the same result in every run.
+       python layers_stage.py job-layers <client.dxf> <out.json> [--source=<file name>]
+           the layer table of the client's own DXF -> the fields of plan2cad/job that put those layers on the layers screen,
+           each with the roles suggested for it by its name (out.json is sent to the store as it is)
+       python layers_stage.py suggest <client_layers.json> <out_mapping.json>
        python layers_stage.py apply   <work.dxf> <client_layers.json> <mapping.json> <final.dxf>
 mapping.json: {"A-WALL-EXTR": "<client layer>" | null (stay on the default layer), ...}"""
 import json, re, sys
@@ -23,6 +29,13 @@ DEFAULTS = {  # our AIA layer -> (category label, keywords that identify the sam
     "A-ANNO-TEXT": ("טקסטים", ["טקסט_בניין", "TEXT", "TXT", "טקסט", "כיתוב"]),
     "A-ANNO-SYMB": ("סימון חתכים", ["סימון_חתכים", "SECT", "SYMB", "חתך", "CUT"]),
 }
+
+
+# the tool's roles (ROLES in ui/plan2cad.html) and the layer each is drawn on
+ROLE_LAYER = {"wall_ext": "A-WALL-EXTR", "slab": "A-FLOR-OTLN", "column": "A-COLS", "window": "A-GLAZ", "door_ext": "A-DOOR-EXTR",
+              "wall_view": "A-WALL-PRHT", "wall_int": "A-WALL-INTR", "door_int": "A-DOOR-INTR", "stairs": "A-FLOR-STRS",
+              "sanitary": "A-FLOR-PFIX", "furniture": "A-FURN", "kitchen": "A-FLOR-CASE", "dims": "A-ANNO-DIMS",
+              "text": "A-ANNO-TEXT", "sections": "A-ANNO-SYMB"}
 
 
 def norm(s):
@@ -79,8 +92,53 @@ def apply(work, client, mapping, final):
     return before, after
 
 
+def from_job(job):
+    """plan2cad/job -> (client layers, mapping). Every row of job.layers is a layer and holds the tags of the roles that go to it:
+    a role whose tag sits on another layer than the one it was drawn on is moved there. Rows marked isNew are layers of ours (the
+    client's file does not have them); one of them that a role was moved to is kept like a layer of the client's."""
+    rows = job.get("layers") or []
+    mapping = {}
+    for r in rows:
+        for role in r.get("roles") or []:
+            ours = ROLE_LAYER.get(role)
+            if ours and r.get("name") and r["name"] != ours:
+                mapping[ours] = r["name"]
+    keep = set(mapping.values())
+    client = [{k: r[k] for k in ("name", "aci", "linetype", "lineweight") if r.get(k) is not None}
+              for r in rows if r.get("name") and (not r.get("isNew") or r["name"] in keep)]
+    return client, mapping
+
+
+def read_layers(path):
+    """the layer table of the client's own DXF -> [{"name", "aci", "linetype", "lineweight"}]; 0 and Defpoints are nobody's"""
+    doc = ezdxf.readfile(path)
+    return [{"name": l.dxf.name, "aci": abs(l.dxf.get("color", 7)), "linetype": l.dxf.get("linetype", "Continuous"),
+             "lineweight": l.dxf.get("lineweight", -3)} for l in doc.layers if l.dxf.name not in ("0", "Defpoints")]
+
+
+def job_layers(client, source=""):
+    """the client's layers as the layers screen shows them: each with the roles suggested for it by its name (the tool adds a
+    default row for every role that found no layer). -> the fields of plan2cad/job to write; the screen opens for a new mapping"""
+    m = suggest(client); role_of = {v: k for k, v in ROLE_LAYER.items()}
+    rows = []
+    for c in client:
+        roles = [role_of[ours] for ours, target in m.items() if target == c["name"] and ours in role_of]
+        rows.append({"name": c["name"], "aci": c.get("aci", 7), "linetype": c.get("linetype", "Continuous"),
+                     "lineweight": c.get("lineweight", -3), "roles": roles, "sugRoles": list(roles), "suggested": bool(roles), "on": bool(roles)})
+    return {"layers": rows, "layersSource": source or "DXF", "layersError": None, "layersStatus": None}
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "suggest":
+    if sys.argv[1] == "apply-job":
+        client, mapping = from_job(json.load(open(sys.argv[2], encoding="utf-8")))
+        b, a = apply(sys.argv[3], client, mapping, sys.argv[4])
+        print("mapping", mapping); print("before", dict(b)); print("after", dict(a))
+    elif sys.argv[1] == "job-layers":
+        src = next((x.split("=", 1)[1] for x in sys.argv[4:] if x.startswith("--source=")), "")
+        out = job_layers(read_layers(sys.argv[2]), src)
+        json.dump(out, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print("layers", len(out["layers"]), "with a role", sum(1 for r in out["layers"] if r["roles"]))
+    elif sys.argv[1] == "suggest":
         m = suggest(json.load(open(sys.argv[2], encoding="utf-8")))
         json.dump(m, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False, indent=1); print(m)
     else:

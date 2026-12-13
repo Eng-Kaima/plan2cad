@@ -19,8 +19,8 @@
 | `approved` | הבאה מתחילה (העמוד מסמן `working`). האחרונה בקומה → העמוד יוצר את מסמך הקומה הבאה ושולח `floor:<id>:start` |
 | `self_fixed` (קטגוריה) | הורדת הגרסה האחרונה של קובץ הקומה → קריאת הישויות של הקטגוריה לפי handle → עדכון המודל → הבאה מתחילה (האחרונה בקומה → הקומה הבאה מתחילה באותה התעוררות) |
 | כל הקומות אושרו | העמוד פותח "מאשר — המשך לשכבות" וכותב `job.step:"layers"` בלי להעיר את Claude |
-| `layersStatus=apply_requested` | `layers_stage.py apply` לכל קומה → `final…dxf` לדרייב (`final_kind`), `layersStatus:"applied"` |
-- שכבות הלקוח: אם הלקוח צירף DXF דוגמה ב-assets — `layers_stage.py suggest` על טבלת השכבות שלו; אחרת ברירת המחדל AIA.
+| `layersStatus=apply_requested` | `layers_stage.py apply-job <job.json> <work.dxf> <final.dxf>` לכל קומה → `final…dxf` לדרייב (`final_kind`), `layersStatus:"applied"` |
+- שכבות הלקוח: ברירת המחדל AIA. הלקוח ביקש בשיחה את שכבות המשרד → הוא שם קובץ DXF של המשרד בתיקיית העבודה בדרייב → `layers_stage.py job-layers` (ר' SKILL, "שכבות").
 - תצוגות: `python engine/previews.py <job>/draw/work.dxf <job>/pv <job>/frame.json` — המסגרת של שלב 0 נשמרת לכל שלבי הקומה (תמונת הרקע מיושרת).
 - פס התקדמות: בתחילת עבודה על שלב — `stages/<role>.eta = {startedAt, estSec, steps, step}` (הערכה לפי משכי עבר: קריאת הגיליון ≈ 120, שלב 0 ≈ 600–900, שלב רגיל ≈ 150–240, שלב ריק ≈ 30, תיקון ≈ 60–180 שנ'); לעדכן `step` במעבר בין שלבי משנה. קריאת הגיליון: `job.sheetEta`; שלב 0: `outlineEta` במסמך הקומה.
 - אחרי כל שלב: `python tests/test_engine.py` (עם `PLAN2CAD_JOB=<job>`) + בדיקת התנגשויות/נגישות. כשל → לתקן לפני `ready`.
