@@ -506,6 +506,44 @@ const scenarios = {
     const b4 = await bar(p), b3 = await bar(r);
     check("the zoom buttons stay together, the switch is as wide as the buttons", [b4, b3].every(x => new Set(x.zoom).size === 1 && x.wrap === "nowrap" && Math.abs(x.sw - x.ok) <= 2), {b4, b3}); return {w, w2, hd};
   },
+  async stage_list_folds_on_a_phone(b) { // one column: the list above the drawing shows the stage at work alone, and a button opens the rest
+    const D = docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN});
+    const cats = pg => pg.evaluate(() => { const $ = i => document.getElementById(i), R = e => e.getBoundingClientRect(), vis = e => getComputedStyle(e).display !== "none";
+      const li = [...document.querySelectorAll("#catList > li")].filter(vis);
+      return {rows: li.filter(e => e.classList.contains("cat")).map(e => e.querySelector(".nm").textContent), groups: li.filter(e => e.classList.contains("cgrp")).length,
+        tog: vis($("catsTog")) ? $("catsTog").textContent : null, open: $("catsTog").getAttribute("aria-expanded"), listH: Math.round(R($("catList")).height),
+        approveTop: Math.round(R($("oApprove")).top + scrollY), viewing: $("viewing").hidden ? null : $("viewingTxt").textContent, w: document.documentElement.scrollWidth}; });
+    const p = await open(b, {docs: D}, {width: 400, height: 800}); let c = await cats(p); await shot(p, "40-phone-stage-list-folded");
+    check("a phone shows the stage at work alone, and a button for the rest", c.rows.join() === "חלונות" && c.groups === 0 && c.tog === "כל השלבים" && c.open === "false" && c.listH < 60 && c.w <= 400, c);
+    const folded = c.approveTop;
+    await p.click("#catsTog"); c = await cats(p); await shot(p, "41-phone-stage-list-open");
+    check("the button opens the whole list", c.rows.length === 16 && c.groups >= 5 && c.tog === "סגור" && c.open === "true" && c.approveTop - folded > 400 && c.w <= 400, {c, folded});
+    await p.click('#catList li.cat button:has-text("קירות חוץ")'); await p.clock.runFor(100); c = await cats(p);
+    check("a press on a stage shows it and folds the list", c.rows.join() === "חלונות" && c.tog === "כל השלבים" && c.open === "false" && c.viewing === "צופה בשלב שהסתיים: קירות חוץ" && c.approveTop - folded < 120, {c, folded});
+    await p.click("#catList li.cat.cur button"); await p.clock.runFor(100); c = await cats(p);
+    check("the stage at work is one press away", c.viewing === null && c.rows.join() === "חלונות", c);
+    const q = await open(b, {docs: D}); c = await cats(q);   // beside the chat and on a desktop the list is beside the drawing: whole, no button
+    check("a wide tool shows the whole list and no button", c.rows.length === 16 && c.tog === null, c); return {folded};
+  },
+  async layers_words(b) { // the screen says where its layers came from and how a tag moves; nothing waits for AutoCAD (the cloud does not read it)
+    const HOW = "להעברת תגית: גרור אותה (במגע: לחץ עליה, ואז על השכבה).";
+    const txt = pg => pg.evaluate(() => { const $ = i => document.getElementById(i), t = i => $(i).hidden ? null : $(i).textContent;
+      return {src: t("layersSrc"), msg: t("layersMsg"), err: $("layersMsg").classList.contains("err"), count: $("layerCount").textContent, all: $("s-layers").innerText}; });
+    const p = await open(b, {docs: LAYERS()}); let t = await txt(p); await shot(p, "42-layers-default");
+    check("default layers: said so, and the office's own are asked for in the chat", t.src === "השרטוט בשכבות ברירת המחדל. " + HOW && t.msg === "רוצה את שכבות המשרד שלך? כתוב ל-Claude בשיחה." && !t.err
+      && t.count === "" && !t.all.includes("אוטוקד") && !t.all.includes("ממתין"), t);
+    // the office's layers, read by Claude from a file the client put in the job's folder
+    const row = (name, isNew, roles) => ({name, aci: 7, linetype: "Continuous", on: true, isNew, roles, sugRoles: roles, suggested: true});
+    const OFFICE = [row("WALL-EXT", false, ["wall_ext"]), row("WALL-INT", false, ["wall_int"]), row("A-GLAZ", true, ["window"]), row("A-DOOR-EXTR", true, ["door_ext"])];
+    const withJob = extra => { const d = LAYERS(); d["plan2cad/job"] = {...d["plan2cad/job"], ...extra}; return d; };
+    const q = await open(b, {docs: withJob({layers: OFFICE, layersSource: "office.dxf"})}); t = await txt(q); await shot(q, "43-layers-office");
+    check("the office's layers: the file is named, and the tags left on a default layer are counted", t.src === "השכבות נקראו מהקובץ office.dxf. " + HOW
+      && t.msg === "לחלק מהתגיות אין שכבה מתאימה אצלך; הן נשארות בשכבת ברירת מחדל." && t.count.startsWith("התוכן יעבור ל-2 שכבות שלך · ") && t.count.endsWith(" תגיות נשארות בברירת מחדל"), t);
+    const r = await open(b, {docs: withJob({layersError: "הקובץ אינו DXF"})}); t = await txt(r);
+    check("a file that could not be read: said, with both ways on", t.err && t.msg === "קריאת שכבות המשרד נכשלה (הקובץ אינו DXF). כתוב ל-Claude בשיחה, או סיים בשכבות ברירת המחדל.", t);
+    const u = await open(b, {docs: withJob({layersStatus: "applied"})}); t = await txt(u);
+    check("after the transfer nothing is said about moving a tag", t.src === null && t.msg === null, t);
+  },
   async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
     const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};
     const p = await open(b, {docs: docs({...JOB, source: SRC, sheet: BAD, sheetViews: ["v1"]})}); let s = await ui(p); await shot(p, "33-plan-unreadable");

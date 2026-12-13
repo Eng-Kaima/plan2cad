@@ -436,6 +436,17 @@ table.layers.locked .chip{cursor:default;opacity:.65}
 @keyframes p2c-move{from{background-position:140% 0}to{background-position:-40% 0}}
 .pbar.moving,.bn-bar.moving{background-image:linear-gradient(90deg,transparent,var(--accent),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:p2c-move 1.6s linear infinite}
 @media (prefers-reduced-motion:reduce){.pbar.moving,.bn-bar.moving{animation:none;background-position:50% 0}}
+/* a phone (one column): the stage list above the drawing is folded to the stage at work and a button opens it, so "מאשר" is a short scroll away */
+.catsTog{display:none}
+@media (max-width:699px){
+  .cats{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 8px}
+  .cats ol{flex:1 1 0;min-width:0}
+  .catsTog{display:inline-flex;flex:none}
+  .cats:not(.open) #catList>li:not(.cur){display:none}
+  .cats:not(.open) .cat .ly{display:none}
+  .cats.open ol{flex:1 1 100%;order:2}
+  .cats.open .catsTog{order:1;margin-inline-start:auto}
+}
 </style>
 
 <header class="topbar" dir="rtl">
@@ -501,6 +512,7 @@ table.layers.locked .chip{cursor:default;opacity:.65}
     <div class="dlayout">
       <aside class="cats" aria-label="שלבי השרטוט">
         <ol id="catList"></ol>
+        <button class="btn small catsTog" id="catsTog" type="button" aria-expanded="false" aria-controls="catList">כל השלבים</button>
       </aside>
       <div class="dmain">
         <div class="banner" id="banner">
@@ -568,8 +580,8 @@ table.layers.locked .chip{cursor:default;opacity:.65}
     <div class="row spread">
       <div>
         <h2>העברה לשכבות שלך</h2>
+        <p class="note" id="layersSrc"></p>
         <p class="lmsg" id="layersMsg" hidden></p>
-        <p class="note" id="layersSrc">השרטוט נעשה בשכבות ברירת מחדל. כאן מופיעות השכבות מהקובץ הפתוח אצלך באוטוקד: גרור כל תגית לשכבה שאליה יועבר התוכן שלה (המספר על התגית הוא שלב השרטוט). תגית שנשארת על שכבת ברירת מחדל — התוכן נשאר בה. במסך מגע אין גרירה: לחץ על תגית, ואז על השכבה.</p>
       </div>
       <div class="row">
         <button class="btn small" id="sugOnly">חזור להצעה שלי</button>
@@ -769,11 +781,15 @@ function renderLayers(){
   tb.closest("table").classList.toggle("locked",lock); tb.closest("table").classList.toggle("picking",!!lyPick);
   $("sugOnly").disabled=lock; $("layersNext").disabled=lock; $("lyAfter").hidden=job.layersStatus!=="applied";
   const msg=$("layersMsg"), nOrig=job.layers.filter(l=>!l.isNew).length;
-  if(job.layersError){ msg.hidden=false; msg.className="lmsg err"; msg.textContent="קריאת השכבות מאוטוקד נכשלה ("+job.layersError+"). אפשר לסיים עם שכבות ברירת המחדל, או לפתוח את הקובץ שלך באוטוקד ולחכות לקריאה חוזרת."; }
-  else if(live && !job.layersSource){ msg.hidden=false; msg.className="lmsg"; msg.textContent="ממתין לקריאת השכבות מהקובץ שלך באוטוקד. אם אין לך קובץ עם שכבות — לחץ \"העבר לשכבות וסיים\" והשרטוט יישאר בשכבות ברירת המחדל."; }
-  else if(nOrig && job.layers.some(l=>l.isNew&&rolesOf(l).length)){ msg.hidden=false; msg.className="lmsg"; msg.textContent="לחלק מהתפקידים לא מצאתי שכבה מתאימה אצלך, אז הם נשארים בשכבת ברירת מחדל. אפשר לגרור אותם לשכבות שלך."; }
+  // the words depend on where the layers came from: the default ones (the office's own are asked for in the chat), or the client's file
+  const HOW="להעברת תגית: גרור אותה (במגע: לחץ עליה, ואז על השכבה).", own=job.layersSource || (!live && nOrig);
+  $("layersSrc").textContent=(job.layersSource ? `השכבות נקראו מהקובץ ${job.layersSource}. ` : own ? "" : "השרטוט בשכבות ברירת המחדל. ")+HOW;
+  $("layersSrc").hidden=lock;   // the tags are fixed: nothing to say about moving them
+  if(job.layersError){ msg.hidden=false; msg.className="lmsg err"; msg.textContent="קריאת שכבות המשרד נכשלה ("+job.layersError+"). כתוב ל-Claude בשיחה, או סיים בשכבות ברירת המחדל."; }
+  else if(!own){ msg.hidden=false; msg.className="lmsg"; msg.textContent="רוצה את שכבות המשרד שלך? כתוב ל-Claude בשיחה."; }
+  else if(nOrig && job.layers.some(l=>l.isNew&&rolesOf(l).length)){ msg.hidden=false; msg.className="lmsg"; msg.textContent="לחלק מהתגיות אין שכבה מתאימה אצלך; הן נשארות בשכבת ברירת מחדל."; }
   else msg.hidden=true;
-  if(lock) msg.hidden=true;   // it tells the client to press a button that is closed now
+  if(lock) msg.hidden=true;   // the transfer was asked for: the line under the table says what is left to do
   const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok", floorList().length>1 ? "הועבר — הקבצים מוכנים" : "הועבר — הקובץ מוכן"]}[job.layersStatus]||["",""];
   $("lyDot").className="dot "+lys[0]; $("lyStatus").textContent=lys[1]; $("lyDot").hidden=!lys[1];
   job.layers.forEach((l,i)=>{
@@ -790,7 +806,10 @@ function renderLayers(){
   });
   const on=job.layers.filter(l=>l.on&&rolesOf(l).length), missing=ROLES.filter(r=>!used.has(r.key));
   const nNew=on.filter(l=>l.isNew).length;
-  $("layerCount").textContent=`התוכן יעבור ל-${on.length-nNew} שכבות שלך`+(nNew?` · ${nNew} תפקידים נשארים בשכבת ברירת מחדל`:"");
+  const kept=on.filter(l=>l.isNew).reduce((n,l)=>n+rolesOf(l).length,0);   // tags whose content stays on a default layer
+  const mine=on.length-nNew;
+  $("layerCount").textContent = !nOrig ? ""   // default layers only: nothing moves
+    : (mine===1 ? "התוכן יעבור לשכבה אחת שלך" : `התוכן יעבור ל-${mine} שכבות שלך`)+(kept===1 ? " · תגית אחת נשארת בברירת מחדל" : kept ? ` · ${kept} תגיות נשארות בברירת מחדל` : "");
 }
 let dragS=null;
 function startDrag(e,key,fromIdx,src){
@@ -1288,6 +1307,10 @@ function bannerMeta(outCur, cur, ost){
   return {text:`שלב ${done+1} מתוך ${total}`, base:done};
 }
 const hasDraft = () => draft.open && (draft.text.trim().length>0 || draft.imgs.length>0);
+// a phone shows the stage list folded to the stage at work (CSS, one column): the button opens the whole list, a press on a stage folds it again
+let catsOpen=false;
+function paintCats(){ const t=$("catsTog"); t.closest(".cats").classList.toggle("open",catsOpen); t.setAttribute("aria-expanded",String(catsOpen)); t.textContent=catsOpen?"סגור":"כל השלבים"; }
+$("catsTog").onclick=()=>{ catsOpen=!catsOpen; paintCats(); };
 function renderDraw(){
   if(visStep()!=="draw") return;
   const L=floorList(), fid=curFid(), fl=F(), st=S(), act=onActive();
@@ -1315,7 +1338,7 @@ function renderDraw(){
     const li=document.createElement("li"); li.className=`cat s-${s0}`+(outCur?" cur":"")+(viewKey==="outline"?" viewed":"");
     const b=document.createElement("button"); b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm">קונטור וחתכים</span><span class="ly">A-FLOR-OTLN</span>`;
     b.querySelector(".ic").textContent=ICON[s0]||""; b.setAttribute("aria-current", outCur?"step":"false");
-    b.onclick=()=>{ viewKey = outCur ? null : "outline"; lastDrawn=""; render(); }; li.appendChild(b); ol.appendChild(li); }
+    b.onclick=()=>{ catsOpen=false; viewKey = outCur ? null : "outline"; lastDrawn=""; render(); }; li.appendChild(b); ol.appendChild(li); }
   ROLES.forEach(x=>{
     if(x.stage!==grp){ grp=x.stage; const G=STAGES.find(g=>g.key===grp), gh=document.createElement("li"); gh.className="cgrp"; gh.textContent=`${stageNo(grp)} · ${G.title}`; ol.appendChild(gh); }
     const s=st[x.key].status, li=document.createElement("li"); const isCur=!!cur&&cur.key===x.key, sv=isCur&&stuck==="stuck" ? "stuck" : s;
@@ -1324,9 +1347,10 @@ function renderDraw(){
     b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm"></span><span class="ly"></span>`;
     b.querySelector(".ic").textContent=chgd?"!":ICON[sv]||""; if(chgd) b.title="שונה באוטוקד אחרי שאושר"; b.querySelector(".nm").textContent=x.label; b.querySelector(".ly").textContent=x.nl[0];
     b.setAttribute("aria-current", isCur?"step":"false");
-    b.onclick=()=>{ viewKey = isCur?null:x.key; if(lastDrawn.startsWith?.("o:")) lastDrawn=""; render(); };
+    b.onclick=()=>{ catsOpen=false; viewKey = isCur?null:x.key; if(lastDrawn.startsWith?.("o:")) lastDrawn=""; render(); };
     li.appendChild(b); ol.appendChild(li);
   });
+  paintCats();
   // the stage on screen: what the banner says, what the note line carries, and what can be pressed
   const bn=bannerMeta(outCur, cur, ost), stuckNote = stuck==="stuck" ? checkNote() : "";
   let title="", note=null, canApprove=false, canNote=false, clar=false, eta=null;
