@@ -414,6 +414,9 @@ const scenarios = {
   async layers_touch(b) { // a phone: a finger that starts on a tag scrolls the page and moves nothing; two taps move a tag
     const p = await open(b, {docs: LAYERS()}, {width: 400, height: 800}, {hasTouch: true, isMobile: true});
     let s = await lay(p); check("the browser may scroll from a tag", s.touch !== "none", s.touch);
+    const fit = await p.evaluate(() => { const w = document.querySelector(".tblwrap"), chips = [...document.querySelectorAll("#layerRows .chip")].map(c => c.getBoundingClientRect());
+      return {inner: w.scrollWidth > w.clientWidth, off: chips.filter(r => r.left < 0 || r.right > innerWidth).length, n: chips.length}; });
+    check("every tag is on the screen, the table does not scroll sideways", !fit.inner && fit.off === 0 && fit.n === 15, fit);
     await fingerSwipe(p, 5, 4); await p.clock.runFor(100); s = await lay(p); check("a finger that slides from a tag moves nothing", s.moved === "" && s.sel.length === 0, s);
     await p.touchscreen.tap(...await cell(p, 12, ".chip")); await p.clock.runFor(100); s = await lay(p); await shot(p, "23-layers-pick");
     check("a tap picks the tag", s.sel.join() === "kitchen" && s.moved === "", s);
@@ -492,7 +495,11 @@ const scenarios = {
     await r.addStyleTag({content: "html{font-size:130%}"}); await r.clock.runFor(100); await shot(r, "28b-phone-360-large-text");
     const hd = await r.evaluate(() => ({h: Math.round(document.querySelector(".topbar-in").getBoundingClientRect().height), w: document.documentElement.scrollWidth,
       tops: [...document.querySelectorAll(".rail button")].map(x => Math.round(x.getBoundingClientRect().top))}));
-    check("the header is one row on a 360px phone with enlarged text", new Set(hd.tops).size === 1 && hd.h < 76 && hd.w <= 360, hd); return {w, w2, hd};
+    check("the header is one row on a 360px phone with enlarged text", new Set(hd.tops).size === 1 && hd.h < 76 && hd.w <= 360, hd);
+    const bar = pg => pg.evaluate(() => { const $ = i => document.getElementById(i), R = e => e.getBoundingClientRect();
+      return {zoom: ["zOut", "zFit", "zIn"].map(i => Math.round(R($(i)).top)), wrap: getComputedStyle($("zOut").parentElement).flexWrap, sw: Math.round(R(document.querySelector("#act .swb")).width), ok: Math.round(R($("oApprove")).width)}; });
+    const b4 = await bar(p), b3 = await bar(r);
+    check("the zoom buttons stay together, the switch is as wide as the buttons", [b4, b3].every(x => new Set(x.zoom).size === 1 && x.wrap === "nowrap" && Math.abs(x.sw - x.ok) <= 2), {b4, b3}); return {w, w2, hd};
   },
   async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
     const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};

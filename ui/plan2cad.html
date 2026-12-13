@@ -417,6 +417,21 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 table.layers.picking tbody tr{cursor:pointer}
 table.layers.picking tbody td{background:color-mix(in srgb,var(--accent) 5%,transparent)}
 table.layers.locked .chip{cursor:default;opacity:.65}
+/* a phone: the three zoom buttons wrap together; the switch is as wide as the buttons around it; a layer is two rows — its name, colour and
+   linetype, and under them its tags — so that the tags are on the screen without scrolling the table sideways */
+.zoomgrp{display:inline-flex;gap:6px;flex:none}
+@media (max-width:640px){
+  .swb{flex:1 1 100%}
+  .tblwrap{overflow-x:visible}
+  .layers,.layers tbody{display:block}
+  .layers thead{display:none}
+  .layers tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px;align-items:center;padding:9px 10px;border-top:1px solid var(--line)}
+  .layers tbody tr:first-child{border-top:0}
+  .layers td{padding:0;border:0}
+  .layers td:nth-child(4){grid-column:1/-1}
+  .layers tr.drop,table.layers.picking tbody tr{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+  .layers tr.drop td,table.layers.picking tbody td{background:none}
+}
 </style>
 
 <header class="topbar" dir="rtl">
@@ -495,9 +510,9 @@ table.layers.locked .chip{cursor:default;opacity:.65}
               <span class="conn" id="conn"><span class="dot" id="connDot"></span><span id="connTxt"></span></span>
               <button class="btn small" id="bgTog" aria-pressed="false" title="הצג את התמונה המקורית מתחת לשרטוט">תמונת רקע</button>
               <span class="bgctl" id="bgCtl" hidden><label for="bgOp">שקיפות</label><input type="range" id="bgOp" min="0" max="100" value="40"></span>
-              <button class="btn small" id="zOut" aria-label="הקטן">−</button>
+              <span class="zoomgrp"><button class="btn small" id="zOut" aria-label="הקטן">−</button>
               <button class="btn small" id="zFit">התאם</button>
-              <button class="btn small" id="zIn" aria-label="הגדל">+</button>
+              <button class="btn small" id="zIn" aria-label="הגדל">+</button></span>
               <button class="btn small" id="openDwg">פתח באוטוקד</button>
             </div>
           </div>
