@@ -639,6 +639,12 @@ const scenarios = {
     await h.click("#retry [data-retry]"); await settle(h); s = await ui(h); const hs = await stage(h), hsent = await sent(h);
     check("the button sends it: the command leaves, the file is marked, and the next stage shows its work", hsent.length === 1 && /: stage:window:self_fixed \[p1\] /.test(hsent[0]) && !!hs.fixed.sentAt
       && s.retry === "" && s.act === "משרטט", {s, fixed: hs.fixed, hsent});
+    // the file that closes the last category of the only floor: "מאשר" would move on to the layers over a file nobody read
+    const lastDocs = () => docs({...DRAW(), files: {work: [{...W(4), title: "work_v4.dxf"}]}}, {p1: FINAL}, {p1: {...approvedTo(14), sections: {status: "self_fixed", note: "", history: [], fixed: FX}}});
+    const hl = await open(b, {docs: lastDocs()}); await settle(hl); s = await ui(hl);
+    check("the last category's file waits: \"מאשר\" is closed until it is sent", s.retry === LINE && s.act === "הקובץ הועלה" && !s.approve && !s.mainOn && s.screen === "draw", s);
+    await hl.click("#retry [data-retry]"); await settle(hl); s = await ui(hl);
+    check("... and opens once it was sent", s.retry === "" && s.approve && s.act === "מחכה לאישורך" && /: stage:sections:self_fixed \[p1\] /.test((await sent(hl))[0] || ""), s);
     const h2 = await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: {...WIN, window: {status: "self_fixed", note: "", history: [], fixed: {...FX, sentAt: ago(10)}}, door_ext: {status: "ready", history: []}}})});
     await settle(h2); s = await ui(h2); check("a file that was sent is not offered again", s.retry === "" && s.act === "מחכה לאישורך" && s.approve, s);
     const h3 = await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: {...WIN, window: {status: "self_fixed", note: "", history: []}, door_ext: {status: "ready", history: []}}})});
@@ -751,6 +757,7 @@ const STATES = [
   ["changes to decide", DRAW(), {p1: {...FINAL, changes: {at: ago(30), items: [{cat: "wall_ext", modified: 2}]}}}, {p1: {...approvedTo(1), slab: {status: "ready", history: []}}}, {}],
   ["edited file uploaded, Claude not told", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "self_fixed", fixed: {assetId: "a1", name: "work_v2.dxf", v: 2, enc: "base64", at: ago(20)}, history: []}, window: {status: "working", history: []}}}, {}],
   ["edited file sent, being read", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "self_fixed", fixed: {assetId: "a1", name: "work_v2.dxf", v: 2, enc: "base64", at: ago(20), sentAt: ago(15)}, history: []}, window: {status: "working", history: []}}}, open1],
+  ["last category's edited file uploaded, Claude not told", DRAW(), {p1: FINAL}, {p1: {...approvedTo(14), sections: {status: "self_fixed", fixed: {assetId: "a1", name: "work_v2.dxf", v: 2, enc: "base64", at: ago(20)}, history: []}}}, {}],
   ["edited outline file uploaded, Claude not told", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", fixed: {assetId: "a1", name: "work_v1.dxf", v: 1, enc: "base64", at: ago(20)}}})}, {}, {}],
   ["edited outline file sent, being read", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", request: {at: ago(15)}, fixed: {assetId: "a1", name: "work_v1.dxf", v: 1, enc: "base64", at: ago(20), sentAt: ago(15)}}})}, {}, open1],
   ["second floor analysing", TWO, {p1: FINAL, p3: ROOF()}, {p1: approvedTo(15)}, open1],

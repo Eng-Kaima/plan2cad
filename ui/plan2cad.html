@@ -1406,7 +1406,7 @@ function renderDraw(){
   const L=floorList(), fid=curFid(), fl=F(), st=S(), act=onActive();
   const outCur = fl.step!=="draw", showOut = outlineView();
   const cur = outCur ? null : currentStage();
-  const ost = outlineState(), stuck = stuckShown = curStuck(), held = heldCmd();
+  const ost = outlineState(), stuck = stuckShown = curStuck(), held = heldCmd(), heldF = !!held && isFix(held.cmd);
   const finished = !outCur && !cur;                              // every stage of this floor is approved
   const last = finished && act && allDone() && job.step==="draw"; // ... and of every floor: the main button moves on to the layers
   const viewing = !!viewKey || !act || job.step!=="draw";        // looking back at a stage, a floor or the whole step: nothing is pressed
@@ -1473,8 +1473,8 @@ function renderDraw(){
     paintDrawing(key);
     const map={pending:"ממתין", working:"משרטט", ready:"מחכה לאישורך", comments:s.chat?.status==="fixing" ? CHAT_FIX : "מתקן לפי ההערות…", clarify:"מחכה לך בשיחה"};
     title = finished ? (last ? "מחכה לאישורך" : "אושר") : oc.length && s.status==="ready" ? "קודם החלט מה לעשות עם השינויים בשלבים שאושרו" : (map[s.status]||map.pending);
-    canApprove = !viewing && (last || (!!cur && s.status==="ready" && !oc.length));
-    canNote = !viewing && !!cur && s.status==="ready" && !oc.length;
+    canApprove = !viewing && !heldF && (last || (!!cur && s.status==="ready" && !oc.length));   // a file that waits to be sent comes first: nothing is approved over it
+    canNote = !viewing && !heldF && !!cur && s.status==="ready" && !oc.length;
     clar = !viewing && !!cur && s.status==="clarify";
     if(cur && ["working","comments"].includes(s.status)) eta = s.eta||{};
     if(cur){ if(s.status==="clarify") note=["הבהרה:", s.chat?.text||""]; else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=["לבדיקה:", s.note]; }
