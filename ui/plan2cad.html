@@ -446,6 +446,8 @@ table.layers.locked .chip{cursor:default;opacity:.65}
   .cats:not(.open) .cat .ly{display:none}
   .cats.open ol{flex:1 1 100%;order:2}
   .cats.open .catsTog{order:1;margin-inline-start:auto}
+  /* a phone has no AutoCAD: the file is downloaded only from the top bar ("הורד קובץ"), and nothing is uploaded back from it */
+  #oEdit,#oFix{display:none!important}
 }
 /* the drawing file: one fixed place in the top bar, on every screen. One file — the button is the link; several floors — a short list */
 .dl{position:relative;margin-inline-start:auto;flex:none}
@@ -861,7 +863,7 @@ function renderLayers(){
   else if(nOrig && job.layers.some(l=>l.isNew&&rolesOf(l).length)){ msg.hidden=false; msg.className="lmsg"; msg.textContent="לחלק מהתגיות אין שכבה מתאימה אצלך; הן נשארות בשכבת ברירת מחדל."; }
   else msg.hidden=true;
   if(lock) msg.hidden=true;   // the transfer was asked for: the line under the table says what is left to do
-  const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok", floorList().length>1 ? "הועבר — הקבצים מוכנים" : "הועבר — הקובץ מוכן"]}[job.layersStatus]||["",""];
+  const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok", floorList().length>1 ? "העבודה הסתיימה — הקבצים מוכנים" : "העבודה הסתיימה — הקובץ מוכן"]}[job.layersStatus]||["",""];
   $("lyDot").className="dot "+lys[0]; $("lyStatus").textContent=lys[1]; $("lyDot").hidden=!lys[1];
   job.layers.forEach((l,i)=>{
     const tr=document.createElement("tr"); tr.dataset.i=i; tr.onclick=()=>{ if(!lyPick || layersLocked()) return; const k=lyPick; lyPick=null; moveRole(k.key,k.fromIdx,i); renderLayers(); }; const emptyNew=l.isNew&&!rolesOf(l).length; if(emptyNew) tr.className="off";
@@ -974,6 +976,10 @@ function sheetRun(st){
 // measured so far came near it). Then the indicator gives way to "בדוק מצב", which wakes Claude to sync (cmd "check").
 const CMD_END=["done","error"], GRACE=20000, CHECK_WAIT=120000, CMD_LOST=300000, STUCK_AFTER=90*60000;
 const STUCK=["","העבודה מתעכבת"], CHECKING=["busy","בודק מצב…"];
+// A command at work and no document changed for QUIET_AFTER: the session may be waiting in the chat for the client to allow an
+// action (the page cannot see a permission request). The work goes on showing; a line under it points to the chat.
+const QUIET_AFTER=5*60000, QUIET="אין התקדמות 5 דקות — בדוק בשיחה, ייתכן ש-Claude מחכה לאישור";
+let lastChangeAt=Date.now(); const changed=m=>{ if(!m?.fromCache) lastChangeAt=Date.now(); };
 let cmdDocs=[], cmdSeen={}, cmdsKnown=false, waking=0, checkAt=0, stuckShown=null, stuckT0=0; // cmdsKnown: the store answered for the commands (or 10 s passed)
 function stuckOf(t0, eta){
   if(!live || !cmdsKnown || waking || pendingWake || srcLocal || heldFix()) return null;      // before the commands are known, nothing is called stuck
@@ -983,7 +989,8 @@ function stuckOf(t0, eta){
   const last=Math.max(0,...cmdDocs.filter(ended).map(c=>Math.min(Number(c.local.t_done)||Infinity, cmdSeen[c.id]||Infinity)));
   const idle = !open.length && now-last>GRACE && now-t0>GRACE;
   const over = !!eta && now-Date.parse(eta.startedAt) > STUCK_AFTER;
-  return idle||over ? "stuck" : null;
+  if(idle||over) return "stuck";
+  return open.length && now-lastChangeAt>QUIET_AFTER ? "quiet" : null;
 }
 function curStuck(){
   stuckT0=0; if(!live) return null;
@@ -1071,7 +1078,7 @@ function renderUpload(){
   $("upWrapT").textContent = fileOpening==="source" ? "פותח את חלון הקבצים…" : fileLate==="source" ? "בחר קובץ" : "העלה תמונה/PDF";
   $("upWrap").classList.toggle("busy", fileOpening==="source");   // nothing is uploaded before the store answered, or while a file is read
   $("upStuck").hidden = stuck!=="stuck";                                              // the button takes the place of the progress
-  const note = stuck==="stuck" ? checkNote() : upErr && st!=="uploading" ? `ההעלאה של ${upErr.name} נכשלה: ${upErr.why}` : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
+  const note = stuck==="stuck" ? checkNote() : stuck==="quiet" ? QUIET : upErr && st!=="uploading" ? `ההעלאה של ${upErr.name} נכשלה: ${upErr.why}` : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
   paintUpBar(busy && stuck!=="stuck" ? sheetRun(st).eta : null);
   const [c,t]=sessText(); $("upDot").className="dot "+(st==="connecting" ? (linkBad?"bad":"busy") : (busy && stuck!=="stuck") || st==="uploading" ? "busy" : c);
   $("upConn").textContent = st==="connecting" ? "" : st==="none" && t==="Claude מחובר" ? t+" · ממתין לקובץ" : t;
@@ -1479,7 +1486,7 @@ function renderDraw(){
   });
   paintCats();
   // the stage on screen: what the banner says, what the note line carries, and what can be pressed
-  const bn=bannerMeta(outCur, cur, ost), stuckNote = stuck==="stuck" ? checkNote() : "";
+  const bn=bannerMeta(outCur, cur, ost), stuckNote = stuck==="stuck" ? checkNote() : stuck==="quiet" ? QUIET : "";
   let title="", note=null, canApprove=false, canNote=false, clar=false, eta=null;
   $("oact").hidden=!showOut;
   if(showOut){
@@ -1672,6 +1679,25 @@ if(!demo) (async()=>{
   const say=()=>{ if(live) return; linkTxt = !late ? "מתחבר…" : noJob ? "אין סשן plan2cad פעיל — פתח סשן וכתוב plan2cad" : "החיבור מתעכב — ממתין לנתונים"; render(); };
   const slow=setTimeout(()=>{ late=true; say(); },10000);
   const off=()=>{ clearTimeout(slow); if(live) return; linkTxt="אין חיבור לנתונים"; linkBad=true; badge("אין חיבור",true); render(); };
+  // ---- an update the session left as a file (an asset) for the page to write ----
+  // The session's writes from a file ask the client for permission in some sessions, every time; an asset upload and a write
+  // with the data in the call do not. So a large update (the outline of a floor, the sheet, the layers) reaches the store as
+  // an asset: the session uploads its job_file and writes only {patch:{asset}} on the document; the page reads the asset and
+  // writes the document whole — the merge the store does for an update, {"__delete__":true} included — without "patch".
+  // Once per asset per page load; a failure is written as patchError for the session to see (tool_state.py).
+  const patching={};
+  const isObj=v=>v!==null && typeof v==="object" && !Array.isArray(v);
+  const mergeDoc=(a,b)=>{ const o={...(isObj(a)?a:{})}; for(const k of Object.keys(b)){ const v=b[k];
+    if(isObj(v) && v.__delete__===true) delete o[k]; else if(isObj(v)) o[k]=mergeDoc(o[k],v); else o[k]=v; } return o; };
+  async function applyPatch(ref, snap){
+    if(snap.metadata?.fromCache || !snap.exists) return;
+    const d=snap.data(), a=aid(d?.patch?.asset); if(!a || patching[a]) return;
+    patching[a]=true;
+    try{ const r=await fetch("/_blob/"+a); if(!r.ok) throw new Error("HTTP "+r.status);
+      const p=await r.json(); if(!isObj(p)) throw new Error("not a JSON object");
+      const {patch, patchError, ...base}=d; await ref.set(mergeDoc(base,p)); }
+    catch(e){ try{ await ref.update({patchError:{asset:a, message:String(e?.message||e).slice(0,200), at:new Date().toISOString()}}); }catch(_){} }
+  }
   try{ db=await cl.use("db"); }catch(e){ db=null; }
   if(!db){ off(); return; }
   // the categories of every marked plan: one subscription per floor, made once, when the floor is first known
@@ -1680,7 +1706,7 @@ if(!demo) (async()=>{
   const subFloors=()=>{ if(job.sheet?.status!=="confirmed") return;      // floors exist from the confirmation on
     floorList().forEach(f=>{ if(subs[f.id]) return; let known=false;
     subs[f.id]=db.collection("plan2cad/job/floors/"+f.id+"/stages").onSnapshot(q=>{
-      if(!known && q.metadata?.fromCache) return; known=true;
+      if(!known && q.metadata?.fromCache) return; known=true; changed(q.metadata);
       const s=freshStages(); q.docs.forEach(doc=>{ if(s[doc.id]){ const d=doc.data(); s[doc.id]={...s[doc.id],...d, previewAssetId:aid(d.previewAssetId)}; } }); stagesBy[f.id]=s; lastDrawn="";
       render();
     }, ()=>{}); }); };
@@ -1689,6 +1715,7 @@ if(!demo) (async()=>{
     if(!live && snap.metadata?.fromCache) return;
     if(!snap.exists){ if(!live){ noJob=true; say(); } return; } // the session has not written the job yet
     clearTimeout(slow);
+    applyPatch(jobRef(), snap); changed(snap.metadata);
     live=true; const d=snap.data(); job={...JOB0,...d, layers:ensureRoles(d.layers)}; lastDrawn=""; // the stored job is the whole state — nothing kept from before
     if(Array.isArray(job.sheetViews)) job.sheetViews=job.sheetViews.map(aid);
     badge(d.jobName ? d.jobName : "מחובר", false);
@@ -1697,12 +1724,12 @@ if(!demo) (async()=>{
   }, e=>{ off(); toast("אין חיבור לנתונים: "+e.message); });
   let floorsKnown=false;
   db.collection("plan2cad/job/floors").onSnapshot(q=>{
-    if(!floorsKnown && q.metadata?.fromCache) return; floorsKnown=true;
-    const f={}; q.docs.forEach(doc=>{ const d=doc.data(); f[doc.id]={...FLOOR0,...d, bgAssetId:aid(d.bgAssetId)}; }); floors=f; lastDrawn="";
+    if(!floorsKnown && q.metadata?.fromCache) return; floorsKnown=true; changed(q.metadata);
+    const f={}; q.docs.forEach(doc=>{ applyPatch(floorRef(doc.id), doc); const d=doc.data(); f[doc.id]={...FLOOR0,...d, bgAssetId:aid(d.bgAssetId)}; }); floors=f; lastDrawn="";
     render();
   }, ()=>{});
   setTimeout(()=>{ cmdsKnown=true; },10000);   // a store that never confirms the commands: after 10 s the page judges by what it has
-  db.collection("cmds").onSnapshot(q=>{ const now=Date.now(); if(!q.metadata?.fromCache) cmdsKnown=true;
+  db.collection("cmds").onSnapshot(q=>{ const now=Date.now(); if(!q.metadata?.fromCache) cmdsKnown=true; changed(q.metadata);
     cmdDocs=q.docs.map(doc=>({id:doc.id,...doc.data()})); cmdDocs.forEach(c=>{ if(CMD_END.includes(c.local?.status) && !cmdSeen[c.id]) cmdSeen[c.id]=now; });
     if(live && visStep()!=="layers") render();
   }, ()=>{ cmdsKnown=true; });

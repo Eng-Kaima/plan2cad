@@ -127,6 +127,41 @@ const scenarios = {
     await p.clock.runFor(3200); s = await ui(p);
     check("then the real state", s.badge === JOB.jobName && s.act === "העלה תמונה או PDF של התוכנית" && s.upload, s); return s;
   },
+  // ---- an update the session left as an asset: the page writes it (a write from a file asks the client every time) ----
+  async patch_from_asset(b) {
+    const fl = FLOOR({outline: {...OUTLINE, status: "comments", stale: [1]}, patch: {asset: "j1", at: ago(1)}});
+    const blob = {outline: {rev: 2, status: "updated", vertices: V, note: "", stale: {__delete__: true}}};
+    const p = await open(b, {docs: docs(DRAW(), {p1: fl}), blobs: {j1: blob}}); await p.clock.runFor(500);
+    const f = await p.evaluate(() => window.__fake.read("plan2cad/job/floors/p1")), s = await ui(p);
+    check("the floor is written whole, as the update merges", !f.patch && f.outline.rev === 2 && f.outline.status === "updated" && !("stale" in f.outline) && f.name === "קומת קרקע", f);
+    check("and the outline waits for approval", s.approve && s.act === "מחכה לאישורך", s);
+    const q = await open(b, {docs: docs({...UP3, sheet: null, patch: {asset: "j2", at: ago(1)}}), blobs: {j2: {sheet: SHEET3}}}); await q.clock.runFor(500);
+    const j = await q.evaluate(() => window.__fake.read("plan2cad/job")), t = await ui(q);
+    check("the sheet arrives the same way", !j.patch && j.sheet && j.sheet.status === "ready" && t.conf, {j: !!j.sheet, t});
+    const r = await open(b, {docs: docs(DRAW(), {p1: fl}), blobFail: true}); await r.clock.runFor(500);
+    const g = await r.evaluate(() => window.__fake.read("plan2cad/job/floors/p1"));
+    check("an asset that cannot be read is said in the document, the pointer stays", g.patch.asset === "j1" && g.patchError.asset === "j1" && /404/.test(g.patchError.message) && g.outline.rev === 1, g);
+    return s;
+  },
+  async quiet_command(b) { // a command at work and nothing changes for 5 minutes: the session may wait for a permission in the chat
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR()}, {}, open1)}); await p.clock.runFor(4 * 60000); let s = await ui(p);
+    check("4 minutes: work, no line", s.act === "מנתח את התמונה…" && s.note === "" && !s.stuck, s);
+    await p.clock.runFor(70000); s = await ui(p); await shot(p, "quiet-draw");
+    check("5 minutes: the work goes on, a line points to the chat", s.act === "מנתח את התמונה…" && !s.stuck && /ייתכן ש-Claude מחכה לאישור/.test(s.note), s);
+    await fake(p, "merge", "plan2cad/job/floors/p1", {outlineEta: {startedAt: ago(0)}}); await p.clock.runFor(2500); s = await ui(p);
+    check("a change in the store takes the line away", s.note === "", s);
+    const q = await open(b, {docs: docs({...UP3, sheet: null}, {}, {}, {[id(50)]: {cmd: "source", t0: T0 - 50000, status: "sent", local: {status: "working"}}})});
+    await q.clock.runFor(5.5 * 60000); s = await ui(q); await shot(q, "quiet-upload");
+    check("the same on the upload screen", s.act === "מזהה את התוכניות בקובץ…" && /ייתכן ש-Claude מחכה לאישור/.test(s.note) && !s.stuck, s); return s;
+  },
+  async phone_has_no_autocad_buttons(b) { // a phone: the file is downloaded from the top bar only
+    const d = docs({...DRAW(SHEET3), files: {work_1: [W(3)]}}, {p1: FINAL}, {p1: WIN});
+    const vis = pg => pg.evaluate(() => ["oEdit", "oFix", "dlBtn"].map(i => getComputedStyle(document.getElementById(i)).display !== "none"));
+    const p = await open(b, {docs: d}, {width: 390, height: 800}); await p.clock.runFor(500); await shot(p, "phone-ready");
+    const v = await vis(p); check("phone: no AutoCAD buttons, the top bar's download stays", !v[0] && !v[1] && v[2], v);
+    const q = await open(b, {docs: d}, {width: 794, height: 900}); await q.clock.runFor(500);
+    const w = await vis(q); check("beside the chat on a computer: the edit link stays", w[0] && w[2], w); return null;
+  },
   async cached_floor_of_an_earlier_work(b) { // the floors and stages the browser kept are not this work's either: nothing to approve before the store answers
     const old = docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {p1: {wall_ext: {status: "ready", history: []}}});
     const p = await open(b, {latency: {"plan2cad/job": 30, cmds: 30, default: 3000}, cache: old, docs: docs(DRAW(), {p1: FLOOR()}, {}, open1)});
@@ -401,7 +436,7 @@ const scenarios = {
   async layers_done_text(b) {
     const p = await open(b, {docs: docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers", layersStatus: "applied"})});
     const q = await open(b, {docs: docs({...DRAW(), step: "layers", layersStatus: "applied"})});
-    const s = await ui(p); check("a file per floor", s.act === "הועבר — הקבצים מוכנים" && (await ui(q)).act === "הועבר — הקובץ מוכן", s); return s;
+    const s = await ui(p); await shot(p, "layers-done"); check("a file per floor", s.act === "העבודה הסתיימה — הקבצים מוכנים" && (await ui(q)).act === "העבודה הסתיימה — הקובץ מוכן", s); return s;
   },
   async layers_lock(b) { // from the press the tags are fixed; only the session opens them again (the client asks for it in the chat)
     const p = await open(b, {docs: LAYERS()});
@@ -414,7 +449,7 @@ const scenarios = {
     await dragTag(p, 5, 2); await p.click("#layersNext", {force: true}).catch(() => {}); await p.clock.runFor(200); s = await lay(p);
     check("no tag moves, no second command", s.moved === m0 && (await sent(p)).length === n0, s);
     await fake(p, "merge", "plan2cad/job", {layersStatus: "applied"}); await p.clock.runFor(200); await dragTag(p, 5, 2); s = await lay(p); await shot(p, "22-layers-locked");
-    check("locked after the transfer, and it says how to change", s.next && s.sug && s.locked && s.after && s.moved === m0 && s.status === "הועבר — הקבצים מוכנים", s);
+    check("locked after the transfer, and it says how to change", s.next && s.sug && s.locked && s.after && s.moved === m0 && s.status === "העבודה הסתיימה — הקבצים מוכנים", s);
     await fake(p, "merge", "plan2cad/job", {layersStatus: null}); await p.clock.runFor(200); await dragTag(p, 5, 2); s = await lay(p);   // the session opened it
     check("opened again by the session", !s.next && !s.sug && !s.locked && !s.after && s.moved !== m0, s); return s;
   },

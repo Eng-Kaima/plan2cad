@@ -12,7 +12,10 @@
 // UTF-8 only — a file in another encoding is rejected.
 // The test drives it through window.__fake: write(path, data) / merge(path, patch) / remove(path) act as the session does.
 // update() behaves as the real store does: it needs the document to exist, merges nested objects recursively, and replaces
-// arrays, plain values and null whole (a nested field written by hand is never removed by a later update).
+// arrays, plain values and null whole (a nested field written by hand is never removed by a later update); a field written as
+// {"__delete__": true} is removed. set() never takes that marker.
+// The asset store serves JSON the session uploaded: window.__fake.blobs[id] = {...} is what fetch("/_blob/<id>") returns
+// (blobFail: true — the fetch answers 404).
 (() => {
   const cfg = Object.assign({docs: {}, cache: null, delays: {}, missing: [], latency: 30, sess: "available"}, window.__fakeInit || {});
   if (cfg.lateActivation) Object.defineProperty(navigator, "userActivation", {configurable: true, get: () => ({isActive: false, hasBeenActive: true})});
@@ -21,7 +24,8 @@
   const parent = p => p.split("/").slice(0, -1).join("/"), last = p => p.split("/").pop();
   const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
-  const deep = (a, b) => { const o = Object.assign({}, a); for (const k of Object.keys(b)) o[k] = isObj(b[k]) && isObj(o[k]) ? deep(o[k], b[k]) : b[k]; return o; };
+  const deep = (a, b) => { const o = Object.assign({}, isObj(a) ? a : {}); for (const k of Object.keys(b)) {
+    if (isObj(b[k]) && b[k].__delete__ === true) delete o[k]; else o[k] = isObj(b[k]) ? deep(o[k], b[k]) : b[k]; } return o; };
   const dsnap = (path, src, fromCache) => { const v = src.get(path); return Object.freeze({id: last(path), exists: v !== undefined,
     data: () => (v === undefined ? undefined : Object.freeze(clone(v))), metadata: {fromCache: !!fromCache, hasPendingWrites: false}}); };
   const qsnap = (col, src, fromCache) => { const ds = [...src.keys()].filter(p => parent(p) === col).sort().map(p => dsnap(p, src, fromCache));
@@ -40,7 +44,8 @@
   };
   const docRef = path => ({
     get: async () => dsnap(path, docs, false),
-    set: async v => { fake.writes.push(["set", path]); docs.set(path, clone(v)); notify(path); },
+    set: async v => { if (JSON.stringify(v).includes('"__delete__"')) throw {code: "invalid_argument", message: "set takes no __delete__"};
+      fake.writes.push(["set", path]); docs.set(path, clone(v)); notify(path); },
     update: async v => { if (!docs.has(path)) throw {code: "invalid_argument", message: "update needs an existing document"};
       fake.writes.push(["update", path]); docs.set(path, deep(docs.get(path), clone(v))); notify(path); },
     delete: async () => { docs.delete(path); notify(path); },
@@ -49,7 +54,7 @@
   });
   const colRef = col => ({ path: col, doc: id => docRef(col + "/" + id), get: async () => qsnap(col, docs, false),
     onSnapshot: (fn) => sub(colL, col, fn, (src, fc) => qsnap(col, src, fc)) });
-  const fake = window.__fake = {sent: [], writes: [], uploads: 0, texts: {}, sess: cfg.sess, sendFail: !!cfg.sendFail, uploadFail: !!cfg.uploadFail, docs,
+  const fake = window.__fake = {sent: [], writes: [], uploads: 0, texts: {}, blobs: Object.assign({}, cfg.blobs || {}), blobFail: !!cfg.blobFail, sess: cfg.sess, sendFail: !!cfg.sendFail, uploadFail: !!cfg.uploadFail, docs,
     write: (p, v) => { docs.set(p, clone(v)); notify(p); }, merge: (p, v) => { docs.set(p, deep(docs.get(p) || {}, clone(v))); notify(p); },
     remove: p => { docs.delete(p); notify(p); }, read: p => clone(docs.get(p)),
     list: col => [...docs.keys()].filter(p => parent(p) === col).sort().map(p => Object.assign({id: last(p)}, clone(docs.get(p))))};
@@ -65,6 +70,10 @@
     comments: {canSendToClaude: async () => fake.sess, anchorFor: async () => ({path: "act", x: 0, y: 0}),
       sendToClaude: async ({text}) => { if (fake.sendFail) throw {code: "consent_required", message: "no gesture"}; fake.sent.push(text); return {threadId: "t" + fake.sent.length, commentId: "c" + fake.sent.length}; }},
   };
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (u, o) => { const m = /\/_blob\/([\w.-]+)$/.exec(String(u)); if (!m) return realFetch(u, o);
+    const b = fake.blobs[m[1]]; if (fake.blobFail || b === undefined) return new Response("not found", {status: 404});
+    return new Response(JSON.stringify(b), {status: 200, headers: {"Content-Type": "application/json"}}); };
   window.claude = {use: name => new Promise(res => { const d = (cfg.delays || {})[name] ?? 20; if (d === "never") return;
     setTimeout(() => res((cfg.missing || []).includes(name) ? null : (ns[name] || null)), d); })};
 })();

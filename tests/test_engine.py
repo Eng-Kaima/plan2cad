@@ -848,14 +848,14 @@ def test_tool_state_is_what_the_page_shows():
     r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": {"wall_ext": {"status": "ready"}}}); assert r["floor"] == "p3" and r["approve_open"]
     r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": ALL})
     assert r["stage"] == "all_approved" and r["approve_open"] and r["verdict"] == "waiting_approval"            # "מאשר" moves on to the layers
-    r = T.view({**job, "step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done" and r["shows"] == "הועבר — הקבצים מוכנים"
-    r = T.view({"step": "layers", "layersStatus": "applied", "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])}); assert r["shows"] == "הועבר — הקובץ מוכן"
+    r = T.view({**job, "step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done" and r["shows"] == "העבודה הסתיימה — הקבצים מוכנים"
+    r = T.view({"step": "layers", "layersStatus": "applied", "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])}); assert r["shows"] == "העבודה הסתיימה — הקובץ מוכן"
     r = T.view({**job, "step": "draw", "sheet": None}); assert r["verdict"] == "inconsistent"                   # the drawing step with no marked plan
     # the same categories, labels, order and texts as the page and the previews
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
     assert re.findall(r'\{key:"(\w+)",label:"([^"]+)",stage:"s\d"', html) == T.ROLES
     assert [k for k, _ in previews.CATS] == [k for k, _ in T.ROLES]
-    for t in [*T.U_TXT.values(), *T.O_TXT.values(), T.CHAT_FIX, T.HELD_FIX, "מחכה לך בשיחה", "בקובץ נמצאה תוכנית אחת", "הועבר — הקבצים מוכנים"]:
+    for t in [*T.U_TXT.values(), *T.O_TXT.values(), T.CHAT_FIX, T.HELD_FIX, "מחכה לך בשיחה", "בקובץ נמצאה תוכנית אחת", "העבודה הסתיימה — הקבצים מוכנים"]:
         assert t in html, t
     # the read-back directory as the session saves it (a document per file, a folder per floor), and the exit codes
     d = tempfile.mkdtemp(); fd = os.path.join(d, "plan2cad", "job", "floors"); sd = os.path.join(fd, "p1", "stages"); os.makedirs(sd)

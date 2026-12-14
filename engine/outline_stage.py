@@ -1,6 +1,6 @@
 """Stage 0: outline + section lines into work.dxf, so the client can edit them in AutoCAD ("ערכתי באוטוקד"),
 and the complete update of the floor's outline as a file. The tool opens "מאשר" by outline.status, so status and rev are written
-HERE and never typed by hand: send the file to the store as it is (ArtifactData update, file_path).
+HERE and never typed by hand: send the file to the store as it is: upload it as an asset and write {patch:{asset}} on the floor document — the tool page writes it (SKILL.md, "עדכון דרך נכס").
 
 usage: python outline_stage.py write <rooms.json | outline.json> <out_dir> [job_id]
                                      [--prev=<floor.json | outline.json>] [--approve] [--note=TEXT] [--chat-summary=TEXT]

@@ -190,7 +190,7 @@ def view(job, floors=None, stages=None):
             r.update(shows="מעביר את התוכן לשכבות שלך…", verdict="busy",
                      fix="layers_stage.py apply לכל קומה → final_<n>_vN.dxf לדרייב → job.layersStatus='applied'")
         elif ls == "applied":
-            r.update(shows="הועבר — הקבצים מוכנים" if len(picked(job)) > 1 else "הועבר — הקובץ מוכן", verdict="done")
+            r.update(shows="העבודה הסתיימה — הקבצים מוכנים" if len(picked(job)) > 1 else "העבודה הסתיימה — הקובץ מוכן", verdict="done")
         else:
             r.update(shows="שכבות — ממתין ללחיצה על \"העבר לשכבות וסיים\"", verdict="waiting_client")
         return r
@@ -206,7 +206,7 @@ def view(job, floors=None, stages=None):
                      fix="אם הסשן קורא את הקובץ בלי הלחיצה (עבודה שהתחילה בשיחה) — כתוב קודם job.source.sentAt=<עכשיו>, אחרת הכלי ממשיך להציג \"שלח ל-Claude\"")
         elif st == "detecting":
             r.update(shows=U_TXT[st], verdict="busy",
-                     fix="אין job.sheet — הרץ sheet.py write ושלח את ה-job_file שלו למסד (update של plan2cad/job, file_path), או דווח שגיאה")
+                     fix="אין job.sheet — הרץ sheet.py write ושלח את ה-job_file שלו למסד (נכס + patch.asset ב-plan2cad/job), או דווח שגיאה")
         else:
             r.update(shows=U_TXT[st], verdict="inconsistent",
                      fix="התוכניות אושרו אבל job.step עדיין 'upload' — כתוב job.step='draw' והתחל את שלב 0 של הקומה הראשונה")
@@ -244,11 +244,11 @@ def view(job, floors=None, stages=None):
         elif st == "final":
             r.update(verdict="inconsistent", fix=f"הקונטור אושר אבל floors/{fid}.step עדיין 'trace' — כתוב step='draw' והמשך לשלד")
         elif st == "analyzing":
-            r.update(verdict="busy", fix=f"אין outline ב-floors/{fid} — sheet.py crop, שלב 0, outline_stage.py write ושלח את ה-job_file למסמך הקומה (update, file_path), או דווח שגיאה")
+            r.update(verdict="busy", fix=f"אין outline ב-floors/{fid} — sheet.py crop, שלב 0, outline_stage.py write ושלח את ה-job_file למסמך הקומה (נכס + patch.asset), או דווח שגיאה")
         else:
             if st == "comments" and (o.get("chat") or {}).get("status") == "fixing":
                 r["shows"] = CHAT_FIX
-            r.update(verdict="busy", fix=f"הבקשה '{st}' לא נענתה — outline_stage.py write --prev=… (self_fixed: read) ושלח את ה-job_file למסמך הקומה, או דווח שגיאה")
+            r.update(verdict="busy", fix=f"הבקשה '{st}' לא נענתה — outline_stage.py write --prev=… (self_fixed: read) ושלח את ה-job_file למסמך הקומה (נכס + patch.asset), או דווח שגיאה")
         return r
     k, label = current_stage(S)
     st = S.get(k) or {}
@@ -271,6 +271,18 @@ def view(job, floors=None, stages=None):
     return r
 
 
+def pending_patch(job, floors):
+    """An update the session left as an asset (patch.asset) that the page has not written yet, or could not (patchError).
+    -> None, or {"doc", "asset", "error"}"""
+    docs = [("plan2cad/job", job)] + [(f"plan2cad/job/floors/{k}", v) for k, v in sorted((floors or {}).items())]
+    for path, d in docs:
+        p = (d or {}).get("patch")
+        if isinstance(p, dict) and p.get("asset"):
+            e = (d.get("patchError") or {})
+            return {"doc": path, "asset": p["asset"], "error": e.get("message", "") if e.get("asset") == p["asset"] else ""}
+    return None
+
+
 def line(r):
     s = (f'TOOL floor={r["floor"] or "-"} stage={r["stage"]} | shows="{r["shows"]}" | approve={"open" if r["approve_open"] else "closed"}'
          f' | verdict={r["verdict"]}')
@@ -288,6 +300,14 @@ def main(argv):
               'כתוב את המסמך (הפעלה, שלב 5) או בדוק את נתיב ה-out_dir')
         return 1
     r = view(job, floors, stages)
+    pp = pending_patch(job, floors)
+    if pp and pp["error"]:
+        r.update(approve_open=False, verdict="inconsistent",
+                 fix=f'הכלי לא הצליח לכתוב את העדכון {pp["asset"]} ל-{pp["doc"]}: {pp["error"]} — העלה שוב את ה-job_file כנכס וכתוב patch.asset חדש, או דווח שגיאה')
+    elif pp:
+        r.update(approve_open=False, verdict="busy",
+                 fix=f'העדכון {pp["asset"]} עוד לא נכתב ל-{pp["doc"]} (הכלי כותב אותו כשהוא פתוח) — קרא שוב בעוד 10 שניות, עד 2 דקות; '
+                     'עדיין לא נכתב → שורה בצ\'אט: "פתח את הכלי כדי שהעדכון ייכנס" עם הקישור')
     print(json.dumps(r, ensure_ascii=False) if opt.get("json") else line(r))
     if r["verdict"] in ("busy", "inconsistent"):
         return 1

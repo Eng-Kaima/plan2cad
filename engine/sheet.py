@@ -4,7 +4,7 @@ A client's file is one image, or a PDF of one or more pages. A sheet may hold se
 elevations. Claude finds them on the page images this module makes (prompts/read-sheet.md) and writes sheet/sheet.json;
 this module checks that reading, numbers the plans and writes the update of job.sheet as a file. The tool opens its
 confirmation screen by job.sheet, so status and rev are written HERE and never typed by hand: send the file to the store
-as it is (ArtifactData update of plan2cad/job, file_path).
+as it is: upload it as an asset and write {patch:{asset}} on plan2cad/job — the tool page writes it (SKILL.md, "עדכון דרך נכס").
 
 usage: python sheet.py prep  <file> <job> [--rot=0|90|180|270]
        python sheet.py zoom  <job> <page> <x0> <y0> <x1> <y1> [--k=N]
