@@ -189,6 +189,81 @@ def test_layers_from_the_tool():
     assert L.from_job({"layers": j["layers"]})[1] == {"A-WALL-EXTR": "WALL-EXT", "A-WALL-INTR": "WALL-INT", "A-ANNO-DIMS": "DIM"}   # what the screen shows is what is applied
 
 
+def _autocad_like(path):
+    """a small drawing the way AutoCAD saves a 2000-format DXF here: Hebrew text in the ANSI_1255 code page (not UTF-8)"""
+    import ezdxf
+    doc = ezdxf.new("R2000"); doc.encoding = "cp1255"; doc.header["$DWGCODEPAGE"] = "ANSI_1255"
+    for name in ("A-WALL-EXTR", "A-ANNO-TEXT", "A-COLS"):
+        doc.layers.add(name)
+    m = doc.modelspace()
+    m.add_line((0, 0), (500, 0), dxfattribs={"layer": "A-WALL-EXTR"})
+    m.add_lwpolyline([(0, 0), (0, 300), (500, 300)], dxfattribs={"layer": "A-WALL-EXTR"})
+    m.add_circle((100, 100), 15, dxfattribs={"layer": "A-COLS"})
+    t = m.add_text("חדר", dxfattribs={"layer": "A-ANNO-TEXT", "height": 20})
+    t.dxf.halign = 1; t.dxf.insert = (230, 140); t.dxf.align_point = (250, 150)      # a centred text: placed by its alignment point
+    doc.saveas(path)
+    return doc
+
+
+def test_file_handed_back_by_the_client():
+    """a DXF the client edited comes back as an asset of text; it is turned back into the file, and told from a wrong one"""
+    import base64, json, os, subprocess, tempfile
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    import store, upload_read
+    from store import gdrive, stamp
+    d = tempfile.mkdtemp(); work = os.path.join(d, "work.dxf"); _autocad_like(work)
+    job = {"id": "20261209-1200", "provider": "gdrive", "folder_id": "F"}
+    plan = store.plan_put(job, "work_2"); _, sha = gdrive.create_file_args(work, plan); store.record_put(job, "work_2", 1, "id1", plan["title"], sha)
+    raw = open(work, "rb").read()
+    try:
+        raw.decode("utf-8"); assert False, "the file must not be UTF-8, like the one AutoCAD saved"
+    except UnicodeDecodeError:
+        pass
+    asset, out = os.path.join(d, "asset.txt"), os.path.join(d, "in.dxf")
+    open(asset, "wb").write(base64.b64encode(raw))                      # what the tool uploads
+    r = upload_read.check(asset, out, job, "work_2")
+    assert r == {"ok": True, "why": "", "stamp": {"job": job["id"], "kind": "work_2", "v": 1}, "latest": 1} and open(out, "rb").read() == raw
+    open(asset, "wb").write(raw)                                        # the DXF's own text is taken as it is
+    assert upload_read.check(asset, out, job, "work_2")["ok"]
+    jf = os.path.join(d, "job.json"); json.dump(job, open(jf, "w", encoding="utf-8"), ensure_ascii=False)
+    run = lambda kind: subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(upload_read.__file__)), "upload_read.py"), "check", asset, out, jf, kind], capture_output=True, text=True)
+    ok = run("work_2"); assert ok.returncode == 0 and json.loads(ok.stdout)["ok"]
+    bad = run("work_1"); assert bad.returncode == 1 and json.loads(bad.stdout)["why"] == upload_read.OTHER_FLOOR
+    # a newer version exists: the file in hand is an older one
+    store.record_put(job, "work_2", 2, "id2", "work_2_v2.dxf", "s")
+    r = upload_read.check(asset, out, job, "work_2")
+    assert not r["ok"] and r["why"] == upload_read.older(1, 2) and r["latest"] == 2
+    assert upload_read.verdict(raw, {**job, "id": "other"}, "work_2")[0] == upload_read.OTHER_JOB
+    fin = os.path.join(d, "final.dxf"); _autocad_like(fin); stamp.stamp_dxf(fin, job["id"], "final_2", 1)
+    assert upload_read.verdict(open(fin, "rb").read(), job, "work_2")[0] == upload_read.FINAL
+    plain = os.path.join(d, "plain.dxf"); _autocad_like(plain)
+    assert upload_read.verdict(open(plain, "rb").read(), job, "work_2")[0] == upload_read.NO_STAMP
+    open(asset, "wb").write(b"not a drawing")
+    assert upload_read.check(asset, out, job, "work_2")["why"] == upload_read.NOT_DXF
+    assert upload_read.verdict(b"AutoCAD Binary DXF\r\n\x1a\x00", job, "work_2")[0] == upload_read.BINARY
+
+
+def test_what_the_client_changed():
+    """the edits are found by entity handle; a text nobody touched is not one of them, though AutoCAD rewrote its first point"""
+    import os, tempfile, ezdxf, upload_read
+    d = tempfile.mkdtemp(); before, after = os.path.join(d, "a.dxf"), os.path.join(d, "b.dxf")
+    _autocad_like(before)
+    doc = ezdxf.readfile(before); m = doc.modelspace()
+    line = m.query("LINE").first; poly = m.query("LWPOLYLINE").first; text = m.query("TEXT").first; circ = m.query("CIRCLE").first
+    handles = {k: e.dxf.handle for k, e in (("line", line), ("poly", poly), ("text", text), ("circ", circ))}
+    line.dxf.end = (500, 40)                              # the client moved an end of a wall line
+    text.dxf.insert = (212.5, 131.2)                      # AutoCAD's own rewrite of a centred text's first point
+    poly.dxf.layer = "A-COLS"                             # moved to another layer
+    m.delete_entity(circ)
+    new = m.add_line((0, 300), (0, 600), dxfattribs={"layer": "A-WALL-EXTR"})
+    doc.saveas(after)
+    r = upload_read.diff(before, after)
+    assert r["handles"] == {"modified": [handles["line"]], "added": [new.dxf.handle], "deleted": [handles["circ"]], "moved": [handles["poly"]]}, r["handles"]
+    assert r["layers"] == {"A-COLS": {"modified": 0, "added": 0, "deleted": 1, "moved": 1}, "A-WALL-EXTR": {"modified": 1, "added": 1, "deleted": 0, "moved": 0}}, r["layers"]
+    doc = ezdxf.readfile(after); doc.modelspace().query("TEXT").first.dxf.align_point = (300, 150); doc.saveas(after)   # now the text itself was moved
+    assert handles["text"] in upload_read.diff(before, after)["handles"]["modified"]
+
+
 def test_timings_from_the_store():
     """the measurements for docs/timings.md: minutes from the client's press to the end of each finished command"""
     import json, os, tempfile, timings
@@ -940,7 +1015,7 @@ def test_stage_status_for_chat_written_by_script():
 
 
 if __name__ == "__main__":
-    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
+    for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
               test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
               test_stage_status_for_chat_written_by_script]:
