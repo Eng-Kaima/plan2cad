@@ -18,6 +18,7 @@
 | `status=clarify` | Claude שאל בשיחה; הכלי מציג "מחכה לך בשיחה". ממתינים לתשובת הלקוח בצ'אט |
 | `approved` | הבאה מתחילה (העמוד מסמן `working`). האחרונה בקומה → העמוד יוצר את מסמך הקומה הבאה ושולח `floor:<id>:start` |
 | `self_fixed` (קטגוריה) | `Artifact read` של `stages/<key>.fixed.assetId` → `engine/upload_read.py check` → `diff` מול `work.dxf` → קריאת הישויות של הקטגוריה לפי handle → עדכון המודל → הבאה מתחילה (האחרונה בקומה → הקומה הבאה מתחילה באותה התעוררות) |
+| `cmds/<id>` עם `file:"pending"`, והקובץ עוד לא במסד | הלקוח לחץ "העלה קובץ מתוקן" / "העלה תמונה/PDF" והחלון פתוח: לחכות לקובץ שה-`cmd` שלו הוא מזהה הפקודה (כל 10 שניות, עד 2 דקות). `cancelled`, או 2 דקות בלי קובץ → `local` done, בלי שורה בצ'אט |
 | `fixed` בלי `sentAt` (קטגוריה `self_fixed`, או `outline.status=self_fixed`) | הקובץ הועלה ו-Claude לא קיבל הודעה: הכלי מציג "הקובץ הועלה" ו"שלח ל-Claude", בלי עבודה. קוראים אותו בלי הלחיצה? קודם `sentAt` ל-`fixed`, ואז כמו `self_fixed` |
 | כל הקומות אושרו | העמוד פותח "מאשר — המשך לשכבות" וכותב `job.step:"layers"` בלי להעיר את Claude |
 | `layersStatus=apply_requested` | `layers_stage.py apply-job <job.json> <work.dxf> <final.dxf>` לכל קומה → `final…dxf` לדרייב (`final_kind`), `layersStatus:"applied"` |

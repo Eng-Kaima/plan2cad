@@ -7,6 +7,7 @@
 //    latency: 30,                                          ms until the store confirms a subscription; or per path:
 //             {"plan2cad/job": 30, cmds: 30, default: 3000}  (a document's path, a collection's path)
 //    sess: "available", sendFail: false, uploadFail: false, uploadMs: 0}       uploadMs: how long an upload takes
+//    lateActivation: true — the page reads the click as over (navigator.userActivation.isActive false): a send that took too long
 // assets.upload(blob, {type}) keeps what was uploaded as text (window.__fake.texts[id]) and, like the real store, takes text as
 // UTF-8 only — a file in another encoding is rejected.
 // The test drives it through window.__fake: write(path, data) / merge(path, patch) / remove(path) act as the session does.
@@ -14,6 +15,7 @@
 // arrays, plain values and null whole (a nested field written by hand is never removed by a later update).
 (() => {
   const cfg = Object.assign({docs: {}, cache: null, delays: {}, missing: [], latency: 30, sess: "available"}, window.__fakeInit || {});
+  if (cfg.lateActivation) Object.defineProperty(navigator, "userActivation", {configurable: true, get: () => ({isActive: false, hasBeenActive: true})});
   const docs = new Map(Object.entries(cfg.docs || {}));
   const docL = new Map(), colL = new Map();
   const parent = p => p.split("/").slice(0, -1).join("/"), last = p => p.split("/").pop();

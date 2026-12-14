@@ -463,6 +463,7 @@ a.opt.off{opacity:.45;cursor:not-allowed}
 .sure{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .sure .row{gap:8px}
 #fixNote{margin:0}
+.upload.busy{pointer-events:none;opacity:.75}
 </style>
 
 <header class="topbar" dir="rtl">
@@ -493,7 +494,7 @@ a.opt.off{opacity:.45;cursor:not-allowed}
         <svg class="upicon" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
         <h2 class="uptitle" id="upTitle">העלה תמונה או PDF של התוכנית</h2>
         <span class="note" id="upFile" hidden></span>
-        <label class="btn primary big upload" id="upWrap">העלה תמונה/PDF<input type="file" id="upSrc" accept="image/*,application/pdf"></label>
+        <label class="btn primary big upload" id="upWrap"><span id="upWrapT">העלה תמונה/PDF</span><input type="file" id="upSrc" accept="image/*,application/pdf"></label>
         <button class="btn primary" id="upStuck" hidden>בדוק מצב</button>
         <span class="note" id="upHint">אפשר גם לגרור קובץ לכאן</span>
         <div class="pbar" id="upBar" aria-hidden="true"><i></i></div>
@@ -692,7 +693,9 @@ async function wakeLog(id, step, e, extra){ try{ await db.doc("wakelog/"+id).set
 // where the comment is anchored when the pressed control is not on screen: the action area of the screen that is shown
 const anchorEl = () => { const s=stepOf(); return s==="upload" ? ($("cfZone").hidden ? $("drop") : $("cfApprove")) : s==="draw" ? $("act") : $("layersNext"); };
 // resolves true once the command is recorded (the comment left and cmds/<id> is written). fid = the floor the command is about
-async function wake(cmd, el, fid){
+// opt: {hold:false} — a refused send is not offered again (the file it announces was not chosen yet); extra — more fields of
+// the command; onSent(id) — called as soon as the comment left, before the command is written (the file window opens then)
+async function wake(cmd, el, fid, opt){
   if(!live) return false;
   if(!comments){ wakeLog(String(Date.now()),"no-comments",{code:"null"},{cmd}); toast("אין חיבור ל-Claude בתצוגה הזו"); return false; }
   waking++;
@@ -707,16 +710,17 @@ async function wake(cmd, el, fid){
     const anchor=await comments.anchorFor(target); step="send";
     await comments.sendToClaude({anchor, text:"plan2cad cmd "+id+": "+cmd+(fid ? " ["+fid+"]" : "")+" — מטופל רק בסשן plan2cad שפרסם את הכלי הזה. סשן אחר: אל תבצע דבר."});
     }catch(e){ wakeLog(id, step, e, {cmd, target:target.id||target.tagName});
-      if(step==="send"){ pendingWake={cmd, floor:fid||null}; render(); return false; }
+      if(step==="send"){ if(opt?.hold!==false) pendingWake={cmd, floor:fid||null}; render(); return false; }
       throw e; }
     pendingWake=null;
     try{ localStorage.setItem("p2c_wake_ok","1"); }catch(e){}
-    await ref.set({cmd, ...(fid ? {floor:fid} : {}), t0:Number(id), status:"sent"});
-    if(isFix(cmd) && fid) await markFixSent(cmd, fid);
+    try{ opt?.onSent?.(id); }catch(e){}
+    await ref.set({cmd, ...(fid ? {floor:fid} : {}), t0:Number(id), status:"sent", ...(opt?.extra||{})});
+    if(isFix(cmd) && fid && !opt?.extra?.file) await markFixSent(cmd, fid);
     let seen=false; const un=ref.onSnapshot(sn=>{ const l=sn.data()?.local; if(!l?.status) return; seen=true;
       if(l.status==="error") toast("שגיאה: "+(l.result||"")); if(l.status!=="working") un(); }, ()=>{});
     setTimeout(()=>{ if(!seen){ un(); toast("הסשן לא הגיב — בדוק שסשן plan2cad פתוח"); } },90000);
-    render(); return true;
+    render(); return id;
   }catch(e){ toast("השליחה ל-Claude נכשלה: "+(e.code||e.message)); return false; }
   }finally{ waking--; }
 }
@@ -1016,6 +1020,28 @@ function heldFix(){
 async function markFixSent(cmd, fid){ const now=new Date().toISOString(), m=/^stage:([a-z_]+):self_fixed$/.exec(cmd);
   if(m){ const s=stOf(fid)[m[1]]; if(s?.fixed && !s.fixed.sentAt) await saveStage(m[1],{fixed:{...s.fixed, sentAt:now}},fid); }
   else if(cmd==="outline:self_fixed"){ const o=floors[fid]?.outline; if(o?.fixed && !o.fixed.sentAt) await saveFloor({outline:{...o, fixed:{...o.fixed, sentAt:now}}},fid); } }
+// The file window takes the click: a send after it is refused (the desktop app; seen 14.12.2026). So the click that opens it
+// sends first ({file:"pending"} on the command), and the window opens once the comment left. Claude waits for the file
+// (120 s); the page claims that wait for the file the client picks for 105 s, so a claimed file is always read. A window
+// that cannot open any more (the click is too old by then) leaves "בחר קובץ": the next click opens it at once.
+const FILE_CLAIM=105000;
+let fileWait=null, fileOpening="", fileLate="", fileClicking=false;   // fileClicking: the page's own click on the input (it bubbles to the label)
+const clickInput = input => { fileClicking=true; try{ input.click(); }finally{ fileClicking=false; } };   // fileWait {id, what, at}; what = "source", or "<plan id>:<key>" of an edited file
+const cmdEnded = id => { const c=cmdDocs.find(c=>c.id===id); return !!c && (CMD_END.includes(c.local?.status) || !!c.cancelled); };
+const fileWaitOpen = what => !!fileWait && fileWait.what===what && Date.now()-fileWait.at<FILE_CLAIM && !cmdEnded(fileWait.id);
+async function cancelCmd(id){ if(live && id) try{ await db.doc("cmds/"+id).update({cancelled:true, cancelledAt:new Date().toISOString()}); }catch(e){} }
+function cancelFileWait(what){ if(fileWait && (!what || fileWait.what===what)){ const id=fileWait.id; fileWait=null; cancelCmd(id); } }
+async function openFiles(what, input, cmd, el, fid){
+  if(fileOpening) return;
+  if(fileWaitOpen(what)){ fileLate=""; render(); clickInput(input); return; }   // Claude already waits for this file: the window opens at once
+  fileOpening=what; fileLate=""; render();
+  let opened=false;
+  const open=()=>{ if(opened) return; opened=true; fileOpening="";
+    if(navigator.userActivation && !navigator.userActivation.isActive){ fileLate=what; render(); return; }   // too late for the window
+    render(); clickInput(input); };
+  try{ await wake(cmd, el, fid, {hold:false, extra:{file:"pending"}, onSent:id=>{ fileWait={id, what, at:Date.now()}; open(); }}); }
+  finally{ open(); }   // not sent (no session, refused): the window opens all the same, and the file is sent the old way after it
+}
 // the line beside the button says by itself what waits: the title above may be off screen
 function retryRows(){ const h=heldCmd(), t = !h ? "" : h.cmd==="source" ? "לחץ כדי להתחיל את הניתוח" : isFix(h.cmd) ? HELD_FIX+". לחץ כדי ש-Claude יקרא אותו" : HELD+". לחץ כדי לשלוח אותה";
   [["upRetry","upRetryTxt"],["cfRetry","cfRetryTxt"],["retry","retryTxt"]].forEach(([r,x])=>{ $(r).hidden=!h; $(x).textContent=t; }); }
@@ -1041,7 +1067,9 @@ function renderUpload(){
   const busy = st==="detecting" || st==="confirmed", canUp = st==="none" || st==="empty", has = busy || st==="uploading" || st==="held";
   $("upTitle").textContent = st==="connecting" ? linkTxt : stuck==="stuck" ? STUCK[1] : stuck==="checking" ? CHECKING[1] : U_TXT[st];
   const src=srcLocal||job.source; $("upFile").hidden=!(has&&src); $("upFile").textContent = src ? src.name : "";
-  $("upWrap").hidden=!canUp; $("upSrc").disabled=!canUp; $("upHint").hidden=!canUp;   // nothing is uploaded before the store answered, or while a file is read
+  $("upWrap").hidden=!canUp; $("upSrc").disabled=!canUp; $("upHint").hidden=!canUp;
+  $("upWrapT").textContent = fileOpening==="source" ? "פותח את חלון הקבצים…" : fileLate==="source" ? "בחר קובץ" : "העלה תמונה/PDF";
+  $("upWrap").classList.toggle("busy", fileOpening==="source");   // nothing is uploaded before the store answered, or while a file is read
   $("upStuck").hidden = stuck!=="stuck";                                              // the button takes the place of the progress
   const note = stuck==="stuck" ? checkNote() : upErr && st!=="uploading" ? `ההעלאה של ${upErr.name} נכשלה: ${upErr.why}` : ""; $("upNote").textContent=note; $("upNote").hidden=!note;
   paintUpBar(busy && stuck!=="stuck" ? sheetRun(st).eta : null);
@@ -1239,13 +1267,15 @@ function renderTrace(){
 // stage 0 actions (same three buttons as every category)
 function outlineBlock(o){ const g=geom(o); if(Math.hypot(g.gap[0],g.gap[1])>=0.5) return "הפוליגון לא נסגר — תקן מידה";
   if((o.questions||[]).some(q=>((o.choice||{})[q.key] ?? (o.answers||{})[q.key])===undefined)) return "בחר תשובה בשאלות"; return ""; }
-async function outlineAct(a, fb, fixed){
+async function outlineAct(a, fb, fixed, told){
   const o=curOutline(), now=new Date().toISOString(), fid=activeFloorId(); if(!o || !fid) return;
   if(a==="approve"){ const why=outlineBlock(o); if(why){ toast(why); return; }
     if(o.dirty){ await saveFloor({outline:{...o, status:"approve_requested", request:{at:now}}},fid); wake("outline:approve_requested",null,fid); toast("מעדכן לפי השינויים שלך וממשיך");
       if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"final", dirty:false, rev:(o.rev||1)+1}, step:"draw"}; nextStage(fid); render(); },1600); return; }
     viewStep=null; await saveFloor({outline:{...o,status:"final"}, step:"draw", traceFinalAt:now},fid); await nextStage(fid); wake("outline:final",null,fid); toast("אושר — מתחיל בקירות החוץ"); return; }
-  if(a==="self"){ await saveFloor({outline:{...o, status:"self_fixed", request:{at:now}, fixed:fixed||null}},fid); wake("outline:self_fixed",null,fid).then(ok=>{ if(ok||demo) toast("הקובץ הועלה — Claude קורא את הקונטור מהקובץ שלך"); });
+  if(a==="self"){ await saveFloor({outline:{...o, status:"self_fixed", request:{at:now}, fixed:fixed||null}},fid);
+    if(told){ toast("הקובץ הועלה — Claude קורא את הקונטור מהקובץ שלך"); return; }   // Claude was told at the click, and waits for this file
+    wake("outline:self_fixed",null,fid).then(ok=>{ if(ok||demo) toast("הקובץ הועלה — Claude קורא את הקונטור מהקובץ שלך"); });
     if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"updated"}}; render(); },1600); return; }
   if(a==="comments"){ await saveFloor({outline:{...o, status:"comments", chat:null, feedback:{at:now,...fb}}, edit:null},fid); wake("outline:comments",null,fid); toast("ההערות נשלחו — מתקן");
     if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}}; render(); },1600); }
@@ -1263,16 +1293,23 @@ async function takeFile(f){
   if(!(f.type.startsWith("image/")||f.type==="application/pdf")){ fail("אפשר להעלות תמונה או PDF בלבד"); return; }
   if(f.size>MAX_UP){ fail("הקובץ גדול מ-32MB"); return; }               // refused before the wait, not after it
   if(!assets){ toast("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע"); return; }
+  const claim = fileWaitOpen("source") ? fileWait.id : null;          // Claude was told at the click that opened the window, and waits for this file
+  if(claim) fileWait=null; fileLate="";
   srcLocal={name:f.name,type:f.type}; render();
-  let sent=false, lost=false;                                          // inside the browser's gesture when the picker keeps it; refused → the retry button
+  let sent=!!claim, lost=false;                                        // a file chosen with no wait (a drop, a late one): the old way — refused → the retry button
   const drop=()=>{ if(pendingWake?.cmd==="source"){ pendingWake=null; render(); } };   // a file that never arrived leaves nothing to send
-  wake("source", $("drop")).then(ok=>{ sent=ok; if(ok) markSent(); else if(lost) drop(); }); // an answer that comes after the file is saved marks it then
+  if(!claim) wake("source", $("drop")).then(ok=>{ sent=!!ok; if(ok) markSent(); else if(lost) drop(); }); // an answer that comes after the file is saved marks it then
   try{ const a=await assets.upload(f), at=new Date().toISOString(); srcLocal=null; pick=null; cfSig="";
-    await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at, sentAt:sent?at:null}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
+    await saveJob({source:{assetId:a.id,name:f.name,type:f.type,at, sentAt:sent?at:null, ...(claim?{cmd:claim}:{})}, sheet:null, sheetEta:null, sheetViews:null, step:"upload"});
     toast(job.source?.sentAt ? "הקובץ הועלה — מזהה את התוכניות" : "הקובץ הועלה — לחץ \"שלח ל-Claude\" כדי להתחיל"); }
-  catch(err){ lost=true; srcLocal=null; drop(); fail(err.message||err.code||"שגיאה לא ידועה"); } // no file → back to waiting, not "detecting" — whenever the refusal of the send arrives
+  catch(err){ lost=true; srcLocal=null; drop(); if(claim) cancelCmd(claim); fail(err.message||err.code||"שגיאה לא ידועה"); } // no file → back to waiting, not "detecting" — whenever the refusal of the send arrives
 }
 $("upSrc").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; takeFile(f); };
+// "העלה תמונה/PDF": the message to Claude first, then the file window (the label's own click would open the window first)
+$("upWrap").addEventListener("click",e=>{ if(fileClicking || !live) return; e.preventDefault();   // the client's click on the label or on the input inside it
+  if($("upSrc").disabled || !["none","empty"].includes(uploadState())) return;
+  openFiles("source", $("upSrc"), "source", $("drop"), null); });
+$("upSrc").addEventListener("cancel",()=>{ cancelFileWait("source"); fileLate=""; render(); });
 (()=>{ const d=$("drop"), ok=()=>live && ["none","empty"].includes(uploadState());
   const over=e=>{ if(ok()){ e.preventDefault(); d.classList.add("over"); } };
   d.addEventListener("dragenter",over); d.addEventListener("dragover",over);
@@ -1501,7 +1538,9 @@ function renderDraw(){
   $("oComments").disabled=!canNote;
   // editing in AutoCAD: a link that downloads the newest file of this floor, then a button that takes the edited file back
   { const wf=workFile(curFid()), ed=canNote && editOn(), canEdit=canNote && !!wf && !demo, dl=$("oEdit");
-    dl.hidden=ed; $("oFix").hidden=!ed; $("oFix").disabled=fixBusy; $("oFix").firstElementChild.textContent = fixBusy ? "מעלה את הקובץ…" : "העלה קובץ מתוקן";
+    const fw=curFid()+":"+editKey();
+    dl.hidden=ed; $("oFix").hidden=!ed; $("oFix").disabled = fixBusy || fileOpening===fw;
+    $("oFix").firstElementChild.textContent = fixBusy ? "מעלה את הקובץ…" : fileOpening===fw ? "פותח את חלון הקבצים…" : fileLate===fw ? "בחר קובץ" : "העלה קובץ מתוקן";
     dl.classList.toggle("off",!canEdit);
     if(canEdit){ dl.href=DRIVE_DL(wf.file_id); dl.title=wf.title; dl.removeAttribute("aria-disabled"); }
     else{ dl.removeAttribute("href"); dl.title = canNote && !demo ? SELF_OFF : ""; dl.setAttribute("aria-disabled","true"); }
@@ -1528,12 +1567,14 @@ $("act").addEventListener("click",async e=>{
   if(a==="edit"){ const w=workFile(activeFloorId()), k=editKey();           // the link itself downloads; the press is remembered on the floor
     if(!$("oEdit").hasAttribute("href") || !acting() || !w || !k){ e.preventDefault(); return; }
     fixErr=""; saveFloor({edit:{key:k, v:w.v, at:new Date().toISOString()}}); return; }
-  if(a==="upfix"){ if(acting() && !fixBusy) $("fixFile").click(); return; }
+  if(a==="upfix"){ if(acting() && !fixBusy){ const fid=activeFloorId(), k=editKey();   // the message to Claude first, then the file window
+      openFiles(fid+":"+k, $("fixFile"), (k==="outline" ? "outline" : "stage:"+k)+":self_fixed", $("oFix"), fid); } return; }
   if(a==="sure-no"){ sure=false; render(); return; }
-  if(a==="sure-yes"){ sure=false; await saveFloor({edit:null}); await approve(); return; }
+  if(a==="sure-yes"){ sure=false; cancelFileWait(activeFloorId()+":"+editKey()); fileLate=""; await saveFloor({edit:null}); await approve(); return; }
 });
 // the edited file: read, checked that it is the newest file of this floor, uploaded as text (base64: AutoCAD's 2000-format DXF is not
 // UTF-8, and the platform stores text as UTF-8 only) — then the stage is closed with it, as "edited in AutoCAD" always was
+$("fixFile").addEventListener("cancel",()=>{ cancelFileWait(activeFloorId()+":"+editKey()); fileLate=""; render(); });
 $("fixFile").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f || !acting() || fixBusy) return;
   const fid=activeFloorId(), w=workFile(fid); if(!w) return;
   const stop=why=>{ fixBusy=false; fixErr=why; render(); $("fixNote").scrollIntoView({block:"nearest"}); };
@@ -1567,18 +1608,22 @@ async function approve(){
 // fixed = the uploaded file ({assetId, name, size, v, enc, at}): Claude reads it instead of the file in the drive
 async function selfFixed(fixed){
   if(!acting()) return;
-  const fid=activeFloorId(), now=new Date().toISOString();
-  if(F().step!=="draw"){ await saveFloor({edit:null},fid); await outlineAct("self", null, fixed); return; }
+  const fid=activeFloorId(), now=new Date().toISOString(), what=fid+":"+editKey();
+  const claim = fileWaitOpen(what) ? fileWait.id : null;            // Claude was told at the click that opened the window, and waits for this file
+  if(claim){ fixed={...fixed, sentAt:now, cmd:claim}; fileWait=null; } fileLate="";
+  if(F().step!=="draw"){ await saveFloor({edit:null},fid); await outlineAct("self", null, fixed, !!claim); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
   const nx = lastStage(fid) ? nextOf(fid) : null;
   if(nx) await startFloor(nx.id, now);                            // one click, one command: Claude reads the file and goes on to the floor that started
   await saveFloor({edit:null},fid);
   await saveStage(k,{status:"self_fixed",fixed:fixed||null,history:[...st.history,{at:now,action:"self_fixed"}]},fid);
   if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; } else await nextStage(fid);
+  if(claim){ toast("הקובץ הועלה — Claude קורא את השינויים שלך"); return; }
   wake("stage:"+k+":self_fixed", null, fid).then(ok=>{ if(ok||demo) toast("הקובץ הועלה — Claude קורא את השינויים שלך"); });
 }
 async function sendNotes(){
   if(!acting()) return;
+  cancelFileWait(activeFloorId()+":"+editKey()); fileLate="";      // notes instead of the edited file: Claude stops waiting for it
   if(!draft.text.trim()&&!draft.imgs.length){ toast("כתוב הערה או צרף צילום מסך"); return; }
   if(draft.imgs.some(x=>assets&&!x.id)){ toast("התמונות עדיין עולות, נסה שוב בעוד רגע"); return; }
   const fid=activeFloorId(), fb={text:draft.text.trim(),images:draft.imgs.map(x=>x.id).filter(Boolean)}, n=draft.imgs.length, now=new Date().toISOString();

@@ -667,6 +667,67 @@ const scenarios = {
     await settle(ho); s = await ui(ho); check("stage 0: an uploaded file that was not sent waits the same way", s.retry === LINE && s.act === "הקובץ הועלה" && !s.stuck && !s.moving && !/working/.test(s.stage0), s);
     await ho.click("#retry [data-retry]"); await settle(ho); s = await ui(ho); const ofl = await floor(ho), osent = await sent(ho);
     check("... and the button sends it", /: outline:self_fixed \[p1\] /.test(osent[0] || "") && !!ofl.outline.fixed.sentAt && s.retry === "" && s.act === "קורא את הקונטור מהקובץ שערכת…", {s, fixed: ofl.outline.fixed, osent});
+    // "העלה קובץ מתוקן" sends inside the click, and only then the file window opens (a send after it is refused: the window takes
+    // the click). Claude waits for the file; the file picked within the wait is claimed, and nothing is sent after the upload.
+    const choose = async (pg, sel) => { const [fc] = await Promise.all([pg.waitForEvent("filechooser", {timeout: 5000}), pg.click(sel)]); return fc; };
+    const pendingCmd = async pg => (await fake(pg, "list", "cmds")).find(c => c.file === "pending");
+    const c1 = await open(b, {docs: kept()}); let fc = await choose(c1, "#oFix");
+    const atWindow = (await sent(c1)).length; await settle(c1); let pc = await pendingCmd(c1);
+    check("the click sends first, and the file window opens after it", atWindow === 1 && /: stage:window:self_fixed \[p1\] /.test((await sent(c1))[0] || "") && !!pc && pc.cmd === "stage:window:self_fixed", {atWindow, pc});
+    await fc.setFiles({name: "work_1_v4 (1).dxf", mimeType: "", buffer: good}); await settle(c1); s = await ui(c1); let cw = await stage(c1);
+    check("the file picked is claimed: nothing is sent again, and the next stage is drawn", cw.status === "self_fixed" && cw.fixed.cmd === pc.id && !!cw.fixed.sentAt
+      && (await sent(c1)).length === 1 && s.retry === "" && s.act === "משרטט" && (await toastOf(c1)) === "הקובץ הועלה — Claude קורא את השינויים שלך", {s, fixed: cw.fixed, sent: (await sent(c1)).length});
+    // the window closed with no file: Claude is told to stop waiting; the next click sends again
+    const c2 = await open(b, {docs: kept()}); fc = await choose(c2, "#oFix"); await settle(c2);
+    await c2.dispatchEvent("#fixFile", "cancel"); await settle(c2); pc = await pendingCmd(c2); s = await ui(c2);
+    check("cancelled: the command says so, and the stage still waits for its file", pc.cancelled === true && (await stage(c2)).status === "ready" && s.edit === "upload" && (await c2.textContent("#oFix")) === "העלה קובץ מתוקן", {pc, s});
+    fc = await choose(c2, "#oFix"); check("... and the next click sends again before the window", (await sent(c2)).length === 2, (await sent(c2)).length);
+    // a file that was not taken (another version): the window opens again at once, with no new send, and the right file is claimed
+    const c3 = await open(b, {docs: kept()}); fc = await choose(c3, "#oFix"); await settle(c3); const id3 = (await pendingCmd(c3)).id;
+    await fc.setFiles({name: "old.dxf", mimeType: "", buffer: dxf("20261209-1200", "work_1", 3)}); await settle(c3); s = await ui(c3);
+    check("a file that is not taken is told, and the wait goes on", s.fix.startsWith("זה קובץ של גרסה 3") && (await stage(c3)).status === "ready", s.fix);
+    fc = await choose(c3, "#oFix"); const again = (await sent(c3)).length;
+    await fc.setFiles({name: "work_1_v4 (1).dxf", mimeType: "", buffer: good}); await settle(c3); cw = await stage(c3);
+    check("... the window opens again with no new send, and the right file is claimed", again === 1 && cw.status === "self_fixed" && cw.fixed.cmd === id3 && (await sent(c3)).length === 1, {again, fixed: cw.fixed});
+    // the click is over by the time the comment left: the window cannot open from it — "בחר קובץ" opens it, with no new send
+    const c4 = await open(b, {docs: kept(), lateActivation: true});
+    const [late] = await Promise.all([c4.waitForEvent("filechooser", {timeout: 1500}).then(() => true, () => false), c4.click("#oFix")]); await settle(c4);
+    check("too late for the window: \"בחר קובץ\"", !late && (await c4.textContent("#oFix")) === "בחר קובץ" && (await sent(c4)).length === 1, {late, text: await c4.textContent("#oFix")});
+    fc = await choose(c4, "#oFix"); await fc.setFiles({name: "work_1_v4 (1).dxf", mimeType: "", buffer: good}); await settle(c4); cw = await stage(c4);
+    check("... it opens the window, and the file is claimed", (await sent(c4)).length === 1 && cw.status === "self_fixed" && !!cw.fixed.cmd, {sent: (await sent(c4)).length, fixed: cw.fixed});
+    // a file picked after the wait (105 s), or after Claude stopped waiting: sent the way it was before the change
+    const c5 = await open(b, {docs: kept()}); fc = await choose(c5, "#oFix"); await settle(c5); await c5.clock.runFor(110000);
+    await fc.setFiles({name: "work_1_v4 (1).dxf", mimeType: "", buffer: good}); await settle(c5); cw = await stage(c5);
+    check("a file picked after the wait is sent after the upload", (await sent(c5)).length === 2 && !cw.fixed.cmd && !!cw.fixed.sentAt, {sent: (await sent(c5)).length, fixed: cw.fixed});
+    const c6 = await open(b, {docs: kept()}); fc = await choose(c6, "#oFix"); await settle(c6); pc = await pendingCmd(c6);
+    await fake(c6, "merge", "cmds/" + pc.id, {local: {status: "done", result: "לא הגיע קובץ", t_done: T0}}); await settle(c6);
+    await fc.setFiles({name: "work_1_v4 (1).dxf", mimeType: "", buffer: good}); await settle(c6); cw = await stage(c6);
+    check("a file picked after Claude stopped waiting is sent after the upload", (await sent(c6)).length === 2 && !cw.fixed.cmd, {sent: (await sent(c6)).length, fixed: cw.fixed});
+    // "אשר בלי קובץ" while Claude waits: the wait is called off
+    const c7 = await open(b, {docs: kept()}); fc = await choose(c7, "#oFix"); await settle(c7);
+    await c7.click("#oApprove"); await settle(c7); await c7.click('#sure [data-a="sure-yes"]'); await settle(c7); pc = await pendingCmd(c7);
+    check("approved with no file: the wait is called off", pc.cancelled === true && (await stage(c7)).status === "approved", pc);
+    // stage 0: the same
+    const c8 = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "updated"}, edit: {key: "outline", v: 1, at: ago(30)}})})});
+    fc = await choose(c8, "#oFix"); const at8 = (await sent(c8)).length;
+    await fc.setFiles({name: "work_v1.dxf", mimeType: "", buffer: dxf("20261209-1200", "work", 1)}); await settle(c8); fl = await floor(c8);
+    check("stage 0: sent at the click, the file claimed", at8 === 1 && /: outline:self_fixed \[p1\] /.test((await sent(c8))[0] || "") && fl.outline.status === "self_fixed" && !!fl.outline.fixed.cmd && (await sent(c8)).length === 1, {at8, fixed: fl.outline.fixed});
+  },
+  async upload_sends_first(b) { // "העלה תמונה/PDF": the message to Claude leaves in the click, the file window opens after it
+    const choose = async (pg, sel) => { const [fc] = await Promise.all([pg.waitForEvent("filechooser", {timeout: 5000}), pg.click(sel)]); return fc; };
+    const p = await open(b, {docs: docs(JOB)}); let fc = await choose(p, "#upWrap"); const atWindow = (await sent(p)).length;
+    await p.clock.runFor(300); const pc = (await fake(p, "list", "cmds")).find(c => c.file === "pending");
+    check("the click sends first, and the file window opens after it", atWindow === 1 && /: source — /.test((await sent(p))[0] || "") && pc?.cmd === "source", {atWindow, pc});
+    await fc.setFiles({name: "plan.png", mimeType: "image/png", buffer: Buffer.from("x")}); await p.clock.runFor(300); let s = await ui(p); const job = await fake(p, "read", "plan2cad/job");
+    check("the file is claimed: Claude is reading it, and nothing waits for \"שלח ל-Claude\"", job.source.cmd === pc.id && !!job.source.sentAt && s.act === "מזהה את התוכניות בקובץ…" && s.retry === "" && (await sent(p)).length === 1, {s, source: job.source});
+    const q = await open(b, {docs: docs(JOB)}); fc = await choose(q, "#upWrap"); await q.clock.runFor(300);
+    await q.dispatchEvent("#upSrc", "cancel"); await q.clock.runFor(300); const qc = (await fake(q, "list", "cmds")).find(c => c.file === "pending"); s = await ui(q);
+    check("cancelled: the command says so, and the screen waits for a file", qc.cancelled === true && s.act === "העלה תמונה או PDF של התוכנית" && (await q.textContent("#upWrapT")) === "העלה תמונה/PDF", {qc, s});
+    const r = await open(b, {docs: docs(JOB), lateActivation: true});
+    const [late] = await Promise.all([r.waitForEvent("filechooser", {timeout: 1500}).then(() => true, () => false), r.click("#upWrap")]); await r.clock.runFor(300);
+    check("too late for the window: \"בחר קובץ\"", !late && (await r.textContent("#upWrapT")) === "בחר קובץ" && (await sent(r)).length === 1, {late});
+    fc = await choose(r, "#upWrap"); check("... it opens the window with no new send", (await sent(r)).length === 1);
+    return s;
   },
   async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
     const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};
