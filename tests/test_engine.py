@@ -829,6 +829,21 @@ def test_tool_state_is_what_the_page_shows():
     assert not r["approve_open"] and r["verdict"] == "waiting_client"
     # floors one after the other; a plan the client did not mark (p2) is not a floor
     ALL = {k: {"status": "approved"} for k, _ in T.ROLES}
+    # an edited file the client uploaded and Claude was never told about (the send that follows a file pick is refused): the tool
+    # shows no work and waits for "שלח ל-Claude", whatever the next category says; once the file carries sentAt the work goes on
+    UP = {"assetId": "a1", "name": "work_v2.dxf", "v": 2, "enc": "base64"}
+    r = view(FIN, {"wall_ext": {"status": "self_fixed", "fixed": UP}, "slab": {"status": "working"}})
+    assert (r["stage"], r["verdict"], r["shows"]) == ("wall_ext", "waiting_client", T.HELD_FIX) and not r["approve_open"], r
+    assert "floors/p1/stages/wall_ext.fixed.sentAt" in r["fix"], r["fix"]
+    r = view(FIN, {"wall_ext": {"status": "self_fixed", "fixed": {**UP, "sentAt": "2026-12-14T13:16:48Z"}}, "slab": {"status": "working"}})
+    assert (r["stage"], r["verdict"]) == ("slab", "busy"), r
+    r = view(FIN, {"wall_ext": {"status": "self_fixed"}, "slab": {"status": "ready"}}); assert r["approve_open"] and r["stage"] == "slab"   # closed with no file (a job of an earlier version)
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "self_fixed", "fixed": UP}})
+    assert (r["stage"], r["verdict"], r["shows"]) == ("outline", "waiting_client", T.HELD_FIX) and "floors/p1.outline.fixed.sentAt" in r["fix"], r
+    r = view({"step": "trace", "outline": {"vertices": V, "status": "self_fixed", "fixed": {**UP, "sentAt": "x"}}})
+    assert r["verdict"] == "busy" and r["shows"] == "קורא את הקונטור מהקובץ שערכת…", r
+    r = T.view(job, {"p1": FIN, "p3": {"step": "trace"}}, {"p1": {**ALL, "sections": {"status": "self_fixed", "fixed": UP}}})
+    assert (r["floor"], r["stage"], r["verdict"]) == ("p1", "sections", "waiting_client"), r                    # the file that closed a floor waits while the next floor already shows
     r = T.view(job, {"p1": FIN}, {"p1": ALL}); assert (r["floor"], r["stage"], r["verdict"]) == ("p3", "outline", "busy")
     r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": {"wall_ext": {"status": "ready"}}}); assert r["floor"] == "p3" and r["approve_open"]
     r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": ALL})
@@ -840,7 +855,7 @@ def test_tool_state_is_what_the_page_shows():
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
     assert re.findall(r'\{key:"(\w+)",label:"([^"]+)",stage:"s\d"', html) == T.ROLES
     assert [k for k, _ in previews.CATS] == [k for k, _ in T.ROLES]
-    for t in [*T.U_TXT.values(), *T.O_TXT.values(), T.CHAT_FIX, "מחכה לך בשיחה", "בקובץ נמצאה תוכנית אחת", "הועבר — הקבצים מוכנים"]:
+    for t in [*T.U_TXT.values(), *T.O_TXT.values(), T.CHAT_FIX, T.HELD_FIX, "מחכה לך בשיחה", "בקובץ נמצאה תוכנית אחת", "הועבר — הקבצים מוכנים"]:
         assert t in html, t
     # the read-back directory as the session saves it (a document per file, a folder per floor), and the exit codes
     d = tempfile.mkdtemp(); fd = os.path.join(d, "plan2cad", "job", "floors"); sd = os.path.join(fd, "p1", "stages"); os.makedirs(sd)

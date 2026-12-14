@@ -232,7 +232,7 @@ const scenarios = {
   async refused_send_shows_no_work(b) { // any command the platform refused: the stage it would start shows no work until it is sent
     const p = await open(b, {docs: docs(UP3), sendFail: true});
     await p.click("#cfApprove"); await p.clock.runFor(400); let s = await ui(p);
-    check("no work, no progress on the floor that did not start", s.screen === "draw" && s.act === "ההודעה ל-Claude לא נשלחה" && s.retry === "לחץ כדי לשלוח אותה" && !s.stuck && s.cover === "ההודעה ל-Claude לא נשלחה", s);
+    check("no work, no progress on the floor that did not start", s.screen === "draw" && s.act === "ההודעה ל-Claude לא נשלחה" && s.retry === "ההודעה ל-Claude לא נשלחה. לחץ כדי לשלוח אותה" && !s.stuck && s.cover === "ההודעה ל-Claude לא נשלחה", s);
     const w0 = s.bar; await p.clock.runFor(60000); s = await ui(p); check("the bar does not move", s.bar === w0 && !s.moving && !s.stuck, {w0, s});
     await p.evaluate(() => { window.__fake.sendFail = false; }); await p.click("#retry [data-retry]"); await p.clock.runFor(300); s = await ui(p);
     check("sent: the floor is being read", s.act === "מנתח את התמונה…" && s.retry === "" && /plans:confirmed \[p1\]/.test((await sent(p))[0]), s); return s;
@@ -611,6 +611,8 @@ const scenarios = {
     check("the edited file is uploaded whole", Buffer.from(text, "base64").equals(good) && !s.fix, {chars: text.length, fix: s.fix});
     check("the stage is closed with it, and Claude is woken", w.status === "self_fixed" && w.fixed.assetId === "asset1" && w.fixed.v === 4 && w.fixed.enc === "base64" && w.fixed.name === "work_1_v4 (1).dxf"
       && fl.edit === null && st.length === 1 && /: stage:window:self_fixed \[p1\] /.test(st[0]), {w, edit: fl.edit, st});
+    const toastOf = pg => pg.evaluate(() => { const t = document.getElementById("toast"); return t.classList.contains("show") ? t.textContent : ""; });
+    check("the send went out: the file is marked as sent, and the tool says Claude is reading it", !!w.fixed.sentAt && s.retry === "" && (await toastOf(p)) === "הקובץ הועלה — Claude קורא את השינויים שלך", {fixed: w.fixed, retry: s.retry, toast: await toastOf(p)});
     // "אשר בלי קובץ": approved like any stage, and the edit is over
     const q = await open(b, {docs: base()}); await noDrive(q); await press(q);
     await q.click("#oApprove"); await settle(q); await q.click('#sure [data-a="sure-yes"]'); await settle(q); s = await ui(q); fl = await floor(q);
@@ -621,9 +623,26 @@ const scenarios = {
     check("a kept press: the upload button is back after a reload", s.edit === "upload" && s.btns[1], s);
     await fake(r, "merge", "plan2cad/job", {files: {work_1: [W(4), W(5)]}}); await settle(r); s = await ui(r);
     check("a newer version ends the edit: the newest file is offered", s.edit === "download" && (await r.getAttribute("#oEdit", "href")) === U("ID5") && !s.sure, s);
-    // the platform refuses a send that follows a file pick (the desktop app): the stage is saved, and the button to send it is shown
-    const d = await open(b, {docs: kept(), sendFail: true}); s = await pick(d, good);
-    check("a refused send after the upload: \"שלח ל-Claude\"", s.retry !== "" && (await stage(d)).status === "self_fixed" && (await stage(d)).fixed.assetId === "asset1", s);
+    // the platform refuses a send that follows a file pick (the desktop app): the stage is saved, no work is shown, and the line beside
+    // "שלח ל-Claude" says by itself what waits. Nothing says that Claude is reading.
+    const LINE = "הקובץ הועלה. לחץ כדי ש-Claude יקרא אותו";
+    const d = await open(b, {docs: kept(), sendFail: true}); s = await pick(d, good); let ws = await stage(d);
+    check("a refused send after the upload: the line says what waits, and no work is shown", s.retry === LINE && s.act === "הקובץ הועלה" && !s.moving && !s.stuck
+      && ws.status === "self_fixed" && ws.fixed.assetId === "asset1" && !ws.fixed.sentAt && (await toastOf(d)) === "" && (await sent(d)).length === 0, {s, ws, toast: await toastOf(d)});
+    await d.clock.runFor(60000); s = await ui(d); check("... and the wait is never called stuck", !s.stuck && s.retry === LINE && s.act === "הקובץ הועלה", s);
+    // the wait is read from the store: the view was reloaded before the client pressed (he went to the chat and back), and the button is there
+    const FX = {assetId: "asset1", name: "work_1_v4 (1).dxf", size: 100, v: 4, enc: "base64", at: ago(20)};
+    const heldDocs = () => docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: {...WIN, window: {status: "self_fixed", note: "", history: [], fixed: FX}, door_ext: {status: "working", history: []}}});
+    const h = await open(b, {docs: heldDocs()}); await settle(h); s = await ui(h); await shot(h, "48-file-waits-to-be-sent");
+    check("after a reload the file still waits to be sent, and nothing is shown as working", s.retry === LINE && s.act === "הקובץ הועלה" && !s.stuck && !s.moving && !/working/.test(s.curCls), s);
+    await h.clock.runFor(60000); s = await ui(h); check("... with no \"בדוק מצב\" in its place", !s.stuck && s.retry === LINE, s);
+    await h.click("#retry [data-retry]"); await settle(h); s = await ui(h); const hs = await stage(h), hsent = await sent(h);
+    check("the button sends it: the command leaves, the file is marked, and the next stage shows its work", hsent.length === 1 && /: stage:window:self_fixed \[p1\] /.test(hsent[0]) && !!hs.fixed.sentAt
+      && s.retry === "" && s.act === "משרטט", {s, fixed: hs.fixed, hsent});
+    const h2 = await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: {...WIN, window: {status: "self_fixed", note: "", history: [], fixed: {...FX, sentAt: ago(10)}}, door_ext: {status: "ready", history: []}}})});
+    await settle(h2); s = await ui(h2); check("a file that was sent is not offered again", s.retry === "" && s.act === "מחכה לאישורך" && s.approve, s);
+    const h3 = await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: {...WIN, window: {status: "self_fixed", note: "", history: []}, door_ext: {status: "ready", history: []}}})});
+    await settle(h3); s = await ui(h3); check("a stage closed with no file (a job of an earlier version) waits for nothing", s.retry === "" && s.approve, s);
     const u = await open(b, {docs: kept(), uploadFail: true}); s = await pick(u, good);
     check("an upload that failed is said, and the stage waits", s.fix === "ההעלאה נכשלה: upload failed" && s.edit === "upload" && (await stage(u)).status === "ready", s);
     // the line the engine writes (store/stamp.py) is the line the page reads: a file stamped by the engine itself, for a job whose id is not ASCII
@@ -636,7 +655,12 @@ const scenarios = {
     const o = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "updated"}, edit: {key: "outline", v: 1, at: ago(30)}})})});
     s = await ui(o); check("stage 0 waits for the corrected file too", s.edit === "upload" && s.btns[1], s);
     await pick(o, dxf("20261209-1200", "work", 1), "work_v1.dxf"); fl = await floor(o); const so = await sent(o);
-    check("the outline is read from the uploaded file", fl.outline.status === "self_fixed" && fl.outline.fixed.assetId === "asset1" && fl.edit === null && /: outline:self_fixed \[p1\] /.test(so[0] || ""), {st: fl.outline.status, fixed: fl.outline.fixed, so});
+    check("the outline is read from the uploaded file", fl.outline.status === "self_fixed" && fl.outline.fixed.assetId === "asset1" && fl.edit === null && /: outline:self_fixed \[p1\] /.test(so[0] || "")
+      && !!fl.outline.fixed.sentAt, {st: fl.outline.status, fixed: fl.outline.fixed, so});
+    const ho = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", fixed: {...FX, v: 1}}})})});
+    await settle(ho); s = await ui(ho); check("stage 0: an uploaded file that was not sent waits the same way", s.retry === LINE && s.act === "הקובץ הועלה" && !s.stuck && !s.moving && !/working/.test(s.stage0), s);
+    await ho.click("#retry [data-retry]"); await settle(ho); s = await ui(ho); const ofl = await floor(ho), osent = await sent(ho);
+    check("... and the button sends it", /: outline:self_fixed \[p1\] /.test(osent[0] || "") && !!ofl.outline.fixed.sentAt && s.retry === "" && s.act === "קורא את הקונטור מהקובץ שערכת…", {s, fixed: ofl.outline.fixed, osent});
   },
   async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
     const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};
@@ -725,6 +749,10 @@ const STATES = [
   ["category waits in the chat", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "clarify", chat: {status: "asked", text: "?", summary: null, at: ago(30)}, history: []}}}, {}],
   ["skip then ready", DRAW(), {p1: FINAL}, {p1: {...approvedTo(5), wall_view: {status: "skip", history: []}, wall_int: {status: "ready", history: []}}}, {}],
   ["changes to decide", DRAW(), {p1: {...FINAL, changes: {at: ago(30), items: [{cat: "wall_ext", modified: 2}]}}}, {p1: {...approvedTo(1), slab: {status: "ready", history: []}}}, {}],
+  ["edited file uploaded, Claude not told", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "self_fixed", fixed: {assetId: "a1", name: "work_v2.dxf", v: 2, enc: "base64", at: ago(20)}, history: []}, window: {status: "working", history: []}}}, {}],
+  ["edited file sent, being read", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "self_fixed", fixed: {assetId: "a1", name: "work_v2.dxf", v: 2, enc: "base64", at: ago(20), sentAt: ago(15)}, history: []}, window: {status: "working", history: []}}}, open1],
+  ["edited outline file uploaded, Claude not told", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", fixed: {assetId: "a1", name: "work_v1.dxf", v: 1, enc: "base64", at: ago(20)}}})}, {}, {}],
+  ["edited outline file sent, being read", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", request: {at: ago(15)}, fixed: {assetId: "a1", name: "work_v1.dxf", v: 1, enc: "base64", at: ago(20), sentAt: ago(15)}}})}, {}, open1],
   ["second floor analysing", TWO, {p1: FINAL, p3: ROOF()}, {p1: approvedTo(15)}, open1],
   ["second floor, category ready", TWO, {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: approvedTo(15), p3: {wall_ext: {status: "ready", history: []}}}, {}],
   ["all floors approved", TWO, {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: approvedTo(15), p3: approvedTo(15)}, {}],

@@ -1,6 +1,6 @@
 """What the tool page shows for a state of its database — the check that runs before the chat line of every command.
 The page alone decides what is open: "מאשר" opens only for what is ready for the client's approval. This script applies the
-page's own rules (ui/plan2cad.html: uploadState, outlineState, outlineBlock, activeFloorId, currentStage) to the documents
+page's own rules (ui/plan2cad.html: uploadState, heldFix, outlineState, outlineBlock, activeFloorId, currentStage) to the documents
 as they are in the store, so the chat never says "ממתין לאישורך" while the tool shows something else. Standard library only.
 
 The work is a job (the uploaded file, the plans found in it, the layers) and its floors: every plan the client marked on the
@@ -42,6 +42,9 @@ O_TXT = {"analyzing": "מנתח את התמונה…", "updated": "מחכה לא
          "approve_requested": "מעדכן לפי השינויים שלך וממשיך…", "self_fixed": "קורא את הקונטור מהקובץ שערכת…",
          "final": "אושר — ממשיך לשרטוט…"}
 CHAT_FIX = "מתקן לפי מה שסוכם בשיחה…"   # the fix that was agreed in the chat is running (chat.status "fixing")
+# an edited file was uploaded and Claude was not told (the send that follows a file pick is refused): the tool shows no work,
+# and offers "שלח ל-Claude" until the file carries sentAt
+HELD_FIX = "הקובץ הועלה"
 CLOSE_TOL = 0.5  # cm
 
 
@@ -155,6 +158,26 @@ def open_changes(floor):
     return [it for it in (floor.get("changes") or {}).get("items") or [] if not dec.get(it.get("cat"))]
 
 
+def held_fix(plans_, floors, stages):
+    """the page's heldFix -> (plan id, "outline" | category key) of an uploaded file that was never announced, or None"""
+    for p in plans_:
+        fid = p.get("id")
+        fl = floors.get(fid) or {}
+        if not fl:
+            continue
+        if fl.get("step") != "draw":
+            o = fl.get("outline") or {}
+            if o.get("status") == "self_fixed" and o.get("fixed") and not o["fixed"].get("sentAt"):
+                return fid, "outline"
+            continue
+        S = stages.get(fid) or {}
+        for k, _ in ROLES:
+            st = S.get(k) or {}
+            if st.get("status") == "self_fixed" and st.get("fixed") and not st["fixed"].get("sentAt"):
+                return fid, k
+    return None
+
+
 def view(job, floors=None, stages=None):
     """-> {step, floor, stage, status, shows, approve_open, verdict, fix}"""
     floors, stages = floors or {}, stages or {}
@@ -190,6 +213,13 @@ def view(job, floors=None, stages=None):
         return r
     # step == "draw": the floor on screen is the first marked plan that is not finished
     L = picked(job)
+    held = held_fix(L, floors, stages)
+    if held:   # the tool waits for the client's "שלח ל-Claude"; a session that reads the file anyway marks it first
+        where = f"floors/{held[0]}.outline.fixed" if held[1] == "outline" else f"floors/{held[0]}/stages/{held[1]}.fixed"
+        r.update(floor=held[0], stage=held[1], status="self_fixed", shows=HELD_FIX, verdict="waiting_client",
+                 fix=f"הקובץ שהלקוח העלה לא נשלח ל-Claude. אם הסשן קורא אותו בלי הלחיצה (\"בדוק מצב\", או עבודה שהתחילה בשיחה) — "
+                     f"כתוב קודם {where}.sentAt=<עכשיו>, אחרת הכלי ממשיך להציג \"שלח ל-Claude\"; ואז טפל בו כמו בפקודת self_fixed")
+        return r
     act = next((p for p in L if not floor_done(stages.get(p.get("id")) or {})), None)
     if L and act is None:   # every floor is drawn and approved: the main button moves on to the layers
         r.update(floor=L[-1]["id"], stage="all_approved", shows="מחכה לאישורך", approve_open=True, verdict="waiting_approval")
