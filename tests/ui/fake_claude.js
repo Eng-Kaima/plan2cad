@@ -7,6 +7,8 @@
 //    latency: 30,                                          ms until the store confirms a subscription; or per path:
 //             {"plan2cad/job": 30, cmds: 30, default: 3000}  (a document's path, a collection's path)
 //    sess: "available", sendFail: false, uploadFail: false, uploadMs: 0}       uploadMs: how long an upload takes
+// assets.upload(blob, {type}) keeps what was uploaded as text (window.__fake.texts[id]) and, like the real store, takes text as
+// UTF-8 only — a file in another encoding is rejected.
 // The test drives it through window.__fake: write(path, data) / merge(path, patch) / remove(path) act as the session does.
 // update() behaves as the real store does: it needs the document to exist, merges nested objects recursively, and replaces
 // arrays, plain values and null whole (a nested field written by hand is never removed by a later update).
@@ -45,14 +47,19 @@
   });
   const colRef = col => ({ path: col, doc: id => docRef(col + "/" + id), get: async () => qsnap(col, docs, false),
     onSnapshot: (fn) => sub(colL, col, fn, (src, fc) => qsnap(col, src, fc)) });
-  const fake = window.__fake = {sent: [], writes: [], uploads: 0, sess: cfg.sess, sendFail: !!cfg.sendFail, uploadFail: !!cfg.uploadFail, docs,
+  const fake = window.__fake = {sent: [], writes: [], uploads: 0, texts: {}, sess: cfg.sess, sendFail: !!cfg.sendFail, uploadFail: !!cfg.uploadFail, docs,
     write: (p, v) => { docs.set(p, clone(v)); notify(p); }, merge: (p, v) => { docs.set(p, deep(docs.get(p) || {}, clone(v))); notify(p); },
     remove: p => { docs.delete(p); notify(p); }, read: p => clone(docs.get(p)),
     list: col => [...docs.keys()].filter(p => parent(p) === col).sort().map(p => Object.assign({id: last(p)}, clone(docs.get(p))))};
   const ns = {
     db: {doc: docRef, collection: colRef},
-    assets: {upload: async f => { if (cfg.uploadMs) await new Promise(r => setTimeout(r, cfg.uploadMs));
-      if (fake.uploadFail) throw {code: "unavailable", message: "upload failed"}; fake.uploads++; return {id: "asset" + fake.uploads, url: "data:,", sizeBytes: f.size, contentType: f.type}; }},
+    assets: {upload: async (f, o) => { if (cfg.uploadMs) await new Promise(r => setTimeout(r, cfg.uploadMs));
+      if (fake.uploadFail) throw {code: "unavailable", message: "upload failed"};
+      const type = (o && o.type) || f.type; let text = null;
+      if (type === "text/plain") { try { text = new TextDecoder("utf-8", {fatal: true}).decode(new Uint8Array(await f.arrayBuffer())); }
+        catch (e) { throw {code: "invalid_request", message: "text must be valid UTF-8"}; } }
+      fake.uploads++; if (text !== null) fake.texts["asset" + fake.uploads] = text;
+      return {id: "asset" + fake.uploads, url: "data:,", sizeBytes: f.size, contentType: type}; }},
     comments: {canSendToClaude: async () => fake.sess, anchorFor: async () => ({path: "act", x: 0, y: 0}),
       sendToClaude: async ({text}) => { if (fake.sendFail) throw {code: "consent_required", message: "no gesture"}; fake.sent.push(text); return {threadId: "t" + fake.sent.length, commentId: "c" + fake.sent.length}; }},
   };

@@ -38,6 +38,8 @@ const docs = (job, floors = {}, stages = {}, cmds = {}) => { const d = {"plan2ca
 const KEYS = ["wall_ext", "slab", "column", "window", "door_ext", "wall_view", "wall_int", "door_int", "stairs", "sanitary", "furniture", "kitchen", "dims", "text", "sections"];
 const approvedTo = n => Object.fromEntries(KEYS.slice(0, n).map(k => [k, {status: "approved", history: []}]));
 const LAYERS = () => docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers"}, {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)});   // every floor approved, the layers screen before the press
+const W = v => ({v, file_id: "ID" + v, title: "work_1_v" + v + ".dxf", sha: "s" + v, t: T0});   // a version of floor 1's working file in the drive
+const U = id => "https://drive.google.com/uc?export=download&id=" + id;                            // the drive's own download link
 const WIN = {...approvedTo(3), window: {status: "ready", note: "רוחב החלון במטבח נמדד מהתמונה.", history: []}};   // the mock-up's moment: stage 5 of 16 waits
 
 let failed = 0, n = 0;
@@ -80,7 +82,10 @@ const ui = page => page.evaluate(() => { const $ = i => document.getElementById(
     moving: (screen === "upload" ? $("upBar") : $("bnFill").parentElement).classList.contains("moving"),   // work with no known length: the bar moves, it does not fill
     times: /נותרו|דק׳|דקות/.test(document.body.innerText),                                                   // no time is promised anywhere
     tabs: $("tabs").hidden ? [] : [...document.querySelectorAll("#tabs .tab")].map(t => [...t.children].map(c => c.textContent).join("/") + (t.classList.contains("on") ? " on" : "") + (t.disabled ? " x" : "")),
-    btns: ["oComments", "oSelf", "oChat"].map(i => !$(i).disabled), ask: $("oChat").classList.contains("ask"), chatLine: !$("chatLine").hidden, cm: !$("cm").hidden,
+    btns: [!$("oComments").disabled, $("oEdit").hidden ? !$("oFix").disabled : $("oEdit").hasAttribute("href"), !$("oChat").disabled],
+    edit: $("oEdit").hidden ? "upload" : "download", sure: !$("sure").hidden, fix: $("fixNote").hidden ? "" : $("fixNote").textContent,   // editing in AutoCAD: which button, the question, why a file was not taken
+    dl: {off: $("dlBtn").classList.contains("off"), href: $("dlBtn").getAttribute("href"), menu: $("dlMenu").hidden ? null : [...$("dlMenu").querySelectorAll("a")].map(a => a.textContent + " -> " + a.getAttribute("href"))},
+    ask: $("oChat").classList.contains("ask"), chatLine: !$("chatLine").hidden, cm: !$("cm").hidden,
     rail: [...document.querySelectorAll(".rail button")].map(b => b.querySelector(".t").textContent + ":" + (b.classList.contains("on") ? "on" : b.classList.contains("done") ? "done" : "-") + (b.disabled ? ":x" : "")),
     conn: (screen === "upload" ? (conf ? $("cfConn") : $("upConn")) : $("connTxt")).textContent, title: $("viewTitle").textContent + $("viewSub").textContent,
     sw: [...document.querySelectorAll(".swb")].every(b => b.disabled && b.getAttribute("aria-checked") === "false"), demoBar: !$("demoBar").hidden}; });
@@ -315,8 +320,8 @@ const scenarios = {
     check("the stage and its note", s.cur === "חלונות" && /s-ready/.test(s.curCls) && s.title === "חלונות · שכבה A-GLAZ" && s.note === "לבדיקה: רוחב החלון במטבח נמדד מהתמונה.", s);
     check("one panel", s.approve && s.main === "מאשר|המשך לשלב הבא" && s.btns.join() === "true,false,true" && !s.cm && !s.chatLine && s.sw, s);
     check("floor tabs", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/בעבודה on", "קומה א׳/ממתין x", "גג/ממתין x"]), s.tabs);
-    const q = await open(b, {docs: docs(DRAW(SHEET3), {p1: {...FINAL, localHint: "G:\\My Drive\\plan2cad\\J\\work_1_v4.dxf"}}, {p1: WIN})});
-    check("\"ערכתי באוטוקד\" opens once the floor's file is in the drive", (await ui(q)).btns.join() === "true,true,true"); return s;
+    const sq = await ui(await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: WIN})}));
+    check("editing in AutoCAD opens once the floor's file is in the drive", sq.btns.join() === "true,true,true" && sq.edit === "download", sq); return s;
   },
   async notes_in_the_same_panel(b) { // mock-up 03b-note: empty box keeps "מאשר", a written note turns it into "שלח הערות"
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); await p.click("#oComments");
@@ -543,6 +548,95 @@ const scenarios = {
     check("a file that could not be read: said, with both ways on", t.err && t.msg === "קריאת שכבות המשרד נכשלה (הקובץ אינו DXF). כתוב ל-Claude בשיחה, או סיים בשכבות ברירת המחדל.", t);
     const u = await open(b, {docs: withJob({layersStatus: "applied"})}); t = await txt(u);
     check("after the transfer nothing is said about moving a tag", t.src === null && t.msg === null, t);
+  },
+  // ---- the drawing file: downloaded from the client's drive, handed back through the tool ----
+  async download_place(b) { // one fixed place in the top bar, on every screen
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); let s = await ui(p);
+    check("no file yet: the place is there, and off", s.dl.off && s.dl.href === null && s.dl.menu === null, s.dl);
+    const q = await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(3), W(4)]}}, {p1: FINAL}, {p1: WIN})}); s = await ui(q); await shot(q, "44-download-place");
+    check("drawing: the newest file of the floor on screen", !s.dl.off && s.dl.href === U("ID4") && s.dl.menu === null, s.dl);
+    const tb = await q.evaluate(() => { const R = e => e.getBoundingClientRect(), d = R(document.getElementById("dlBtn")), bar = R(document.querySelector(".topbar")), rail = R(document.querySelector(".rail")), logo = R(document.querySelector(".topbar .logo"));
+      return {inBar: d.top >= bar.top && d.bottom <= bar.bottom, between: d.right <= rail.left + 1 && d.left >= logo.right - 1, target: document.getElementById("dlBtn").target, text: document.getElementById("dlBtn").textContent.trim()}; });
+    check("it sits in the top bar, between the steps and the logo, and opens outside the tool", tb.inBar && tb.between && tb.target === "_blank" && tb.text === "הורד קובץ", tb);
+    const one = await ui(await open(b, {docs: docs({...DRAW(), files: {work: [{...W(2), title: "work_v2.dxf"}]}}, {p1: FINAL}, {p1: WIN})}));
+    check("a job of one plan: its file has no floor number", one.dl.href === U("ID2"), one.dl);
+    // the layers screen of a job with several floors: a short list, one link per floor
+    const r = await open(b, {docs: docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers", files: {work_1: [W(4)], work_3: [{v: 2, file_id: "ID3-2", title: "work_3_v2.dxf"}]}},
+      {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)})}); s = await ui(r);
+    check("several floors: the button has no file of its own", !s.dl.off && s.dl.href === null && s.dl.menu === null, s.dl);
+    await r.click("#dlBtn"); await r.clock.runFor(50); s = await ui(r); await shot(r, "45-download-list");
+    check("it opens a list: every floor's working file", JSON.stringify(s.dl.menu) === JSON.stringify(["קומת קרקע · work_1_v4.dxf -> " + U("ID4"), "גג · work_3_v2.dxf -> " + U("ID3-2")]), s.dl);
+    await r.click("h1"); await r.clock.runFor(50); s = await ui(r); check("a press elsewhere closes it", s.dl.menu === null, s.dl);
+    await fake(r, "merge", "plan2cad/job", {layersStatus: "applied", files: {final_1: [{v: 1, file_id: "F1", title: "final_1_v1.dxf"}], final_3: [{v: 1, file_id: "F3", title: "final_3_v1.dxf"}]}}); await r.clock.runFor(200);
+    await r.click("#dlBtn"); await r.clock.runFor(50); s = await ui(r);
+    check("after the transfer to the layers: the final files", JSON.stringify(s.dl.menu) === JSON.stringify(["קומת קרקע · final_1_v1.dxf -> " + U("F1"), "גג · final_3_v1.dxf -> " + U("F3")]), s.dl);
+    // a phone: the icon alone, and the top bar is still one row (360 px, enlarged text)
+    const ph = await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: WIN})}, {width: 360, height: 740});
+    await ph.addStyleTag({content: "html{font-size:130%}"}); await ph.clock.runFor(100); await shot(ph, "44b-download-place-phone");
+    const hd = await ph.evaluate(() => { const R = e => e.getBoundingClientRect(), d = document.getElementById("dlBtn");
+      return {label: getComputedStyle(d.querySelector(".t")).display, w: document.documentElement.scrollWidth, h: Math.round(R(document.querySelector(".topbar-in")).height), side: Math.round(R(d).width),
+        mids: [...document.querySelectorAll(".rail button"), d].map(x => Math.round(R(x).top + R(x).height / 2))}; });
+    check("a phone: the icon alone, in the same row as the steps", hd.label === "none" && hd.w <= 360 && hd.h < 76 && hd.side >= 30 && Math.max(...hd.mids) - Math.min(...hd.mids) <= 3, hd);
+  },
+  async edit_in_autocad(b) { // "הורד קובץ לעריכה ישירה באוטוקד" -> "העלה קובץ מתוקן"; approving with no file handed back asks first
+    const base = () => docs({...DRAW(SHEET3), files: {work_1: [W(3), W(4)]}}, {p1: FINAL}, {p1: WIN});
+    const settle = async pg => { for (let i = 0; i < 5; i++) { await pg.clock.runFor(150); await pg.evaluate(() => 0); } };
+    const noDrive = pg => pg.context().route(/drive\.google\.com/, r => r.fulfill({status: 200, contentType: "text/plain", body: "x"}));
+    const press = async pg => { const [pop] = await Promise.all([pg.context().waitForEvent("page"), pg.click("#oEdit")]); await pop.close(); await settle(pg); };
+    // a DXF as AutoCAD saves it here: CRLF lines, Hebrew bytes of the ANSI_1255 code page (not UTF-8), and the tool's line
+    const dxf = (job, kind, v) => Buffer.concat([Buffer.from("  0\r\nSECTION\r\n  2\r\nOBJECTS\r\n  0\r\nDICTIONARYVAR\r\n280\r\n     0\r\n  1\r\n" + (kind ? "plan2cad|" + job + "|" + kind + "|" + v : "x") + "\r\n  0\r\nENDSEC\r\n  1\r\n"),
+      Buffer.from([0xe7, 0xe3, 0xf8]), Buffer.from("\r\n  0\r\nEOF\r\n")]);
+    const pick = async (pg, buf, name = "work_1_v4 (1).dxf") => { await pg.setInputFiles("#fixFile", {name, mimeType: "", buffer: buf}); await settle(pg); return ui(pg); };
+    const stage = pg => fake(pg, "read", "plan2cad/job/floors/p1/stages/window"), floor = pg => fake(pg, "read", "plan2cad/job/floors/p1");
+    const p = await open(b, {docs: base()}); await noDrive(p); let s = await ui(p);
+    check("before: a link that downloads the newest file of the floor", s.edit === "download" && s.btns[1] && (await p.getAttribute("#oEdit", "href")) === U("ID4") && (await p.textContent("#oEdit")) === "הורד קובץ לעריכה ישירה באוטוקד" && !s.sure && !s.fix, s);
+    await press(p); s = await ui(p); let fl = await floor(p); await shot(p, "46-upload-corrected");
+    check("pressed: the button is now \"העלה קובץ מתוקן\", and the press is kept on the floor", s.edit === "upload" && s.btns[1] && (await p.textContent("#oFix")) === "העלה קובץ מתוקן" && fl.edit.key === "window" && fl.edit.v === 4 && (await sent(p)).length === 0, {s, fl});
+    await p.click("#oApprove"); await settle(p); s = await ui(p); await shot(p, "47-sure");
+    check("\"מאשר\" with no file handed back asks first", s.sure && (await p.textContent("#sure b")) === "בטוח? לא העלית קובץ מתוקן" && (await stage(p)).status === "ready" && (await sent(p)).length === 0, s);
+    await p.click('#sure [data-a="sure-no"]'); await settle(p); s = await ui(p);
+    check("\"חזור\" leaves everything as it was", !s.sure && s.edit === "upload" && (await stage(p)).status === "ready", s);
+    // a wrong file is told at once, and nothing is uploaded
+    s = await pick(p, dxf("20261209-1200", "work_1", 3));
+    check("an older version", s.fix === "זה קובץ של גרסה 3. הגרסה האחרונה היא 4: הורד אותה מהכלי וערוך אותה." && s.edit === "upload" && (await stage(p)).status === "ready", s);
+    s = await pick(p, dxf("20261209-1200", "work_3", 4)); check("another floor's file", s.fix === "זה קובץ של קומה אחרת.", s.fix);
+    s = await pick(p, dxf("20261209-1200", "final_1", 1)); check("the final file", s.fix === "זה הקובץ הסופי. לעריכה משתמשים בקובץ העבודה שמורידים מהכלי.", s.fix);
+    s = await pick(p, dxf("other", "work_1", 4)); check("another job's file", s.fix === "הקובץ שייך לעבודה אחרת.", s.fix);
+    s = await pick(p, dxf("", "", 0)); check("a file the tool did not make", s.fix === "הקובץ לא נוצר בכלי הזה. הורד את הקובץ מהכלי וערוך אותו.", s.fix);
+    s = await pick(p, Buffer.from("hello")); check("not a drawing", s.fix === "הקובץ שנבחר אינו קובץ DXF.", s.fix);
+    check("none of them was uploaded or sent", (await p.evaluate(() => window.__fake.uploads)) === 0 && (await sent(p)).length === 0 && (await stage(p)).status === "ready");
+    // the right file: uploaded whole as text the store takes, the stage closed with it, Claude woken
+    const good = dxf("20261209-1200", "work_1", 4); s = await pick(p, good);
+    const w = await stage(p); fl = await floor(p); const st = await sent(p), text = await p.evaluate(() => window.__fake.texts.asset1 || "");
+    check("the edited file is uploaded whole", Buffer.from(text, "base64").equals(good) && !s.fix, {chars: text.length, fix: s.fix});
+    check("the stage is closed with it, and Claude is woken", w.status === "self_fixed" && w.fixed.assetId === "asset1" && w.fixed.v === 4 && w.fixed.enc === "base64" && w.fixed.name === "work_1_v4 (1).dxf"
+      && fl.edit === null && st.length === 1 && /: stage:window:self_fixed \[p1\] /.test(st[0]), {w, edit: fl.edit, st});
+    // "אשר בלי קובץ": approved like any stage, and the edit is over
+    const q = await open(b, {docs: base()}); await noDrive(q); await press(q);
+    await q.click("#oApprove"); await settle(q); await q.click('#sure [data-a="sure-yes"]'); await settle(q); s = await ui(q); fl = await floor(q);
+    check("\"אשר בלי קובץ\" approves the stage", (await stage(q)).status === "approved" && fl.edit === null && !s.sure, {s, edit: fl.edit});
+    // a press that was kept shows the upload button after a reload; a newer version ends the edit
+    const kept = () => docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: {...FINAL, edit: {key: "window", v: 4, at: ago(30)}}}, {p1: WIN});
+    const r = await open(b, {docs: kept()}); await noDrive(r); s = await ui(r);
+    check("a kept press: the upload button is back after a reload", s.edit === "upload" && s.btns[1], s);
+    await fake(r, "merge", "plan2cad/job", {files: {work_1: [W(4), W(5)]}}); await settle(r); s = await ui(r);
+    check("a newer version ends the edit: the newest file is offered", s.edit === "download" && (await r.getAttribute("#oEdit", "href")) === U("ID5") && !s.sure, s);
+    // the platform refuses a send that follows a file pick (the desktop app): the stage is saved, and the button to send it is shown
+    const d = await open(b, {docs: kept(), sendFail: true}); s = await pick(d, good);
+    check("a refused send after the upload: \"שלח ל-Claude\"", s.retry !== "" && (await stage(d)).status === "self_fixed" && (await stage(d)).fixed.assetId === "asset1", s);
+    const u = await open(b, {docs: kept(), uploadFail: true}); s = await pick(u, good);
+    check("an upload that failed is said, and the stage waits", s.fix === "ההעלאה נכשלה: upload failed" && s.edit === "upload" && (await stage(u)).status === "ready", s);
+    // the line the engine writes (store/stamp.py) is the line the page reads: a file stamped by the engine itself, for a job whose id is not ASCII
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-stamp-")), real = path.join(tmp, "work.dxf"), jid = "עבודה-1";
+    const py = cp.spawnSync("python3", ["-c", "import sys, ezdxf; sys.path.insert(0, sys.argv[1]); from store import stamp; d = ezdxf.new('R2000'); d.modelspace().add_line((0, 0), (1, 0)); d.saveas(sys.argv[2]); stamp.stamp_dxf(sys.argv[2], sys.argv[3], 'work_1', 4)", ROOT, real, jid], {encoding: "utf8"});
+    const e = await open(b, {docs: docs({...DRAW(SHEET3), id: jid, files: {work_1: [W(4)]}}, {p1: {...FINAL, edit: {key: "window", v: 4, at: ago(30)}}}, {p1: WIN})});
+    s = await pick(e, fs.readFileSync(real));
+    check("a file stamped by the engine is taken by the page", py.status === 0 && !s.fix && (await stage(e)).status === "self_fixed", {py: py.stderr.slice(-300), fix: s.fix});
+    // stage 0: the same hand-back, on the outline
+    const o = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "updated"}, edit: {key: "outline", v: 1, at: ago(30)}})})});
+    s = await ui(o); check("stage 0 waits for the corrected file too", s.edit === "upload" && s.btns[1], s);
+    await pick(o, dxf("20261209-1200", "work", 1), "work_v1.dxf"); fl = await floor(o); const so = await sent(o);
+    check("the outline is read from the uploaded file", fl.outline.status === "self_fixed" && fl.outline.fixed.assetId === "asset1" && fl.edit === null && /: outline:self_fixed \[p1\] /.test(so[0] || ""), {st: fl.outline.status, fixed: fl.outline.fixed, so});
   },
   async plans_that_cannot_be_read(b) { // no written dimension of a plan can be read: it is shown and cannot be marked (the engine draws from the dimensions alone)
     const BAD = {...SHEET3, items: SHEET3.items.map(i => i.id === "p2" ? {...i, unreadable: true, lowres: true} : i)};

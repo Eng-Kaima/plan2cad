@@ -447,6 +447,22 @@ table.layers.locked .chip{cursor:default;opacity:.65}
   .cats.open ol{flex:1 1 100%;order:2}
   .cats.open .catsTog{order:1;margin-inline-start:auto}
 }
+/* the drawing file: one fixed place in the top bar, on every screen. One file — the button is the link; several floors — a short list */
+.dl{position:relative;margin-inline-start:auto;flex:none}
+.dlb{display:flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--bar-line);border-radius:6px;color:var(--bar-ink);text-decoration:none;font-size:.9rem;font-weight:600;cursor:pointer;white-space:nowrap}
+.dlb:hover:not(.off){border-color:var(--accent)}
+.dlb:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dlb.off{color:var(--bar-muted);opacity:.6;cursor:default}
+.dlmenu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:5;min-width:220px;display:flex;flex-direction:column;background:var(--sheet);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px rgba(15,37,55,.18)}
+.dlmenu[hidden]{display:none}
+.dlmenu a{padding:9px 10px;border-radius:4px;color:var(--ink);text-decoration:none;font-size:.9rem}
+.dlmenu a:hover,.dlmenu a:focus-visible{background:var(--soft);outline:none}
+@media (max-width:640px){.dlb{padding:7px 8px}.dlb .t{display:none}}
+/* an option that is a link: off while there is no file to download */
+a.opt.off{opacity:.45;cursor:not-allowed}
+.sure{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.sure .row{gap:8px}
+#fixNote{margin:0}
 </style>
 
 <header class="topbar" dir="rtl">
@@ -457,6 +473,10 @@ table.layers.locked .chip{cursor:default;opacity:.65}
       <button id="r3" data-step="notes" disabled><span class="n">3</span><span class="t">הערות</span></button>
       <button id="r4" data-step="layers"><span class="n">4</span><span class="t">שכבות</span></button>
     </nav>
+    <div class="dl" id="dl">
+      <a class="dlb off" id="dlBtn" target="_blank" rel="noopener" aria-disabled="true"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="t">הורד קובץ</span></a>
+      <div class="dlmenu" id="dlMenu" hidden></div>
+    </div>
     <svg class="logo" style="direction:ltr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" preserveAspectRatio="xMinYMid slice" width="150" height="37" role="img" aria-label="kaima.md"><rect x="2" y="4" width="56" height="56" rx="13" fill="#18364F" stroke="#264E70" stroke-width="1.5"/><polygon points="27,18 41,32 27,46" fill="#0EA5E9"/><polygon points="37,18 51,32 37,46" fill="#10B981"/><path d="M15,15 H20.5 V31.5 L29.5,22 H36 L26,32 L36.5,45 H29.8 L20.5,33.5 V45 H15 Z" fill="#FFFFFF"/><text x="72" y="43" font-family="'Segoe UI','Inter','Helvetica Neue',Arial,sans-serif" font-size="31" font-weight="700" letter-spacing="-0.5" fill="#FFFFFF">kaima.md</text></svg>
   </div>
 </header>
@@ -529,7 +549,6 @@ table.layers.locked .chip{cursor:default;opacity:.65}
               <span class="zoomgrp"><button class="btn small" id="zOut" aria-label="הקטן">−</button>
               <button class="btn small" id="zFit">התאם</button>
               <button class="btn small" id="zIn" aria-label="הגדל">+</button></span>
-              <button class="btn small" id="openDwg">פתח באוטוקד</button>
             </div>
           </div>
           <div class="canvas" id="canvas">
@@ -548,13 +567,17 @@ table.layers.locked .chip{cursor:default;opacity:.65}
         <div class="act" id="act">
           <p class="actnote" id="actNote" hidden><b id="actNoteK"></b><span id="actNoteT"></span></p>
           <div class="retry" id="retry" hidden><span id="retryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
+          <div class="retry sure" id="sure" role="alert" hidden><b>בטוח? לא העלית קובץ מתוקן</b><span class="row"><button class="btn primary small" data-a="sure-yes">אשר בלי קובץ</button><button class="btn small" data-a="sure-no">חזור</button></span></div>
+          <p class="lmsg err" id="fixNote" role="alert" hidden></p>
           <div class="act-main">
             <button class="opt main" data-a="main" id="oApprove"><b id="oMainT">מאשר</b><span id="oMainS"></span></button>
             <button class="swb" role="switch" aria-checked="false" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>עוצר אחרי כל שלב לאישורך או הערותיך</span></span></button>
           </div>
           <div class="act-opts">
             <button class="opt" data-a="comments" id="oComments" aria-expanded="false"><b>הערות</b></button>
-            <button class="opt" data-a="self" id="oSelf"><b>ערכתי באוטוקד</b></button>
+            <a class="opt" data-a="edit" id="oEdit" target="_blank" rel="noopener"><b>הורד קובץ לעריכה ישירה באוטוקד</b></a>
+            <button class="opt" data-a="upfix" id="oFix" hidden><b>העלה קובץ מתוקן</b></button>
+            <input type="file" id="fixFile" accept=".dxf" hidden>
             <button class="opt" data-a="chat" id="oChat"><b>הבהרה בשיחה</b></button>
           </div>
           <p class="note" id="chatLine" role="status" hidden>כתוב ל-Claude בחלון השיחה</p>
@@ -739,6 +762,49 @@ async function startFloor(fid, now){ const f=floorList().find(x=>x.id===fid); if
   const d={n:f.n, name:f.name, step:"trace", startedAt:now}; floors[fid]={...d};
   if(live){ try{ await floorRef(fid).set(d); }catch(e){ toast("השמירה נכשלה: "+(e.message||e.code)); } } render(); }
 
+/* ---------- the drawing file: downloaded from the client's drive, handed back through the tool ---------- */
+// The tool never knows where the drive sits on the client's computer: a file is downloaded with the drive's own link, and an
+// edited file comes back through the open dialog. job.files = {<kind>: [{v, file_id, title}]}; a floor's kinds carry its number.
+const DRIVE_DL = id => "https://drive.google.com/uc?export=download&id="+encodeURIComponent(id);
+const lastOf = list => (list||[]).reduce((m,e)=>(!m || e.v>m.v) ? e : m, null);
+const kindOf = (base, fid) => { const n=floors[fid]?.n, k=base+"_"+n; return (n!=null && (job.files?.[k] || floorList().length>1 || !job.files?.[base])) ? k : base; };
+const workFile = fid => floors[fid] ? lastOf(job.files?.[kindOf("work",fid)]) : null;
+const finalFile = fid => floors[fid] ? lastOf(job.files?.[kindOf("final",fid)]) : null;
+// what the top bar hands out: the final file once the content was moved to the layers, else the newest working file
+const fileFor = fid => (job.layersStatus==="applied" && finalFile(fid)) || workFile(fid);
+const dlFiles = () => (visStep()==="draw" ? floorList().filter(f=>f.id===curFid()) : floorList()).map(f=>({name:f.name, e:fileFor(f.id)})).filter(x=>x.e?.file_id);
+function renderDl(){ const fs=dlFiles(), b=$("dlBtn"), m=$("dlMenu"), many=fs.length>1;
+  b.classList.toggle("off", !fs.length); if(!many) m.hidden=true;
+  if(fs.length===1){ b.href=DRIVE_DL(fs[0].e.file_id); b.title=fs[0].e.title; ["aria-disabled","aria-expanded","role","tabindex"].forEach(a=>b.removeAttribute(a)); }
+  else{ b.removeAttribute("href");
+    if(many){ b.title="בחר קומה"; b.setAttribute("role","button"); b.tabIndex=0; b.removeAttribute("aria-disabled"); b.setAttribute("aria-expanded",String(!m.hidden)); }
+    else{ b.title="קובץ השרטוט ייווצר אחרי השלב הראשון"; b.setAttribute("aria-disabled","true"); b.removeAttribute("role"); b.removeAttribute("aria-expanded"); b.tabIndex=-1; } }
+  const sig=fs.map(x=>x.e.file_id+"|"+x.name+"|"+x.e.title).join(";");
+  if(m.dataset.sig!==sig){ m.dataset.sig=sig; m.innerHTML=""; fs.forEach(x=>{ const a=document.createElement("a"); a.href=DRIVE_DL(x.e.file_id); a.target="_blank"; a.rel="noopener";
+    a.textContent=x.name+" · "+x.e.title; a.onclick=()=>{ m.hidden=true; renderDl(); }; m.appendChild(a); }); }
+}
+$("dlBtn").addEventListener("click",e=>{ if(dlFiles().length>1){ e.preventDefault(); $("dlMenu").hidden=!$("dlMenu").hidden; renderDl(); } else if(!$("dlBtn").hasAttribute("href")) e.preventDefault(); });
+$("dlBtn").addEventListener("keydown",e=>{ if((e.key==="Enter"||e.key===" ") && !$("dlBtn").hasAttribute("href")){ e.preventDefault(); $("dlBtn").click(); }
+  if(e.key==="Escape" && !$("dlMenu").hidden){ $("dlMenu").hidden=true; renderDl(); } });
+document.addEventListener("click",e=>{ if(!$("dlMenu").hidden && !e.target.closest?.("#dl")){ $("dlMenu").hidden=true; renderDl(); } });
+// a file the client picked to hand back: told by the line every file of the tool carries (job, kind, version), before anything is uploaded
+const FIX={notDxf:"הקובץ שנבחר אינו קובץ DXF.", binary:"הקובץ נשמר כ-DXF בינארי. שמור אותו כ-DXF רגיל והעלה שוב.", noStamp:"הקובץ לא נוצר בכלי הזה. הורד את הקובץ מהכלי וערוך אותו.",
+  otherJob:"הקובץ שייך לעבודה אחרת.", final:"זה הקובץ הסופי. לעריכה משתמשים בקובץ העבודה שמורידים מהכלי.", otherFloor:"זה קובץ של קומה אחרת.", big:"הקובץ גדול מדי להעלאה (עד 24MB)."};
+const latin1 = bytes => new TextDecoder("latin1").decode(bytes);
+function fileVerdict(bytes, kind, v){
+  const head=latin1(bytes.subarray(0,200));
+  if(head.startsWith("AutoCAD Binary DXF")) return FIX.binary;
+  if(!/^\s*0\s*\r?\n\s*SECTION\b/.test(head)) return FIX.notDxf;
+  const re=/(?:^|\n)[ \t]*plan2cad\|([^|\r\n]*)\|([^|\r\n]*)\|(\d+)[ \t]*\r?(?:\n|$)/g, text=latin1(bytes); let m, last=null; while((m=re.exec(text))) last=m;
+  if(!last) return FIX.noStamp;
+  let jid=last[1]; try{ jid=decodeURIComponent(jid); }catch(e){}
+  if(jid!==String(job.id)) return FIX.otherJob;
+  if(last[2]!==kind) return last[2].startsWith("final") ? FIX.final : FIX.otherFloor;
+  if(Number(last[3])!==v) return "זה קובץ של גרסה "+Number(last[3])+". הגרסה האחרונה היא "+v+": הורד אותה מהכלי וערוך אותה.";
+  return "";
+}
+const b64 = bytes => { let t=""; for(let i=0;i<bytes.length;i+=0x8000) t+=String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000)); return btoa(t); };
+
 /* ---------- rail: העלאה · שרטוט · הערות · שכבות ---------- */
 const ORDER=["upload","draw","notes","layers"];   // "notes" opens in a later version: shown, never reached
 const stepOf = () => ["draw","layers"].includes(job.step) ? job.step : "upload";
@@ -752,7 +818,7 @@ function render(){
     if(s===vis) b.setAttribute("aria-current","step"); else b.removeAttribute("aria-current");
   });
   $("s-upload").hidden = vis!=="upload"; $("s-draw").hidden = vis!=="draw"; $("s-layers").hidden = vis!=="layers";
-  retryRows(); sessInd();
+  retryRows(); sessInd(); renderDl();
   renderUpload(); renderLayers(); renderDraw();
 }
 document.querySelectorAll(".rail button").forEach(b=>b.onclick=()=>{ if(!b.disabled){ viewStep=b.dataset.step; render(); }});
@@ -1154,15 +1220,15 @@ function renderTrace(){
 // stage 0 actions (same three buttons as every category)
 function outlineBlock(o){ const g=geom(o); if(Math.hypot(g.gap[0],g.gap[1])>=0.5) return "הפוליגון לא נסגר — תקן מידה";
   if((o.questions||[]).some(q=>((o.choice||{})[q.key] ?? (o.answers||{})[q.key])===undefined)) return "בחר תשובה בשאלות"; return ""; }
-async function outlineAct(a, fb){
+async function outlineAct(a, fb, fixed){
   const o=curOutline(), now=new Date().toISOString(), fid=activeFloorId(); if(!o || !fid) return;
   if(a==="approve"){ const why=outlineBlock(o); if(why){ toast(why); return; }
     if(o.dirty){ await saveFloor({outline:{...o, status:"approve_requested", request:{at:now}}},fid); wake("outline:approve_requested",null,fid); toast("מעדכן לפי השינויים שלך וממשיך");
       if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"final", dirty:false, rev:(o.rev||1)+1}, step:"draw"}; nextStage(fid); render(); },1600); return; }
     viewStep=null; await saveFloor({outline:{...o,status:"final"}, step:"draw", traceFinalAt:now},fid); await nextStage(fid); wake("outline:final",null,fid); toast("אושר — מתחיל בקירות החוץ"); return; }
-  if(a==="self"){ await saveFloor({outline:{...o, status:"self_fixed", request:{at:now}}},fid); wake("outline:self_fixed",null,fid); toast("קורא את הקונטור מהקובץ שלך");
+  if(a==="self"){ await saveFloor({outline:{...o, status:"self_fixed", request:{at:now}, fixed:fixed||null}},fid); wake("outline:self_fixed",null,fid); toast("הקובץ עלה — קורא את הקונטור מהקובץ שלך");
     if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"updated"}}; render(); },1600); return; }
-  if(a==="comments"){ await saveFloor({outline:{...o, status:"comments", chat:null, feedback:{at:now,...fb}}},fid); wake("outline:comments",null,fid); toast("ההערות נשלחו — מתקן");
+  if(a==="comments"){ await saveFloor({outline:{...o, status:"comments", chat:null, feedback:{at:now,...fb}}, edit:null},fid); wake("outline:comments",null,fid); toast("ההערות נשלחו — מתקן");
     if(demo) setTimeout(()=>{ floors[fid]={...floors[fid], outline:{...curOutline(), status:"updated", rev:(o.rev||1)+1, note:"(הדגמה) הקונטור עודכן לפי ההערות."}}; render(); },1600); }
 }
 // "בדוק מצב": on the upload screen and on the drawing screen — the same command
@@ -1213,6 +1279,7 @@ let vb=null;                // current viewBox [x,y,w,h]
 let fitBox=null;
 const draft={text:"",imgs:[],open:false};
 let noteSig="";   // the note now shown under the stage: its text decides whether it is open
+let sure=false, fixErr="", fixBusy=false;   // "מאשר" after a download with no upload asks first; why a picked file was not taken; a file is being uploaded
 let chatHint=false, stageSig="";   // "הבהרה בשיחה" was pressed on this stage: the line under the buttons stays until the stage changes
 function currentStage(){ const st=S(); return ROLES.find(r=>!DONE_ST.includes(st[r.key].status)); }
 const ICON={pending:"",working:"",ready:"!",comments:"✎",clarify:"!",approved:"✓",self_fixed:"✓",stuck:"!"};
@@ -1266,9 +1333,13 @@ const bg=(()=>{ let s={on:false,op:40}; try{ s={...s,...JSON.parse(localStorage.
 const saveBg=()=>{ try{ localStorage.setItem("plan2cad.bg",JSON.stringify(bg)); }catch(e){} };
 function syncBgCtl(){ const has=!!F().bgAssetId; $("bgTog").disabled=!has; $("bgTog").title=has?"הצג את התמונה המקורית מתחת לשרטוט":"אין עדיין תמונת רקע לקומה הזו";
   $("bgTog").setAttribute("aria-pressed",String(bg.on&&has)); $("bgCtl").hidden=!(bg.on&&has); $("bgOp").value=bg.op; }
-// "edited in AutoCAD" needs the floor's work file in the drive: the user opens, edits and saves it
-const comOpen = () => demo || !!F().localHint;
+// editing in AutoCAD needs the floor's work file in the drive: the client downloads it, edits, saves and hands it back
+const comOpen = () => demo || !!workFile(curFid());
 const SELF_OFF = "זמין אחרי שקובץ השרטוט נשמר בדרייב";
+// The client pressed "הורד קובץ לעריכה ישירה באוטוקד" on the stage that is on screen, and that file is still the newest one:
+// the button is now "העלה קובץ מתוקן". A new version (after notes, after a fix) ends it — the file in hand is an older one.
+const editKey = () => F().step!=="draw" ? "outline" : (currentStage()?.key || null);
+const editOn = () => { const e=F().edit, w=workFile(curFid()); return !!e && !!w && e.key===editKey() && e.v===w.v; };
 const oview={dims:true,rooms:true};
 const outlineView = () => viewKey==="outline" || (!viewKey && F().step!=="draw");
 $("bgTog").onclick=()=>{ bg.on=!bg.on; saveBg(); if(!outlineView()) lastDrawn=""; render(); };
@@ -1320,7 +1391,7 @@ function renderDraw(){
   const finished = !outCur && !cur;                              // every stage of this floor is approved
   const last = finished && act && allDone() && job.step==="draw"; // ... and of every floor: the main button moves on to the layers
   const viewing = !!viewKey || !act || job.step!=="draw";        // looking back at a stage, a floor or the whole step: nothing is pressed
-  const sig=fid+":"+(outCur ? "outline" : cur?.key||"done"); if(sig!==stageSig){ stageSig=sig; chatHint=false; }
+  const sig=fid+":"+(outCur ? "outline" : cur?.key||"done"); if(sig!==stageSig){ stageSig=sig; chatHint=false; sure=false; fixErr=""; }
   // floor tabs: one per marked plan; a single plan needs none
   const tb=$("tabs"); tb.hidden = L.length<2; tb.innerHTML="";
   if(L.length>1){ const aid=activeFloorId(), ai=L.findIndex(f=>f.id===aid);
@@ -1354,7 +1425,7 @@ function renderDraw(){
   // the stage on screen: what the banner says, what the note line carries, and what can be pressed
   const bn=bannerMeta(outCur, cur, ost), stuckNote = stuck==="stuck" ? checkNote() : "";
   let title="", note=null, canApprove=false, canNote=false, clar=false, eta=null;
-  $("oact").hidden=!showOut; $("openDwg").disabled=!fl.localHint; $("openDwg").title = fl.localHint || "הקובץ ייווצר אחרי השלב הראשון";
+  $("oact").hidden=!showOut;
   if(showOut){
     $("viewTitle").textContent="קונטור וחתכים"; $("viewSub").textContent=" · שכבה A-FLOR-OTLN"; $("chg").hidden=true; $("demoBar").hidden=true;
     $("viewing").hidden=viewKey!=="outline"; if(viewKey==="outline") $("viewingTxt").textContent="צופה בשלב שהסתיים: קונטור וחתכים";
@@ -1408,7 +1479,15 @@ function renderDraw(){
   const send = canNote && hasDraft();
   $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : last ? "המשך לשכבות" : "המשך לשלב הבא";
   $("oApprove").classList.toggle("send", send); $("oApprove").disabled = !(send || canApprove);
-  $("oComments").disabled=!canNote; $("oSelf").disabled = !canNote || !comOpen(); $("oSelf").title = comOpen() ? "" : SELF_OFF;
+  $("oComments").disabled=!canNote;
+  // editing in AutoCAD: a link that downloads the newest file of this floor, then a button that takes the edited file back
+  { const wf=workFile(curFid()), ed=canNote && editOn(), canEdit=canNote && !!wf && !demo, dl=$("oEdit");
+    dl.hidden=ed; $("oFix").hidden=!ed; $("oFix").disabled=fixBusy; $("oFix").firstElementChild.textContent = fixBusy ? "מעלה את הקובץ…" : "העלה קובץ מתוקן";
+    dl.classList.toggle("off",!canEdit);
+    if(canEdit){ dl.href=DRIVE_DL(wf.file_id); dl.title=wf.title; dl.removeAttribute("aria-disabled"); }
+    else{ dl.removeAttribute("href"); dl.title = canNote && !demo ? SELF_OFF : ""; dl.setAttribute("aria-disabled","true"); }
+    if(!ed) sure=false;
+    $("sure").hidden=!(sure && ed); $("fixNote").hidden=!(fixErr && canNote); $("fixNote").textContent=fixErr; }
   $("oChat").disabled = !(canNote || clar); $("oChat").classList.toggle("ask", clar);
   $("cm").hidden=!(canNote&&draft.open); $("oComments").setAttribute("aria-expanded",String(canNote&&draft.open)); $("oComments").classList.toggle("on",canNote&&draft.open);
   $("chatLine").hidden = !(chatHint && (canNote || clar));
@@ -1427,11 +1506,32 @@ $("act").addEventListener("click",async e=>{
   if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; }
   if(a==="chat"){ chatHint=true; render(); toast($("chatLine").textContent); $("chatLine").scrollIntoView({block:"nearest"}); return; }             // nothing is written: the session finds the floor and the stage in the store
   if(a==="main"){ if(hasDraft()) await sendNotes(); else await approve(); return; }
-  if(a==="self") await selfFixed();
+  if(a==="edit"){ const w=workFile(activeFloorId()), k=editKey();           // the link itself downloads; the press is remembered on the floor
+    if(!$("oEdit").hasAttribute("href") || !acting() || !w || !k){ e.preventDefault(); return; }
+    fixErr=""; saveFloor({edit:{key:k, v:w.v, at:new Date().toISOString()}}); return; }
+  if(a==="upfix"){ if(acting() && !fixBusy) $("fixFile").click(); return; }
+  if(a==="sure-no"){ sure=false; render(); return; }
+  if(a==="sure-yes"){ sure=false; await saveFloor({edit:null}); await approve(); return; }
 });
+// the edited file: read, checked that it is the newest file of this floor, uploaded as text (base64: AutoCAD's 2000-format DXF is not
+// UTF-8, and the platform stores text as UTF-8 only) — then the stage is closed with it, as "edited in AutoCAD" always was
+$("fixFile").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f || !acting() || fixBusy) return;
+  const fid=activeFloorId(), w=workFile(fid); if(!w) return;
+  const stop=why=>{ fixBusy=false; fixErr=why; render(); $("fixNote").scrollIntoView({block:"nearest"}); };
+  fixErr=""; fixBusy=true; render();
+  if(f.size>24*1024*1024) return stop(FIX.big);
+  let bytes; try{ bytes=new Uint8Array(await f.arrayBuffer()); }catch(err){ return stop("הקובץ לא נקרא מהמחשב. בחר אותו שוב."); }
+  const why=fileVerdict(bytes, kindOf("work",fid), w.v); if(why) return stop(why);
+  if(live && !assets) return stop("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע");
+  let id=null;
+  if(assets){ try{ id=(await assets.upload(new Blob([b64(bytes)]), {type:"text/plain"})).id; }catch(err){ return stop("ההעלאה נכשלה: "+(err.message||err.code)); } }
+  fixBusy=false;
+  await selfFixed({assetId:id, name:f.name, size:f.size, v:w.v, enc:"base64", at:new Date().toISOString()});
+};
 const acting = () => !viewKey && onActive() && job.step==="draw";
 async function approve(){
   if(!acting()) return;
+  if(editOn() && !hasDraft()){ sure=true; render(); $("sure").scrollIntoView({block:"nearest"}); return; }   // a file was taken for editing and none came back
   const fid=activeFloorId(), now=new Date().toISOString();
   if(allDone()){ viewStep=null; await saveJob({step:"layers"}); return; }   // every floor is drawn and approved
   if(F().step!=="draw"){ await outlineAct("approve"); return; }
@@ -1444,16 +1544,18 @@ async function approve(){
   if(await nextStage(fid)) wake("stage:"+k+":approved", null, fid);
   toast("אושר");
 }
-async function selfFixed(){
+// fixed = the uploaded file ({assetId, name, size, v, enc, at}): Claude reads it instead of the file in the drive
+async function selfFixed(fixed){
   if(!acting()) return;
   const fid=activeFloorId(), now=new Date().toISOString();
-  if(F().step!=="draw"){ await outlineAct("self"); return; }
+  if(F().step!=="draw"){ await saveFloor({edit:null},fid); await outlineAct("self", null, fixed); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
   const nx = lastStage(fid) ? nextOf(fid) : null;
   if(nx) await startFloor(nx.id, now);                            // one click, one command: Claude reads the file and goes on to the floor that started
-  await saveStage(k,{status:"self_fixed",history:[...st.history,{at:now,action:"self_fixed"}]},fid);
+  await saveFloor({edit:null},fid);
+  await saveStage(k,{status:"self_fixed",fixed:fixed||null,history:[...st.history,{at:now,action:"self_fixed"}]},fid);
   if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; } else await nextStage(fid);
-  wake("stage:"+k+":self_fixed", null, fid); toast("קורא את השינויים שלך וממשיך");
+  wake("stage:"+k+":self_fixed", null, fid); toast("הקובץ עלה — קורא את השינויים שלך וממשיך");
 }
 async function sendNotes(){
   if(!acting()) return;
@@ -1464,6 +1566,7 @@ async function sendNotes(){
   if(F().step!=="draw"){ await outlineAct("comments",fb); clear(); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
   await saveStage(k,{status:"comments",eta:etaNow(),chat:null,feedback:{at:now,...fb},history:[...st.history,{at:now,action:"comments",text:fb.text,images:n}]},fid);
+  if(F().edit) await saveFloor({edit:null},fid);                 // the notes bring a new version: the file taken for editing is an older one
   clear(); wake("stage:"+k+":comments", null, fid); toast("ההערות נשלחו — מתקן");
   if(demo) setTimeout(()=>{ stOf(fid)[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
 }
@@ -1485,8 +1588,6 @@ async function decideChange(cat, action){
   toast(action==="adopt" ? "השינוי נקלט כבסיס החדש" : "משחזר את הישויות המקוריות");
   if(demo) setTimeout(()=>{ const fl=floors[fid], d={...(fl.changeDecisions||{})}; delete d[cat]; floors[fid]={...fl, changeDecisions:d, changes:{...fl.changes, items:fl.changes.items.filter(i=>i.cat!==cat)}}; job.refreshTick=(job.refreshTick||0)+1; render(); },1000);
 }
-$("openDwg").onclick=()=>{ const p=F().localHint; if(!p) return;
-  navigator.clipboard?.writeText(p).then(()=>toast("הנתיב הועתק — פתח אותו באוטוקד, ערוך, שמור כ-DXF ולחץ \"ערכתי באוטוקד\""), ()=>toast(p)); };
 // every 2 s: the progress bars, and whether the stage shown stopped moving (the screen is redrawn only when that changes)
 setInterval(()=>{ paintBanner(); paintUpBar(); if(live && visStep()!=="layers" && curStuck()!==stuckShown) render(); },2000);
 setInterval(()=>{ if(live && visStep()==="draw") renderDraw(); }, 30000); // keeps the connection indicator and the time left current
