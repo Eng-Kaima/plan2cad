@@ -16,6 +16,9 @@
 // {"__delete__": true} is removed. set() never takes that marker.
 // The asset store serves JSON the session uploaded: window.__fake.blobs[id] = {...} is what fetch("/_blob/<id>") returns
 // (blobFail: true — the fetch answers 404).
+// A DWG the client picks is read by libredwg-web in the page; here window.__plan2cadDwg stands in for loading it (cfg.dwg):
+//   "ok" (default) — dwg_write_dxf takes a "DWG" that is "AC1032" + a DXF and gives back the DXF; "convertFail" — it gives null;
+//   "loadFail" — the library does not load. window.__fake.dwgLoads counts the loads.
 (() => {
   const cfg = Object.assign({docs: {}, cache: null, delays: {}, missing: [], latency: 30, sess: "available"}, window.__fakeInit || {});
   if (cfg.lateActivation) Object.defineProperty(navigator, "userActivation", {configurable: true, get: () => ({isActive: false, hasBeenActive: true})});
@@ -70,6 +73,10 @@
     comments: {canSendToClaude: async () => fake.sess, anchorFor: async () => ({path: "act", x: 0, y: 0}),
       sendToClaude: async ({text}) => { if (fake.sendFail) throw {code: "consent_required", message: "no gesture"}; fake.sent.push(text); return {threadId: "t" + fake.sent.length, commentId: "c" + fake.sent.length}; }},
   };
+  window.__plan2cadDwg = async () => { fake.dwgLoads = (fake.dwgLoads || 0) + 1;
+    if (cfg.dwg === "loadFail") throw new Error("libredwg-web did not load");
+    return {dwg_write_dxf: buf => { const b = new Uint8Array(buf); if (cfg.dwg === "convertFail" || String.fromCharCode(...b.subarray(0, 6)) !== "AC1032") return null;
+      return b.slice(6); }}; };
   const realFetch = window.fetch.bind(window);
   window.fetch = async (u, o) => { const m = /\/_blob\/([\w.-]+)$/.exec(String(u)); if (!m) return realFetch(u, o);
     const b = fake.blobs[m[1]]; if (fake.blobFail || b === undefined) return new Response("not found", {status: 404});

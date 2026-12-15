@@ -713,6 +713,22 @@ const scenarios = {
     await settle(h3); s = await ui(h3); check("a stage closed with no file (a job of an earlier version) waits for nothing", s.retry === "" && s.approve, s);
     const u = await open(b, {docs: kept(), uploadFail: true}); s = await pick(u, good);
     check("an upload that failed is said, and the stage waits", s.fix === "ההעלאה נכשלה: upload failed" && s.edit === "upload" && (await stage(u)).status === "ready", s);
+    // a DWG: the picker takes it, the page turns it into a DXF (libredwg-web, loaded only now) and goes on the DXF path
+    const DWG_ERR = "לא הצלחנו לקרוא את קובץ ה-DWG. שמור אותו כ-DXF ונסה שוב.", dwg = buf => Buffer.concat([Buffer.from("AC1032"), buf]);
+    check("the picker takes DXF and DWG", (await p.getAttribute("#fixFile", "accept")) === ".dxf,.dwg");
+    check("a DXF never loads the DWG library", !(await p.evaluate(() => window.__fake.dwgLoads)));
+    const g = await open(b, {docs: kept()}); s = await pick(g, dwg(good), "work_1_v4.dwg"); const gw = await stage(g), gt = await g.evaluate(() => window.__fake.texts.asset1 || "");
+    check("a DWG: converted, the DXF uploaded, the stage closed with it as from a DWG", Buffer.from(gt, "base64").equals(good) && !s.fix && gw.status === "self_fixed" && gw.fixed.assetId === "asset1"
+      && gw.fixed.name === "work_1_v4.dxf" && gw.fixed.from === "dwg" && gw.fixed.size === good.length && gw.fixed.enc === "base64" && /: stage:window:self_fixed \[p1\] /.test((await sent(g))[0] || "")
+      && (await g.evaluate(() => window.__fake.dwgLoads)) === 1, {fix: s.fix, fixed: gw.fixed});
+    const gv = await open(b, {docs: kept()}); s = await pick(gv, dwg(dxf("20261209-1200", "work_1", 3)), "old.dwg");
+    check("a DWG of an older version: the same check as a DXF, nothing uploaded", s.fix === "זה קובץ של גרסה 3. הגרסה האחרונה היא 4: הורד אותה מהכלי וערוך אותה." && (await gv.evaluate(() => window.__fake.uploads)) === 0, s.fix);
+    for (const how of ["convertFail", "loadFail"]) {
+      const x = await open(b, {docs: kept(), dwg: how}); s = await pick(x, dwg(good), "work_1_v4.dwg");
+      check("a DWG that cannot be read (" + how + "): the message, nothing uploaded or sent", s.fix === DWG_ERR && s.edit === "upload" && (await stage(x)).status === "ready"
+        && (await x.evaluate(() => window.__fake.uploads)) === 0 && (await sent(x)).length === 0, s);
+      if (how === "loadFail") { s = await pick(x, dwg(good), "work_1_v4.dwg"); check("... a load that failed is tried again on the next pick", (await x.evaluate(() => window.__fake.dwgLoads)) === 2 && s.fix === DWG_ERR, s); }
+    }
     // the line the engine writes (store/stamp.py) is the line the page reads: a file stamped by the engine itself, for a job whose id is not ASCII
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-stamp-")), real = path.join(tmp, "work.dxf"), jid = "עבודה-1";
     const py = cp.spawnSync("python3", ["-c", "import sys, ezdxf; sys.path.insert(0, sys.argv[1]); from store import stamp; d = ezdxf.new('R2000'); d.modelspace().add_line((0, 0), (1, 0)); d.saveas(sys.argv[2]); stamp.stamp_dxf(sys.argv[2], sys.argv[3], 'work_1', 4)", ROOT, real, jid], {encoding: "utf8"});
@@ -725,6 +741,9 @@ const scenarios = {
     await pick(o, dxf("20261209-1200", "work", 1), "work_v1.dxf"); fl = await floor(o); const so = await sent(o);
     check("the outline is read from the uploaded file", fl.outline.status === "self_fixed" && fl.outline.fixed.assetId === "asset1" && fl.edit === null && /: outline:self_fixed \[p1\] /.test(so[0] || "")
       && !!fl.outline.fixed.sentAt, {st: fl.outline.status, fixed: fl.outline.fixed, so});
+    const od = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "updated"}, edit: {key: "outline", v: 1, at: ago(30)}})})});
+    await pick(od, Buffer.concat([Buffer.from("AC1032"), dxf("20261209-1200", "work", 1)]), "work_v1.dwg"); fl = await floor(od);
+    check("stage 0: a DWG is read the same way", fl.outline.status === "self_fixed" && fl.outline.fixed.from === "dwg" && fl.outline.fixed.name === "work_v1.dxf" && /: outline:self_fixed \[p1\] /.test((await sent(od))[0] || ""), fl.outline);
     const ho = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", fixed: {...FX, v: 1}}})})});
     await settle(ho); s = await ui(ho); check("stage 0: an uploaded file that was not sent waits the same way", s.retry === LINE && s.act === "הקובץ הועלה" && !s.stuck && !s.moving && !/working/.test(s.stage0), s);
     await ho.click("#retry [data-retry]"); await settle(ho); s = await ui(ho); const ofl = await floor(ho), osent = await sent(ho);

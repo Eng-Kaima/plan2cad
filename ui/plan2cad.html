@@ -614,7 +614,7 @@ a.opt.off{opacity:.45;cursor:not-allowed}
             <button class="opt" data-a="comments" id="oComments" aria-expanded="false"><b>הערות</b></button>
             <a class="opt" data-a="edit" id="oEdit" target="_blank" rel="noopener"><b>הורד קובץ לעריכה ישירה באוטוקד</b></a>
             <button class="opt" data-a="upfix" id="oFix" hidden><b>העלה קובץ מתוקן</b></button>
-            <input type="file" id="fixFile" accept=".dxf" hidden>
+            <input type="file" id="fixFile" accept=".dxf,.dwg" hidden>
             <button class="opt" data-a="chat" id="oChat"><b>הבהרה בשיחה</b></button>
           </div>
           <p class="note" id="chatLine" role="status" hidden>כתוב ל-Claude בחלון השיחה</p>
@@ -850,6 +850,15 @@ function fileVerdict(bytes, kind, v){
   if(Number(last[3])!==v) return "זה קובץ של גרסה "+Number(last[3])+". הגרסה האחרונה היא "+v+": הורד אותה מהכלי וערוך אותה.";
   return "";
 }
+// a DWG the client picked: read in the page by libredwg-web (GPL-3.0, ui/vendor/libredwg-web — published with the page, a CDN is
+// blocked), loaded only on the first DWG; the DXF it writes goes on the DXF path. window.__plan2cadDwg: a stand-in for the tests
+const DWG_ERR="לא הצלחנו לקרוא את קובץ ה-DWG. שמור אותו כ-DXF ונסה שוב.", DWG_DIR="./vendor/libredwg-web/";
+const isDwg = (name, bytes) => /\.dwg$/i.test(name||"") || /^AC10\d\d/.test(latin1(bytes.subarray(0,6)));
+let dwgLib=null;
+const loadDwg = () => dwgLib || (dwgLib = (window.__plan2cadDwg ? window.__plan2cadDwg() : import(DWG_DIR+"dist/libredwg-web.js").then(m=>m.LibreDwg.create(DWG_DIR+"wasm")))
+  .catch(err=>{ dwgLib=null; throw err; }));   // a load that failed is tried again on the next pick
+async function dwgToDxf(bytes){ const lib=await loadDwg(), out=lib.dwg_write_dxf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength));
+  if(!out || !out.length) throw new Error("dwg_write_dxf"); return out instanceof Uint8Array ? out : new Uint8Array(out); }
 const b64 = bytes => { let t=""; for(let i=0;i<bytes.length;i+=0x8000) t+=String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000)); return btoa(t); };
 
 /* ---------- rail: העלאה · שרטוט · הערות · שכבות ---------- */
@@ -1794,13 +1803,15 @@ $("fixFile").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; i
   fixErr=""; fixBusy=true; render();
   if(f.size>24*1024*1024) return stop(FIX.big);
   let bytes; try{ bytes=new Uint8Array(await f.arrayBuffer()); }catch(err){ return stop("הקובץ לא נקרא מהמחשב. בחר אותו שוב."); }
+  let name=f.name, from=null;
+  if(isDwg(name, bytes)){ try{ bytes=await dwgToDxf(bytes); }catch(err){ return stop(DWG_ERR); } name=name.replace(/\.dwg$/i,"")+".dxf"; from="dwg"; if(bytes.length>24*1024*1024) return stop(FIX.big); }
   const why=fileVerdict(bytes, kindOf("work",fid), w.v); if(why) return stop(why);
   if(live && !assets) return stop("ההעלאה לא זמינה כרגע — נסה שוב בעוד רגע");
   let id=null;
   if(assets){ try{ id=(await assets.upload(new Blob([b64(bytes)]), {type:"text/plain"})).id; }catch(err){ return stop("ההעלאה נכשלה: "+(err.message||err.code)); } }
   fixBusy=false;
   waking++;                                                        // the stage is saved, then sent: nothing is offered in between
-  try{ await selfFixed({assetId:id, name:f.name, size:f.size, v:w.v, enc:"base64", at:new Date().toISOString()}); }finally{ waking--; render(); }
+  try{ await selfFixed({assetId:id, name, size:bytes.length, v:w.v, enc:"base64", at:new Date().toISOString(), ...(from ? {from} : {})}); }finally{ waking--; render(); }
 };
 const acting = () => !viewKey && onActive() && job.step==="draw";
 async function approve(){
