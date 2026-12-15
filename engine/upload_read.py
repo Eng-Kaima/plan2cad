@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import store                      # noqa: E402
 from store import stamp          # noqa: E402
 
-_DXF = re.compile(rb"\s*0\s*\r?\n\s*SECTION\b")
+_DXF = re.compile(rb"(?:\s*999\s*\r?\n[^\n]*\n)*\s*0\s*\r?\n\s*SECTION\b")   # a 999 comment may come first (LibreDWG writes one)
 NOT_DXF = "הקובץ שהועלה אינו קובץ DXF."
 BINARY = "הקובץ נשמר כ-DXF בינארי. שמור אותו כ-DXF רגיל והעלה שוב."
 NO_STAMP = "הקובץ לא נוצר בכלי הזה. הורד את הקובץ מהכלי וערוך אותו."
@@ -88,6 +88,11 @@ def _r(p, n=3):
     return tuple(round(float(v), n) for v in p)
 
 
+def _a(v):
+    """an angle as AutoCAD may write it back (-90 comes back as 270)"""
+    return round(float(v) % 360, 3) % 360
+
+
 def signature(e):
     """what makes an entity "the same" after a save: its geometry and text, not how AutoCAD wrote it"""
     t, d = e.dxftype(), e.dxf
@@ -98,15 +103,15 @@ def signature(e):
     if t == "TEXT":
         just = d.get("halign", 0) or d.get("valign", 0)
         at = d.align_point if just and d.hasattr("align_point") else d.insert
-        return (t, _r(at), d.text, round(d.get("height", 0), 3), round(d.get("rotation", 0), 3))
+        return (t, _r(at), d.text, round(d.get("height", 0), 3), _a(d.get("rotation", 0)))
     if t == "MTEXT":
         return (t, _r(d.insert), e.text, round(d.get("char_height", 0), 3))
     if t == "CIRCLE":
         return (t, _r(d.center), round(d.radius, 3))
     if t == "ARC":
-        return (t, _r(d.center), round(d.radius, 3), round(d.start_angle, 3), round(d.end_angle, 3))
+        return (t, _r(d.center), round(d.radius, 3), _a(d.start_angle), _a(d.end_angle))
     if t == "INSERT":
-        return (t, d.name, _r(d.insert), round(d.get("rotation", 0), 3), _r((d.get("xscale", 1), d.get("yscale", 1))))
+        return (t, d.name, _r(d.insert), _a(d.get("rotation", 0)), _r((d.get("xscale", 1), d.get("yscale", 1))))
     if t == "DIMENSION":
         return (t, _r(d.defpoint), _r(d.get("defpoint2", (0, 0, 0))), _r(d.get("defpoint3", (0, 0, 0))), d.get("text", ""))
     if t == "POINT":

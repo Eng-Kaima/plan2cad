@@ -841,7 +841,7 @@ const latin1 = bytes => new TextDecoder("latin1").decode(bytes);
 function fileVerdict(bytes, kind, v){
   const head=latin1(bytes.subarray(0,200));
   if(head.startsWith("AutoCAD Binary DXF")) return FIX.binary;
-  if(!/^\s*0\s*\r?\n\s*SECTION\b/.test(head)) return FIX.notDxf;
+  if(!/^(?:\s*999\s*\r?\n[^\n]*\n)*\s*0\s*\r?\n\s*SECTION\b/.test(head)) return FIX.notDxf;
   const re=/(?:^|\n)[ \t]*plan2cad\|([^|\r\n]*)\|([^|\r\n]*)\|(\d+)[ \t]*\r?(?:\n|$)/g, text=latin1(bytes); let m, last=null; while((m=re.exec(text))) last=m;
   if(!last) return FIX.noStamp;
   let jid=last[1]; try{ jid=decodeURIComponent(jid); }catch(e){}

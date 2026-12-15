@@ -175,6 +175,14 @@ def test_layers_office_names():
     assert "DEFPOINTS" not in m.values()
 
 
+def test_upload_from_dwg():
+    """a DXF that LibreDWG wrote from the client's DWG (15.12.2026): it opens with a 999 comment, and AutoCAD wrote a
+    rotation of -90 back as 270 — neither is "not a DXF" or a change"""
+    import upload_read as U
+    assert U._DXF.match(b"999\r\nLibreDWG 0.14\r\n  0\r\nSECTION\r\n")
+    assert U._a(-90) == U._a(270) and U._a(360) == U._a(0)
+
+
 def test_layers_from_the_tool():
     """the tags the client arranged on the layers screen decide where each role's content goes; the client's own DXF gives the
     screen its layers, each with the roles its name suggests"""
