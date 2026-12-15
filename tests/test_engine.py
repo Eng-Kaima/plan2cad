@@ -12,6 +12,16 @@ MOD = {"id": "T", "vertices": [{"xy": [x, y]} for x, y in [
        "edges": [{"src": "written", "conf": "ok"}] * 8}
 
 
+def job_file(name):
+    """a file of the drawn floor: PLAN2CAD_JOB is the floor folder F (its drawing is in F/draw) or F/draw itself; None when
+    there is none yet (stage 0 writes work.dxf before any category is drawn)"""
+    j = os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job"))
+    for d in (os.path.join(j, "draw"), j):
+        if os.path.exists(os.path.join(d, name)):
+            return os.path.join(d, name)
+    return None
+
+
 def warp():
     # plan cm -> px: scale, rotate, perspective (synthetic camera)
     Hp = np.array([[0.33, 0.02, 800], [0.01, -0.30, 830], [0.0, 0.00012, 1.0]])
@@ -112,8 +122,8 @@ def test_work_dxf_wall_corners_clean():
     """every wall piece: no edge shorter than 3 cm (slivers / unfilleted corners) and no overlap between pieces"""
     import ezdxf, os
     from shapely.geometry import Polygon
-    p = os.path.join(os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job")), "work.dxf")
-    if not os.path.exists(p):
+    p = job_file("work.dxf")
+    if not p:
         return
     polys = []
     for e in ezdxf.readfile(p).modelspace().query('LWPOLYLINE[layer=="A-WALL-EXTR"]'):
@@ -128,8 +138,8 @@ def test_work_dxf_wall_corners_clean():
 
 def test_no_dangling_partitions():
     import json, os
-    p = os.path.join(os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job")), "model.json")
-    if os.path.exists(p):
+    p = job_file("model.json")
+    if p:
         assert json.load(open(p, encoding="utf-8")).get("dangling_wall_int", []) == []
 
 
@@ -142,14 +152,16 @@ def test_layers_suggest_and_apply():
     m = L.suggest(client)
     assert m["A-WALL-EXTR"] == "WALL-EXT" and m["A-WALL-INTR"] == "WALL-INT" and m["A-DOOR-EXTR"] == "DOOR"
     assert m["A-ANNO-DIMS"] == "DIM" and m["A-FURN"] is None
-    p = os.path.join(os.environ.get("PLAN2CAD_JOB", os.path.join(os.path.dirname(__file__), "..", "job")), "work.dxf")
-    if not os.path.exists(p):
+    p = job_file("work.dxf")
+    if not p:
         return
     out = os.path.join(tempfile.mkdtemp(), "final.dxf")
     b, a = L.apply(p, client, m, out)
     assert sum(b.values()) == sum(a.values())
     d = ezdxf.readfile(out)
-    assert all(e.dxf.layer == "0" for e in d.blocks["WC"])
+    for b in d.blocks:   # fixture blocks, when the floor has them (after stage 0 it has none)
+        if not b.name.startswith("*"):
+            assert all(e.dxf.layer == "0" for e in b), b.name
     assert "A-WALL-EXTR" not in d.layers and "WALL-EXT" in d.layers
 
 
@@ -777,33 +789,35 @@ def test_tool_state_is_what_the_page_shows():
     """engine/tool_state.py — the check before every chat line: "ממתין לאישורך" only when "מאשר" is open in the tool.
     The work is a job and a floor per plan the client marked; the floor on screen is the first one that is not finished."""
     import json, re, subprocess, tempfile, tool_state as T, previews
+    _view = T.view   # this test covers the step-by-step tool (autopilot off); autopilot has its own tests in test_tool_state.py
+    view0 = lambda j, *a, **k: _view({"autopilot": False, **j}, *a, **k)
     V = [[0, 0], [1240, 0], [1240, 520], [0, 520]]
     plan = lambda n: {"id": f"p{n}", "kind": "plan", "name": f"קומה {n}", "page": 1, "px": [0, 0, 10, 10], "n": n}
     SEC = {"id": "s1", "kind": "section", "name": "חתך A-A", "page": 1, "px": [0, 0, 10, 10]}
     sheet = lambda items, **kw: {"status": "ready", "rev": 1, "pages": [{"n": 1, "w": 100, "h": 100}], "items": items, "selected": None, **kw}
     SRC = {"assetId": "a", "name": "sheet.pdf", "sentAt": "2026-12-09T12:00:00Z"}
     # step 1 — the file, then the plans found in it
-    r = T.view({"step": "upload"}); assert r["verdict"] == "waiting_client" and not r["approve_open"]          # no file: the tool waits for one
-    r = T.view({"step": "upload", "source": SRC}); assert r["verdict"] == "busy" and r["stage"] == "sheet"      # a file, not read yet
-    r = T.view({"step": "upload", "source": {**SRC, "sentAt": None}})
+    r = view0({"step": "upload"}); assert r["verdict"] == "waiting_client" and not r["approve_open"]          # no file: the tool waits for one
+    r = view0({"step": "upload", "source": SRC}); assert r["verdict"] == "busy" and r["stage"] == "sheet"      # a file, not read yet
+    r = view0({"step": "upload", "source": {**SRC, "sentAt": None}})
     assert r["verdict"] == "waiting_client" and r["shows"] == "הקובץ הועלה" and not r["approve_open"] and "sentAt" in r["fix"]   # Claude was never told: the tool waits for "שלח ל-Claude"
-    r = T.view({"source": SRC, "sheet": sheet([plan(1), plan(2), SEC])})
+    r = view0({"source": SRC, "sheet": sheet([plan(1), plan(2), SEC])})
     assert r["approve_open"] and r["verdict"] == "waiting_approval" and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"   # the client marks what to draw
-    r = T.view({"source": SRC, "sheet": sheet([plan(1)])}); assert r["approve_open"] and r["shows"] == "בקובץ נמצאה תוכנית אחת"
-    r = T.view({"source": SRC, "sheet": sheet([SEC])}); assert not r["approve_open"] and r["verdict"] == "waiting_client"   # a section only: another file
+    r = view0({"source": SRC, "sheet": sheet([plan(1)])}); assert r["approve_open"] and r["shows"] == "בקובץ נמצאה תוכנית אחת"
+    r = view0({"source": SRC, "sheet": sheet([SEC])}); assert not r["approve_open"] and r["verdict"] == "waiting_client"   # a section only: another file
     bad = lambda n: {**plan(n), "unreadable": True}   # no written dimension can be read: shown, never a floor
-    r = T.view({"source": SRC, "sheet": sheet([plan(1), bad(2)])}); assert r["approve_open"] and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"
-    r = T.view({"source": SRC, "sheet": sheet([bad(1), bad(2), SEC])})
+    r = view0({"source": SRC, "sheet": sheet([plan(1), bad(2)])}); assert r["approve_open"] and r["shows"] == "בגיליון נמצאו 2 תוכניות. מה לשרטט?"
+    r = view0({"source": SRC, "sheet": sheet([bad(1), bad(2), SEC])})
     assert not r["approve_open"] and r["verdict"] == "waiting_client" and r["shows"] == "המידות בקובץ לא קריאות — העלה סריקה איכותית יותר"
-    r = T.view({"step": "draw", "source": SRC, "sheet": sheet([plan(1), bad(2), plan(3)], status="confirmed", selected=["p1", "p2", "p3"])}, {"p1": {"step": "draw", "outline": {"vertices": V, "status": "final"}}},
+    r = view0({"step": "draw", "source": SRC, "sheet": sheet([plan(1), bad(2), plan(3)], status="confirmed", selected=["p1", "p2", "p3"])}, {"p1": {"step": "draw", "outline": {"vertices": V, "status": "final"}}},
                {"p1": {k: {"status": "approved"} for k, _ in T.ROLES}})
     assert r["floor"] == "p3", r                                                                               # an unreadable plan is skipped even if it was marked by hand
-    r = T.view({"step": "upload", "source": SRC, "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])})
+    r = view0({"step": "upload", "source": SRC, "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])})
     assert r["verdict"] == "inconsistent" and "job.step" in r["fix"]                                            # confirmed, the step never moved
-    assert T.view({"step": "trace", "source": SRC})["step"] == "upload"                                         # a step this version does not know
+    assert view0({"step": "trace", "source": SRC})["step"] == "upload"                                         # a step this version does not know
     # step 2 — stage 0 of the floor on screen
     job = {"step": "draw", "source": SRC, "sheet": sheet([plan(1), plan(2), plan(3)], status="confirmed", selected=["p1", "p3"])}
-    view = lambda floor=None, stages=None: T.view(job, {} if floor is None else {"p1": floor}, {"p1": stages or {}})
+    view = lambda floor=None, stages=None: view0(job, {} if floor is None else {"p1": floor}, {"p1": stages or {}})
     r = view(); assert r["verdict"] == "busy" and (r["floor"], r["stage"]) == ("p1", "outline") and "floors/p1" in r["fix"]   # no document of the floor yet
     r = view({"step": "trace"}); assert r["verdict"] == "busy" and r["shows"] == "מנתח את התמונה…"
     r = view({"step": "trace", "outline": {"vertices": V, "status": "updated"}}); assert r["approve_open"] and r["verdict"] == "waiting_approval"
@@ -842,15 +856,15 @@ def test_tool_state_is_what_the_page_shows():
     assert (r["stage"], r["verdict"], r["shows"]) == ("outline", "waiting_client", T.HELD_FIX) and "floors/p1.outline.fixed.sentAt" in r["fix"], r
     r = view({"step": "trace", "outline": {"vertices": V, "status": "self_fixed", "fixed": {**UP, "sentAt": "x"}}})
     assert r["verdict"] == "busy" and r["shows"] == "קורא את הקונטור מהקובץ שערכת…", r
-    r = T.view(job, {"p1": FIN, "p3": {"step": "trace"}}, {"p1": {**ALL, "sections": {"status": "self_fixed", "fixed": UP}}})
+    r = view0(job, {"p1": FIN, "p3": {"step": "trace"}}, {"p1": {**ALL, "sections": {"status": "self_fixed", "fixed": UP}}})
     assert (r["floor"], r["stage"], r["verdict"]) == ("p1", "sections", "waiting_client"), r                    # the file that closed a floor waits while the next floor already shows
-    r = T.view(job, {"p1": FIN}, {"p1": ALL}); assert (r["floor"], r["stage"], r["verdict"]) == ("p3", "outline", "busy")
-    r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": {"wall_ext": {"status": "ready"}}}); assert r["floor"] == "p3" and r["approve_open"]
-    r = T.view(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": ALL})
+    r = view0(job, {"p1": FIN}, {"p1": ALL}); assert (r["floor"], r["stage"], r["verdict"]) == ("p3", "outline", "busy")
+    r = view0(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": {"wall_ext": {"status": "ready"}}}); assert r["floor"] == "p3" and r["approve_open"]
+    r = view0(job, {"p1": FIN, "p3": FIN}, {"p1": ALL, "p3": ALL})
     assert r["stage"] == "all_approved" and r["approve_open"] and r["verdict"] == "waiting_approval"            # "מאשר" moves on to the layers
-    r = T.view({**job, "step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done" and r["shows"] == "העבודה הסתיימה — הקבצים מוכנים"
-    r = T.view({"step": "layers", "layersStatus": "applied", "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])}); assert r["shows"] == "העבודה הסתיימה — הקובץ מוכן"
-    r = T.view({**job, "step": "draw", "sheet": None}); assert r["verdict"] == "inconsistent"                   # the drawing step with no marked plan
+    r = view0({**job, "step": "layers", "layersStatus": "applied"}); assert r["verdict"] == "done" and r["shows"] == "העבודה הסתיימה — הקבצים מוכנים"
+    r = view0({"step": "layers", "layersStatus": "applied", "sheet": sheet([plan(1)], status="confirmed", selected=["p1"])}); assert r["shows"] == "העבודה הסתיימה — הקובץ מוכן"
+    r = view0({**job, "step": "draw", "sheet": None}); assert r["verdict"] == "inconsistent"                   # the drawing step with no marked plan
     # the same categories, labels, order and texts as the page and the previews
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
     assert re.findall(r'\{key:"(\w+)",label:"([^"]+)",stage:"s\d"', html) == T.ROLES
@@ -860,7 +874,7 @@ def test_tool_state_is_what_the_page_shows():
     # the read-back directory as the session saves it (a document per file, a folder per floor), and the exit codes
     d = tempfile.mkdtemp(); fd = os.path.join(d, "plan2cad", "job", "floors"); sd = os.path.join(fd, "p1", "stages"); os.makedirs(sd)
     put = lambda path, doc: json.dump(doc, open(path, "w", encoding="utf-8"), ensure_ascii=False)
-    put(os.path.join(d, "plan2cad", "job.json"), {**job, "id": "J"}); put(os.path.join(fd, "p1.json"), FIN)
+    put(os.path.join(d, "plan2cad", "job.json"), {**job, "id": "J", "autopilot": False}); put(os.path.join(fd, "p1.json"), FIN)
     put(os.path.join(sd, "wall_ext.json"), {"status": "approved"}); put(os.path.join(sd, "slab.json"), {"status": "working"})
     script = os.path.join(os.path.dirname(os.path.abspath(T.__file__)), "tool_state.py")
     run = lambda *a, src=d: subprocess.run([sys.executable, script, src, *a], capture_output=True, text=True, encoding="utf-8")
@@ -873,7 +887,7 @@ def test_tool_state_is_what_the_page_shows():
     for k, _ in T.ROLES:
         put(os.path.join(sd, k + ".json"), {"status": "approved"})
     r = run(); assert r.returncode == 1 and "floor=p3 stage=outline" in r.stdout, r.stdout                      # the next floor has not started
-    one = os.path.join(d, "state.json"); put(one, {"job": job, "floors": {"p1": FIN}, "stages": {"p1": {"wall_ext": {"status": "ready"}}}})
+    one = os.path.join(d, "state.json"); put(one, {"job": {**job, "autopilot": False}, "floors": {"p1": FIN}, "stages": {"p1": {"wall_ext": {"status": "ready"}}}})
     r = run("--json", src=one); assert json.loads(r.stdout)["approve_open"] and r.returncode == 0, r.stdout     # the one-file form
     r = run(src=tempfile.mkdtemp()); assert r.returncode == 1 and "אין plan2cad/job" in r.stdout, r.stdout      # an empty read-back is not a state
 
@@ -1029,10 +1043,199 @@ def test_stage_status_for_chat_written_by_script():
     assert OS.write(ex, dr, "J", prev=prev)["outline"]["chat"] is None          # a later revision does not keep the chat line
 
 
+def _two_rooms(tmp, segs, total=620, rooms_=None, X=None):
+    """two rooms inside 20-walls, 2 cm / px, y up; H = the chain under the rooms, T = the overall dimension"""
+    import json, rooms
+    corr = {"pairs": [[[0, 0], [0, 100]], [[100, 0], [50, 100]], [[100, 100], [50, 50]], [[0, 100], [0, 50]]]}
+    px = lambda x: x / 2; py = lambda y: 100 - y / 2
+    X = X or {"o0": 0, "i0": 20, "a": 320, "b": 330, "i1": 600, "o1": 620}
+    Y = {"bot_o": 0, "bot_i": 20, "top_i": 380, "top_o": 400}
+    d = {"lines": {"x": {k: [px(v), 50] for k, v in X.items()}, "y": {k: [py(v), 50] for k, v in Y.items()}},
+         "chains": [{"id": "H", "axis": "x", "at_px": 0, "segs": segs}, {"id": "T", "axis": "x", "at_px": 0, "segs": [{"from": "o0", "to": "o1", "v": total}]},
+                    {"id": "V", "axis": "y", "at_px": 0, "segs": [{"from": "bot_o", "to": "top_o", "v": 400}]}],
+         "rooms": rooms_ or [{"id": "A", "name": "a", "x": ["i0", "a"], "y": ["bot_i", "top_i"]}, {"id": "B", "name": "b", "x": ["b", "i1"], "y": ["bot_i", "top_i"]}],
+         "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
+    cp, kp = os.path.join(tmp, "chains.json"), os.path.join(tmp, "corr.json")
+    json.dump(d, open(cp, "w", encoding="utf-8"), ensure_ascii=False); json.dump(corr, open(kp, "w"))
+    return cp, kp
+
+
+def test_deskew_straightens_a_skewed_scan():
+    """a permit sheet scanned 0.9° off: the floor's crop is turned straight (background and drawing agree); a straight scan
+    and a 90° plan are left as they are"""
+    from PIL import Image, ImageDraw
+    import sheet
+    im = Image.new("RGB", (2400, 1600), "white"); d = ImageDraw.Draw(im)
+    for r in [(200, 200, 2200, 1400), (230, 230, 2170, 1370)]:
+        d.rectangle(r, outline="black", width=6)
+    d.line([(1000, 230), (1000, 1370)], fill="black", width=5); d.line([(230, 800), (1000, 800)], fill="black", width=5)
+    for deg in (0.9, -1.5):
+        r = im.rotate(deg, expand=True, fillcolor="white", resample=Image.BICUBIC)
+        out, t = sheet.deskew(r)
+        assert abs(t + deg) < 0.15 and abs(sheet.skew_angle(out)) < 0.15, (deg, t)
+    assert sheet.deskew(im)[1] == 0 and sheet.deskew(im.rotate(90, expand=True))[1] == 0
+
+
+def test_opening_crops_show_the_model_wall_and_a_whole_door():
+    """the crop of an exterior wall reaches a whole door leaf + arc past the wall (not 45 px); the check image draws the
+    MODEL's exterior wall (red) under the openings, so a model wall off the photo's wall shows"""
+    import json, shutil, tempfile, numpy as np, read_plan as R
+    from PIL import Image
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    j = tempfile.mkdtemp(); R.prep(os.path.join(ex, "source_rot.jpg"), j, 0)
+    for f in ("corr.json", "rooms.json"):
+        shutil.copy(os.path.join(ex, f), j)
+    H = R._H(j); p = R._tf(H, [[0, 0], [100, 0]]); door_px = math.dist(*p)   # a 100 cm door, in work.jpg px
+    assert R.edge_pad_px(j) >= door_px and R.edge_pad_px(j, 10) >= 45
+    R.edges(j)
+    json.dump([{"edge": 4, "type": "window", "s": 360, "e": 444}], open(os.path.join(j, "openings_cm.json"), "w"))
+    R.openings_check(j)
+    a = np.asarray(Image.open(os.path.join(j, "crops", "open_4.png")).convert("RGB")).astype(int)
+    red = (a[..., 0] > 200) & (a[..., 1] < 60) & (a[..., 2] < 60)
+    assert red.sum() > 200, red.sum()
+
+
+def test_exterior_sliding_door():
+    """an exterior sliding door has its own symbol (jambs + two panels in the wall, A-DOOR-EXTR, category door_ext);
+    it is not turned into a window however wide it is"""
+    import json, shutil, tempfile, ezdxf, read_plan as R, skeleton_stage as K
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    j = tempfile.mkdtemp()
+    for f in ("corr.json", "rooms.json"):
+        shutil.copy(os.path.join(ex, f), j)
+    V = json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8"))["vertices"]; H = R._H(j)
+    a, b = V[3], V[4]
+    json.dump([{"edge": 3, "a": a, "b": b, "len": abs(a[0] - b[0]), "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w"))
+    px = lambda s: R._tf(H, [[a[0] - s, a[1]]])[0]
+    json.dump([{"edge": 3, "type": "slide", "a_px": px(200), "b_px": px(440), "width_cm": 240}], open(os.path.join(j, "openings.json"), "w"))
+    res = R.openings_cm(j)
+    assert res[0]["type"] == "slide" and res[0]["width"] == 240
+    out = json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
+    m = K.run(out, d, "t", openings=res)
+    assert m["counts"]["doors_ext"] == 1 and m["counts"]["windows"] == 0 and len(m["categories"]["door_ext"]) == 4
+    msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
+    assert len(msp.query('LINE[layer=="A-DOOR-EXTR"]')) == 4 and not msp.query('ARC[layer=="A-DOOR-EXTR"]') and not msp.query('*[layer=="A-GLAZ"]')
+
+
+def test_touched_approved_category_is_told():
+    """a run that changes the geometry of a category already approved lists it ("touched") and writes its note — never its
+    status; the walls a reading cuts into are its own drawing"""
+    import json, shutil, tempfile, stage_run
+    R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
+    ops = json.load(open(os.path.join(R_, "openings_truth.json")))["openings"]
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    r = stage_run.main([d, "window", "c1", "--job-id=t"])
+    assert r["touched"] == {}                                              # first drawing of the openings: the wall cuts are its own
+    r = stage_run.main([d, "door_ext", "c2", "--job-id=t"]); assert r["touched"] == {}   # nothing changed
+    w = next(i for i, o in enumerate(ops) if o["type"] == "window"); ops[w] = {**ops[w], "s": ops[w]["s"] + 15, "e": ops[w]["e"] + 15}
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    r = stage_run.main([d, "door_ext", "c3", "--job-id=t"])            # the door fix moved a window (approved before it)
+    assert list(r["touched"]) == ["window"] and "status" not in r["stages"]["window"], r["stages"]["window"]
+    assert r["stages"]["window"]["note"] == r["touched"]["window"] and "דלתות חוץ" in r["touched"]["window"]
+    r = stage_run.main([d, "door_ext", "c4", "--job-id=t", "--approved=wall_ext"]); assert r["touched"] == {}
+
+
+def test_derived_value_is_never_a_dimension():
+    """a value that is not written (a wall thickness from the image, a split of a written value) is never drawn as a
+    DIMENSION and never wins over a written one: 288 is written, the split 146 | 7 | 137 (290) is derived"""
+    import json, tempfile, ezdxf, rooms, skeleton_stage as K, read_plan as R
+    tmp = tempfile.mkdtemp()
+    X = {"o0": 0, "i0": 20, "a": 166, "b": 173, "i1": 308, "o1": 328}
+    segs = [{"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "i1", "v": 288},
+            {"from": "i0", "to": "a", "v": 146, "derived": True, "note": "פיצול של 288"},
+            {"from": "a", "to": "b", "v": 7, "derived": True, "note": "עובי מהתמונה"},
+            {"from": "b", "to": "i1", "v": 137, "derived": True, "note": "פיצול של 288"}, {"from": "i1", "to": "o1", "v": 20}]
+    cp, kp = _two_rooms(tmp, segs, 328, X=X)
+    out = rooms.run(cp, kp)
+    assert abs(out["lines"]["i1"] - out["lines"]["i0"] - 288) < 1, out["lines"]       # the written value holds
+    assert not out["questions"], out["questions"]                                       # a derived value is never asked about
+    assert sum(1 for c in out["chains"] for s in c["segs"] if s.get("derived")) == 3
+    d = tempfile.mkdtemp(); m = K.run(out, d, "t")
+    dims = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace().query('DIMENSION[layer=="A-ANNO-DIMS"]')
+    assert len(dims) == 5                                                               # 20, 288, 20, T 328, V 400
+    assert round(min(abs(e.get_measurement()) for e in dims)) == 20 and not any(round(abs(e.get_measurement())) in (7, 146, 137) for e in dims)
+    E, _ = R.check({**json.load(open(cp, encoding="utf-8")), "chains": [{"id": "Q", "axis": "x", "at_px": 0, "segs": [{"from": "o0", "to": "i0", "v": 20, "derived": True}]}]})
+    assert any("derived value needs a note" in e for e in E)
+
+
+def test_only_written_text_goes_into_the_dxf():
+    """a room name taken from a symbol (רחצה by the bath) is not written on the plan: shown in the tool, never in the DXF"""
+    import tempfile, ezdxf, rooms, skeleton_stage as K
+    tmp = tempfile.mkdtemp()
+    segs = [{"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "a", "v": 300}, {"from": "a", "to": "b", "v": 10},
+            {"from": "b", "to": "i1", "v": 270}, {"from": "i1", "to": "o1", "v": 20}]
+    rm = [{"id": "A", "name": "סלון", "x": ["i0", "a"], "y": ["bot_i", "top_i"]},
+          {"id": "B", "name": "רחצה", "written": False, "x": ["b", "i1"], "y": ["bot_i", "top_i"]}]
+    out = rooms.run(*_two_rooms(tmp, segs, rooms_=rm))
+    assert next(r for r in out["rooms"] if r["id"] == "B")["written"] is False
+    d = tempfile.mkdtemp(); K.run(out, d, "t", hebmode="unicode")
+    T = [e.dxf.text for e in ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace().query('TEXT[layer=="A-ANNO-TEXT"]')]
+    assert len(T) == 1 and "רחצה" not in "".join(T), T
+
+
+def test_total_against_chain_question_says_which():
+    """a written overall dimension that differs from the sum of the chain under it (1264 against 1242): the question names
+    both chains and values and has two options — the written value / the chain's sum; each answer closes it"""
+    import tempfile, rooms
+    tmp = tempfile.mkdtemp()
+    X = {"o0": 0, "i0": 20, "a": 620, "b": 630, "i1": 1222, "o1": 1242}
+    segs = [{"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "a", "v": 600}, {"from": "a", "to": "b", "v": 10},
+            {"from": "b", "to": "i1", "v": 592}, {"from": "i1", "to": "o1", "v": 20}]
+    cp, kp = _two_rooms(tmp, segs, 1264, X=X)
+    q = rooms.run(cp, kp)["questions"]
+    assert len(q) == 1 and q[0]["kind"] == "total" and q[0]["key"] == "T:0", q
+    assert "1264" in q[0]["text"] and "1242" in q[0]["text"] and "H" in q[0]["text"] and "T" in q[0]["text"]
+    assert [o["v"] for o in q[0]["options"]] == ["T:0=1264", "T:0=1242"] and q[0]["default"] == "T:0=1264"
+    for v, L in ((1264, 1264), (1242, 1242)):
+        o = rooms.run(cp, kp, {"vals": {"T:0": v}})
+        assert not [x for x in o["questions"] if x["kind"] == "total"] and abs(o["vertices"][1][0] - L) < 1, (v, o["vertices"])
+
+
+def test_autopilot_assumes_instead_of_asking():
+    """--assume: a stage-0 question gets its default answer, is solved with, and stays as an assumption (the outline is
+    ready, not waiting for an answer); a category's --clarify is drawn as the most likely reading and said as "הנחה: …" """
+    import json, shutil, tempfile, outline_stage as OS, read_plan as R, stage_run, tool_state as T
+    from PIL import Image
+    j = tempfile.mkdtemp()
+    X = {"o0": 0, "i0": 20, "a": 620, "b": 630, "i1": 1222, "o1": 1242}
+    segs = [{"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "a", "v": 600}, {"from": "a", "to": "b", "v": 10},
+            {"from": "b", "to": "i1", "v": 592}, {"from": "i1", "to": "o1", "v": 20}]
+    _two_rooms(j, segs, 1264, X=X); Image.new("RGB", (700, 300), "white").save(os.path.join(j, "work.jpg"))
+    R.solve(j)
+    assert json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8"))["questions"]
+    o = OS.write(os.path.join(j, "rooms.json"), os.path.join(j, "draw"), "J")["outline"]
+    assert T.outline_blockers(o) == "בחר תשובה בשאלות"                      # without --assume: waits for the client
+    p = OS.write(os.path.join(j, "rooms.json"), os.path.join(j, "draw"), "J", assumed=True)
+    o = p["outline"]
+    q = [x for x in o["questions"] if x.get("assumed")]
+    assert q and q[0]["answer"] == "T:0=1264" and o["answers"]["T:0"] == "T:0=1264" and not T.outline_blockers(o)
+    assert o["status"] == "updated" and abs(o["vertices"][1][0] - 1264) < 1          # drawn by the assumption
+    assert OS.write(os.path.join(j, "rooms.json"), os.path.join(j, "draw"), "J", assumed=True, approve=True)["outline"]["status"] == "final"
+    # a category: the question becomes an assumption, the stage is ready
+    R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
+    json.dump(json.load(open(os.path.join(R_, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    r = stage_run.main([d, "window", "c1", "--job-id=t", "--clarify=החלון בחדר השינה שורטט ברוחב 120", "--assume"])
+    st = r["stages"]["window"]
+    assert st["status"] == "ready" and st["note"].startswith("הנחה: החלון") and st["chat"] is None and r["assumptions"]
+
+
+def test_stage0_note_is_for_the_client():
+    """outline.note (shown on stage 0) is Hebrew and only what the client checks: the reader's own warnings stay out"""
+    import outline_stage as OS
+    n = OS.client_note(["lines with no written dimension (placed from the image only): oL, iR", "chain H:1: 'to' line is not after 'from'"])
+    assert n.startswith("2 קווי קיר") and not any("a" <= c.lower() <= "z" for c in n), n
+    assert OS.client_note([]) == ""
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
               test_sheet_pages_reading_and_crop, test_preview_keeps_the_ring_open_beside_other_wall_pieces,
-              test_stage_status_for_chat_written_by_script]:
+              test_stage_status_for_chat_written_by_script, test_deskew_straightens_a_skewed_scan,
+              test_opening_crops_show_the_model_wall_and_a_whole_door, test_exterior_sliding_door, test_touched_approved_category_is_told,
+              test_derived_value_is_never_a_dimension, test_only_written_text_goes_into_the_dxf, test_total_against_chain_question_says_which,
+              test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client]:
         t()
         print("ok", t.__name__)

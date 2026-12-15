@@ -3,7 +3,7 @@ and the complete update of the floor's outline as a file. The tool opens "מאש
 HERE and never typed by hand: send the file to the store as it is: upload it as an asset and write {patch:{asset}} on the floor document — the tool page writes it (SKILL.md, "עדכון דרך נכס").
 
 usage: python outline_stage.py write <rooms.json | outline.json> <out_dir> [job_id]
-                                     [--prev=<floor.json | outline.json>] [--approve] [--note=TEXT] [--chat-summary=TEXT]
+                                     [--prev=<floor.json | outline.json>] [--approve] [--assume] [--note=TEXT] [--chat-summary=TEXT]
                                      [--out=<floor folder>/out/<cmd_id>.json] [--result=TEXT]
        python outline_stage.py read  <work.dxf> <model.json> [--prev=...] [--out=...] [--result=TEXT]
        python outline_stage.py chat-begin --chat-summary=TEXT --out=<floor folder>/out/<cmd_id>.json
@@ -16,6 +16,13 @@ write -> work.dxf + model.json + the update of the floor document: {"outline": {
          --approve (the client asked to approve with changes): status "final" and step "draw" when the outline closes
          and every question is answered — the page's own rule; otherwise "updated" and the tool shows what is missing.
          --chat-summary: what was agreed in the chat, one line — the tool shows "סוכם בשיחה: …" on this outline.
+         --assume (autopilot): a question does not stop the work. Every question the client has not answered gets its
+         default (q.default, else its first option) — a dimension answer is solved with at once (read_plan.solve in the
+         floor folder, when rooms.json sits there beside chains.json and work.jpg) — and stays in outline.questions with
+         "assumed": true and "answer": <the option>; the answer is in outline.answers, so the outline is ready for approval
+         (status "updated"; with --approve, "final") and the notes screen shows each assumption.
+         outline.note: what the client must check on stage 0, in Hebrew (the reader's warnings that concern the client);
+         --note replaces it.
          The update is saved as <out_dir>/outline_update.json and, with --out, as <out>/<cmd_id>.job.json, named in
          the result file as "job_file".
 read  -> prints the closed A-FLOR-OTLN polyline + section lines (cm) of the file the client saved;
@@ -62,6 +69,23 @@ def prev_outline(path):
     return d.get("outline") or {}
 
 
+NOTE_MAX = 100
+
+
+def client_note(warnings):
+    """outline.note — shown to the client on stage 0: only what they must check on the drawing, in Hebrew, at most NOTE_MAX
+    characters. The reader's own warnings (a line drawn the wrong way, a note to mark as derived) are not the client's."""
+    items = []
+    for w in warnings or []:
+        if "no written dimension" in w:
+            n = len([x for x in w.split(":", 1)[-1].split(",") if x.strip()])
+            items.append(f"{n} קווי קיר בלי מידה כתובה — מוקמו לפי התמונה, בדוק אותם" if n > 1 else "קו קיר בלי מידה כתובה — מוקם לפי התמונה, בדוק אותו")
+        elif not any("a" <= ch.lower() <= "z" for ch in w):
+            items.append(w)   # already said in Hebrew
+    import stage_run
+    return stage_run.short_note(items, NOTE_MAX)
+
+
 def update(solved, prev=None, status="updated", note=None, chat_summary=None):
     """the complete outline after Claude computed it again"""
     prev = prev or {}
@@ -69,7 +93,7 @@ def update(solved, prev=None, status="updated", note=None, chat_summary=None):
     for k in SOLVED:
         if k in solved:
             o[k] = solved[k]
-    o["note"] = note if note is not None else "; ".join(solved.get("warnings") or [])
+    o["note"] = note if note is not None else client_note(solved.get("warnings"))
     o["rev"] = int(prev.get("rev") or 0) + 1
     o["status"] = status
     o["chat"] = chat("summarized", summary=chat_summary) if chat_summary else None
@@ -139,10 +163,47 @@ def chat_begin(summary, out, result=None):
     return patch
 
 
-def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=None, out=None, result=None, chat_summary=None):
+def default_answer(q):
+    return q.get("default") or ((q.get("options") or [{}])[0].get("v"))
+
+
+def assume(o, outline_path, prev=None, rounds=3):
+    """autopilot: every question the client has not answered gets its default answer. A dimension answer ("<chain>:<i>=<cm>")
+    is solved with at once when the outline is a floor's rooms.json (chains.json and work.jpg beside it), so the drawing
+    follows the assumption. -> (the outline with every question marked "assumed": true and "answer", {key: answer})"""
+    import read_plan
+    po = prev_outline(prev)
+    done = {**(po.get("answers") or {}), **{k: v for k, v in (po.get("choice") or {}).items() if v is not None}}
+    job = Path(outline_path).parent
+    can_solve = (job / "chains.json").exists() and (job / "work.jpg").exists() and Path(outline_path).name == "rooms.json"
+    got, asked = {}, {}
+    for _ in range(rounds):
+        new = [q for q in o.get("questions") or [] if q.get("key") not in done and q.get("key") not in got and default_answer(q) is not None]
+        if not new:
+            break
+        for q in new:
+            got[q["key"]] = default_answer(q); asked[q["key"]] = q
+        dims = [v for v in got.values() if isinstance(v, str) and "=" in v and ":" in v.split("=")[0]]
+        if not (dims and can_solve):
+            break
+        ans = read_plan.answers_from({"outline": {**po, "answers": {**(po.get("answers") or {}), **got}}})
+        json.dump(ans, open(job / "answers.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        o = read_plan.solve(str(job), ans)
+    keep = [q for q in o.get("questions") or [] if q.get("key") not in got]
+    o = dict(o)
+    o["questions"] = keep + [{**q, "assumed": True, "answer": got[k]} for k, q in asked.items()]
+    return o, got
+
+
+def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=None, out=None, result=None, chat_summary=None, assumed=False):
     import cad
     o = json.load(open(outline_path, encoding="utf-8")); od = Path(od); od.mkdir(parents=True, exist_ok=True)
+    got = {}
+    if assumed:
+        o, got = assume(o, outline_path, prev)
     upd = update(o, prev_outline(prev), note=note, chat_summary=chat_summary)
+    if got:
+        upd["answers"] = {**(upd.get("answers") or {}), **got}
     patch = job_patch(upd, approve)
     doc = cad.new_doc(job_id); msp = doc.modelspace()
     e = cad.add_closed(msp, upd["vertices"], "A-FLOR-OTLN")
@@ -158,6 +219,8 @@ def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=No
     jf = merge_out(out, patch, od / "work.dxf", result)["job_file"] if out else od / "outline_update.json"
     print("work.dxf", e.dxf.handle, len(secs), "sections")
     print("OUTLINE", f"status={upd['status']}", f"rev={upd['rev']}", f"step={patch.get('step', '-')}", "job_file", jf)
+    for k, v in got.items():
+        print("ASSUMED", k, v)
     return patch
 
 
@@ -196,7 +259,7 @@ def main(argv):
         print(__doc__); return 64
     if pos[0] == "write":
         write(pos[1], pos[2], pos[3] if len(pos) > 3 else "plan2cad", prev=s("prev"), approve=bool(opt.get("approve")),
-              note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"))
+              note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"), assumed=bool(opt.get("assume")))
     else:
         read(pos[1], pos[2], prev=s("prev"), out=s("out"), result=s("result"))
     return 0

@@ -42,3 +42,83 @@ def test_error_of_an_older_asset_is_not_this_one():
 def test_pending_patch_on_a_floor():
     code, r = run(JOB, {"p1": {"n": 1, "patch": {"asset": "j3"}}})
     assert code == 1 and r["verdict"] == "busy" and "floors/p1" in r["fix"]
+
+
+# ---- 1.2.0: the autopilot run and the notes step ----
+KEYS = ["wall_ext", "slab", "column", "window", "door_ext", "wall_view", "wall_int", "door_int", "stairs", "sanitary", "furniture",
+        "kitchen", "dims", "text", "sections"]
+PLAN = {"id": "p1", "kind": "plan", "name": "קרקע", "page": 1, "px": [0, 0, 9, 9]}
+DRAW = {"step": "draw", "source": JOB["source"], "sheet": {"status": "confirmed", "rev": 1, "items": [PLAN], "selected": ["p1"]}}
+FINAL = {"n": 1, "step": "draw", "outline": {"status": "final", "vertices": [[0, 0], [100, 0], [100, 100], [0, 100]]}}
+
+
+def auto(n, **more):
+    s = {k: {"status": "auto_done"} for k in KEYS[:n]}
+    s.update(more)
+    return s
+
+
+def run3(job, floors, stages):
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "state.json")
+        json.dump({"job": job, "floors": floors, "stages": stages}, open(f, "w", encoding="utf-8"), ensure_ascii=False)
+        p = subprocess.run([sys.executable, TS, f, "--json"], capture_output=True, text=True, encoding="utf-8")
+        return p.returncode, json.loads(p.stdout)
+
+
+def test_autopilot_working_is_busy():
+    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "working"})})
+    assert code == 1 and r["verdict"] == "busy" and r["shows"] == "משרטט" and r["stage"] == "window"
+
+
+def test_autopilot_ready_stage_is_claudes():
+    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "ready"})})
+    assert code == 1 and r["verdict"] == "busy" and not r["approve_open"] and "auto_done" in r["fix"]
+
+
+def test_autopilot_off_ready_waits_for_approval():
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": FINAL}, {"p1": auto(3, window={"status": "ready"})})
+    assert code == 0 and r["verdict"] == "waiting_approval" and r["shows"] == "מחכה לאישורך"
+
+
+def test_autopilot_outline_ready_is_claudes():
+    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": {"status": "updated", "vertices": FINAL["outline"]["vertices"]}}}, {})
+    assert code == 1 and r["verdict"] == "busy" and "--approve" in r["fix"]
+
+
+def test_autopilot_all_drawn_moves_to_notes():
+    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(15)})
+    assert code == 1 and r["verdict"] == "busy" and "step='notes'" in r["fix"]
+
+
+def test_notes_none_waits_for_approval():
+    code, r = run3({**DRAW, "step": "notes"}, {"p1": FINAL}, {"p1": auto(15)})
+    assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"] and r["shows"] == "מחכה לאישורך"
+
+
+def test_notes_with_a_note_waits_for_the_client():
+    code, r = run3({**DRAW, "step": "notes"}, {"p1": FINAL}, {"p1": auto(15, dims={"status": "auto_done", "clientNote": {"text": "x"}})})
+    assert code == 0 and r["verdict"] == "waiting_client" and r["shows"] == "מחכה להערותיך" and r["stage"] == "dims" and not r["approve_open"]
+
+
+def test_notes_outline_note():
+    fl = {**FINAL, "outline": {**FINAL["outline"], "clientNote": {"text": "x"}}}
+    code, r = run3({**DRAW, "step": "notes"}, {"p1": fl}, {"p1": auto(15)})
+    assert r["verdict"] == "waiting_client" and r["stage"] == "outline"
+
+
+def test_notes_fixing_is_busy():
+    code, r = run3({**DRAW, "step": "notes"}, {"p1": FINAL}, {"p1": auto(15, window={"status": "fixing", "clientNote": {"text": "x"}})})
+    assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן" and "fixedAt" in r["fix"] and "p1/window" in r["fix"]
+
+
+if __name__ == "__main__":
+    tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    bad = 0
+    for k, t in tests:
+        try:
+            t(); print("ok  ", k)
+        except AssertionError as e:
+            bad += 1; print("FAIL", k, e)
+    print(f"{len(tests) - bad} of {len(tests)} passed")
+    sys.exit(1 if bad else 0)

@@ -16,7 +16,7 @@ const T0 = Date.UTC(2026, 11, 9, 12, 0, 0), ago = s => new Date(T0 - s * 1000).t
 
 // the store: one job, a floor per marked plan, 15 categories per floor
 const V = [[0, 0], [1240, 0], [1240, 520], [1050, 710], [600, 712], [560, 980], [0, 980]];
-const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "upload"};
+const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "upload", autopilot: false};   // the switch off: a stop after every stage (the autopilot runs are their own scenarios)
 const SRC = {assetId: "a0", name: "sheet_A1.pdf", type: "application/pdf", at: ago(60), sentAt: ago(60)};   // sentAt: Claude was told about the file
 const plan = (n, name, px) => ({id: "p" + n, kind: "plan", name, page: 1, px, n});
 const SEC = {id: "s1", kind: "section", name: "חתך A-A", page: 1, px: [160, 1000, 1100, 1500]};
@@ -40,6 +40,11 @@ const approvedTo = n => Object.fromEntries(KEYS.slice(0, n).map(k => [k, {status
 const LAYERS = () => docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers"}, {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)});   // every floor approved, the layers screen before the press
 const W = v => ({v, file_id: "ID" + v, title: "work_1_v" + v + ".dxf", sha: "s" + v, t: T0});   // a version of floor 1's working file in the drive
 const U = id => "https://drive.google.com/uc?export=download&id=" + id;                            // the drive's own download link
+const AUTO = n => Object.fromEntries(KEYS.slice(0, n).map(k => [k, {status: "auto_done", note: "", history: []}]));   // stages the autopilot finished
+const auto = j => { const {autopilot, ...r} = j; return r; };                                                     // a job with no switch field: the autopilot is on
+const NOTES = (sel = ["p1"]) => ({...auto(DRAW(SHEET3, sel)), step: "notes"});                                   // the notes step after an autopilot run
+const NFL = {p1: FINAL, p2: {...FINAL, n: 2, name: "קומה א׳"}, p3: {...FINAL, n: 3, name: "גג"}};
+const at = (path, page) => fake(page, "read", path);
 const WIN = {...approvedTo(3), window: {status: "ready", note: "רוחב החלון במטבח נמדד מהתמונה.", history: []}};   // the mock-up's moment: stage 5 of 16 waits
 
 let failed = 0, n = 0;
@@ -67,11 +72,11 @@ const TAGS = () => { const box = document.getElementById("cfSheet"), R = e => e.
     apart: tags.every((a, i) => tags.every((c, j) => i >= j || a.r <= c.l || c.r <= a.l || a.b <= c.t || c.b <= a.t)),
     inside: tags.every(a => a.l >= sv.left - 1 && a.r <= sv.right + 1 && a.t >= sv.top - 1 && a.b <= sv.bottom + 1), fits: tags.every(a => a.fits)}; };
 const ui = page => page.evaluate(() => { const $ = i => document.getElementById(i), shown = e => !!e && !e.closest("[hidden]");
-  const screen = !$("s-upload").hidden ? "upload" : !$("s-draw").hidden ? "draw" : "layers", conf = screen === "upload" && !$("cfZone").hidden;
+  const screen = !$("s-upload").hidden ? "upload" : !$("s-draw").hidden ? ($("r3").classList.contains("on") ? "notes" : "draw") : "layers", conf = screen === "upload" && !$("cfZone").hidden, dr = screen === "draw" || screen === "notes";
   const li0 = document.querySelector("#catList li.cat"), cur = document.querySelector("#catList li.cat.cur");
   return {screen, conf, badge: $("modeBadge").textContent,
-    act: screen === "upload" ? (conf ? $("cfQ").textContent : $("upTitle").textContent) : screen === "draw" ? $("bnTitle").textContent : $("lyStatus").textContent,
-    approve: screen === "upload" ? (conf && !$("cfApprove").disabled) : screen === "draw" ? (!$("oApprove").disabled && $("oMainT").textContent === "מאשר") : false,
+    act: screen === "upload" ? (conf ? $("cfQ").textContent : $("upTitle").textContent) : dr ? $("bnTitle").textContent : $("lyStatus").textContent,
+    approve: screen === "upload" ? (conf && !$("cfApprove").disabled) : dr ? (shown($("oApprove")) && !$("oApprove").disabled && $("oMainT").textContent === "מאשר") : false,
     main: $("oMainT").textContent + "|" + $("oMainS").textContent, mainOn: !$("oApprove").disabled, sub: $("cfSub").textContent,
     stage0: li0 ? li0.className : "", cur: cur ? cur.querySelector(".nm").textContent : "", curCls: cur ? cur.className : "",
     cover: $("cover").hidden ? null : $("cover").textContent.trim(), upload: screen === "upload" && shown($("upWrap")), file: $("upFile").hidden ? "" : $("upFile").textContent,
@@ -88,7 +93,12 @@ const ui = page => page.evaluate(() => { const $ = i => document.getElementById(
     ask: $("oChat").classList.contains("ask"), chatLine: !$("chatLine").hidden, cm: !$("cm").hidden,
     rail: [...document.querySelectorAll(".rail button")].map(b => b.querySelector(".t").textContent + ":" + (b.classList.contains("on") ? "on" : b.classList.contains("done") ? "done" : "-") + (b.disabled ? ":x" : "")),
     conn: (screen === "upload" ? (conf ? $("cfConn") : $("upConn")) : $("connTxt")).textContent, title: $("viewTitle").textContent + $("viewSub").textContent,
-    sw: [...document.querySelectorAll(".swb")].every(b => b.disabled && b.getAttribute("aria-checked") === "false"), demoBar: !$("demoBar").hidden}; });
+    sw: (b => !shown(b) ? "" : (b.getAttribute("aria-checked") === "true" ? "on" : "off") + (b.disabled ? ":x" : "") + "|" + b.querySelector(".swt span").textContent)($(conf ? "cfSw" : "sw")),   // the autopilot switch on screen: on/off, :x = locked, and its line
+    demoBar: !$("demoBar").hidden,
+    // the notes step: the stage picked, the two fixes (pressable?), the note box and its "✓ נשמר"
+    sel: (e => e ? e.querySelector(".nm").textContent : "")(document.querySelector("#catList li.cat.sel")),
+    nfix: shown($("nMain")) ? [!$("nFix").disabled, !$("nAll").disabled] : null, saved: shown($("cmSaved")), cmText: $("cmText").value, cmOff: $("cmText").disabled,
+    cls: Object.fromEntries([...document.querySelectorAll("#catList li.cat")].map(li => [li.querySelector(".nm").textContent, (li.className.match(/\bs-(\w+)/) || [])[1]]))}; });
 const fake = (page, f, ...a) => page.evaluate(([f, a]) => window.__fake[f](...a), [f, a]);
 // the layers screen: what is open, which tags were moved off their default layer, and how a tag answers a finger
 const lay = page => page.evaluate(() => { const $ = i => document.getElementById(i), job = window.__fake.read("plan2cad/job") || {};
@@ -299,7 +309,7 @@ const scenarios = {
       && d.labels.join("|") === "חתך A-A · לא נתמך|חזית דרומית · לא נתמך|1 · קומת קרקע|2 · קומה א׳|3 · גג", d);
     check("the tags are the list: nothing is repeated under the sheet", d.list === 0, d);
     check("frames on the sheet", d.frames.join() === "p1,p2,p3" && d.other === 2 && d.img === "/_blob/v1", d);
-    check("the autopilot switch is shown, off and locked", s.sw, s);
+    check("the autopilot switch is shown, off and open while the plans wait", s.sw === "off|עוצר אחרי כל שלב לאישורך או הערותיך", s.sw);
     await p.click('#cfSheet .sh-item[data-plan="p2"]'); await fake(p, "merge", "plan2cad/job", {sheetEta: null}); await p.clock.runFor(100); s = await ui(p); d = await dom();
     check("a press on a tag unmarks its plan, and the mark survives a redraw", d.marks.join() === "true,false,true" && d.frames.join() === "p1,p2:off,p3" && s.sub === "שרטט את 2 התוכניות המסומנות", {s, d});
     await shot(p, "07b-plans-one-unmarked");
@@ -358,7 +368,7 @@ const scenarios = {
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); const s = await ui(p); await shot(p, "12-draw-step");
     check("banner", s.act === "מחכה לאישורך" && s.meta === "שלב 5 מתוך 16" && s.bar === "28.1%" && !s.moving && !s.times, s);
     check("the stage and its note", s.cur === "חלונות" && /s-ready/.test(s.curCls) && s.title === "חלונות · שכבה A-GLAZ" && s.note === "לבדיקה: רוחב החלון במטבח נמדד מהתמונה.", s);
-    check("one panel", s.approve && s.main === "מאשר|המשך לשלב הבא" && s.btns.join() === "true,false,true" && !s.cm && !s.chatLine && s.sw, s);
+    check("one panel", s.approve && s.main === "מאשר|המשך לשלב הבא" && s.btns.join() === "true,false,true" && !s.cm && !s.chatLine && s.sw.startsWith("off|"), s);
     check("floor tabs", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/בעבודה on", "קומה א׳/ממתין x", "גג/ממתין x"]), s.tabs);
     const sq = await ui(await open(b, {docs: docs({...DRAW(SHEET3), files: {work_1: [W(4)]}}, {p1: FINAL}, {p1: WIN})}));
     check("editing in AutoCAD opens once the floor's file is in the drive", sq.btns.join() === "true,true,true" && sq.edit === "download", sq); return s;
@@ -430,12 +440,14 @@ const scenarios = {
     check("a finished floor is only looked at", s.act === "קומה שהסתיימה — לצפייה בלבד" && s.meta === "כל 16 השלבים שורטטו" && !s.mainOn && s.btns.join() === "false,false,false" && s.tabs[0] === "קומת קרקע/✓ on", s);
     await p.click("#tabs .tab:last-child"); s = await ui(p); check("back to the floor at work", s.act === "מנתח את התמונה…", s); return s;
   },
-  async all_floors_done(b) { // the main button moves on to the layers
+  async all_floors_done(b) { // a job left on the drawing step with every stage approved: the main button moves on to the notes step
     const p = await open(b, {docs: docs(DRAW(SHEET3, ["p1", "p3"]), {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)})});
     let s = await ui(p); await shot(p, "20-all-done");
-    check("waits for the last approval", s.act === "מחכה לאישורך" && s.meta === "כל 16 השלבים שורטטו" && s.bar === "100%" && s.approve && s.main === "מאשר|המשך לשכבות" && s.btns.join() === "false,false,false", s);
-    await p.click("#oApprove"); await p.clock.runFor(200); s = await ui(p); const job = await fake(p, "read", "plan2cad/job");
-    check("layers", s.screen === "layers" && job.step === "layers" && JSON.stringify(s.rail) === JSON.stringify(["העלאה:done:x", "שרטוט:done", "הערות:-:x", "שכבות:on"]), {s, job});
+    check("waits for the last approval", s.act === "מחכה לאישורך" && s.meta === "כל 16 השלבים שורטטו" && s.bar === "100%" && s.approve && s.main === "מאשר|המשך להערות" && s.btns.join() === "false,false,false", s);
+    await p.click("#oApprove"); await p.clock.runFor(200); s = await ui(p); let job = await fake(p, "read", "plan2cad/job");
+    check("notes, with no note: one \"מאשר\"", s.screen === "notes" && job.step === "notes" && s.approve && s.main === "מאשר|המשך לשכבות" && JSON.stringify(s.rail) === JSON.stringify(["העלאה:done:x", "שרטוט:done", "הערות:on", "שכבות:-:x"]), {s, job});
+    await p.click("#oApprove"); await p.clock.runFor(200); s = await ui(p); job = await fake(p, "read", "plan2cad/job");
+    check("layers", s.screen === "layers" && job.step === "layers" && (await sent(p)).length === 0 && JSON.stringify(s.rail) === JSON.stringify(["העלאה:done:x", "שרטוט:done", "הערות:done", "שכבות:on"]), {s, job});
     await p.click("#r2"); s = await ui(p); check("the drawing can be looked at", s.screen === "draw" && s.act === "אושר" && !s.mainOn, s); return s;
   },
   async layers_done_text(b) {
@@ -824,6 +836,99 @@ const scenarios = {
     }
     return m;
   },
+  // ---- 1.2.0: the autopilot switch ----
+  async autopilot_on_by_default(b) { // the confirmation screen: on when the job has no field; moves with no wake; "מאשר" writes it
+    const p = await open(b, {docs: docs(auto(UP3))}); let s = await ui(p);
+    check("on by default, and open while the plans wait", s.sw === "on|לפי שיקול דעת AI, הערות שלך בסוף", s.sw);
+    await p.click("#cfSw"); await p.clock.runFor(200); s = await ui(p); let job = await at("plan2cad/job", p);
+    check("switched off: written, no wake", job.autopilot === false && s.sw === "off|עוצר אחרי כל שלב לאישורך או הערותיך" && (await sent(p)).length === 0, {sw: s.sw, job: job.autopilot});
+    await p.click("#cfSw"); await p.clock.runFor(200); await p.click("#cfApprove"); await p.clock.runFor(400); job = await at("plan2cad/job", p); const w = await sent(p);
+    check("on again, then \"מאשר\": the usual wake, the switch written with the plans", job.autopilot === true && job.step === "draw" && w.length === 1 && /: plans:confirmed \[p1\] /.test(w[0]), {w, job: job.autopilot});
+    s = await ui(p); check("then all is locked", s.screen === "draw" && s.sw.startsWith("on:x|") && !s.mainOn && s.main === "מאשר|בסוף, בשלב ההערות", s);
+    const q = await open(b, {docs: docs({...auto(UP3), sheet: {...SHEET1, items: SHEET1.items.map(i => ({...i, unreadable: true}))}})});
+    check("no plan to draw: the switch does not move", (await ui(q)).sw.startsWith("on:x|"), (await ui(q)).sw); return s;
+  },
+  async autopilot_run(b) { // mock-up 03-draw-auto: everything locked, the progress from the store, the assumption on the stage
+    const st = {...AUTO(3), window: {status: "working", eta: {startedAt: ago(20)}, note: "הנחה: השטח ליד המדרגות סומן כחלל סגור.", history: []}};
+    const p = await open(b, {docs: docs(auto(DRAW(SHEET3)), {p1: FINAL}, {p1: st}, open1)}); let s = await ui(p); await shot(p, "50-draw-auto");
+    check("drawing, stage 5 of 16, the bar moves", s.act === "משרטט" && s.meta === "שלב 5 מתוך 16" && s.moving && s.cur === "חלונות", s);
+    check("everything locked, the switch too", !s.mainOn && s.main === "מאשר|בסוף, בשלב ההערות" && s.btns.join() === "false,false,false" && s.sw === "on:x|לפי שיקול דעת AI, הערות שלך בסוף", s);
+    check("stages the autopilot finished carry a tick", s.cls["עמודים"] === "auto_done" && s.cls["קירות חוץ"] === "auto_done", s.cls);
+    check("the assumption is said", s.note === "הנחה: השטח ליד המדרגות סומן כחלל סגור.", s.note);
+    await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {status: "ready", note: ""}); await p.clock.runFor(200); s = await ui(p);
+    check("a stage ready while the switch is on: still Claude's", s.act === "משרטט" && !s.mainOn && s.sw.startsWith("on:x|"), s);
+    const o = await open(b, {docs: docs(auto(DRAW()), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {}, open1)}); s = await ui(o);
+    check("stage 0 ready while the switch is on: still Claude's", s.act === "משרטט" && !s.mainOn, s);
+    const t = await open(b, {docs: docs(auto(DRAW(SHEET3, ["p1", "p3"])), {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: AUTO(15), p3: AUTO(15)}, open1)}); s = await ui(t);
+    check("every floor drawn, the step not moved yet: still Claude's", s.act === "משרטט" && !s.mainOn, s); return s;
+  },
+  async autopilot_switched_while_waiting(b) { // a stage waits with the switch off: on → Claude goes on with the run; at a chat question the switch can go off
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); let s = await ui(p);
+    check("off and open while the stage waits", s.sw === "off|עוצר אחרי כל שלב לאישורך או הערותיך" && s.approve, s);
+    await p.click("#sw"); await p.clock.runFor(300); s = await ui(p); const w = await sent(p), job = await at("plan2cad/job", p);
+    check("on: written, and Claude is woken to go on", job.autopilot === true && w.length === 1 && /: autopilot:on \[p1\] /.test(w[0]), {w, a: job.autopilot});
+    check("then locked", s.act === "משרטט" && !s.mainOn && s.sw.startsWith("on:x|"), s);
+    const q = await open(b, {docs: docs(auto(DRAW()), {p1: FINAL}, {p1: {...AUTO(2), column: {status: "clarify", chat: {status: "asked", text: "?", summary: null, at: ago(30)}, history: []}}})});
+    s = await ui(q); check("a question in the chat: the switch can move", s.sw === "on|לפי שיקול דעת AI, הערות שלך בסוף" && s.ask, s);
+    await q.click("#sw"); await q.clock.runFor(200);
+    check("off: written, no wake", (await at("plan2cad/job", q)).autopilot === false && (await sent(q)).length === 0 && (await ui(q)).sw.startsWith("off|"), await ui(q));
+    const r = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "working", eta: {startedAt: ago(20)}, history: []}}}, open1)});
+    check("the switch is locked while the tool works", (await ui(r)).sw.startsWith("off:x|"), (await ui(r)).sw); return s;
+  },
+  // ---- 1.2.0: the notes step (a state of the drawing screen) ----
+  async notes_none(b) { // mock-up 04-notes-none: one "מאשר · המשך לשכבות"
+    const p = await open(b, {docs: docs(NOTES(["p1", "p2", "p3"]), NFL, {p1: AUTO(15), p2: AUTO(15), p3: AUTO(15)})}); let s = await ui(p); await shot(p, "51-notes-none");
+    check("waits, all drawn", s.screen === "notes" && s.act === "מחכה לאישורך" && s.meta === "כל 16 השלבים שורטטו" && s.bar === "100%" && s.approve && s.main === "מאשר|המשך לשכבות" && s.nfix === null, s);
+    check("every floor can be opened, a tick on each", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/✓ on", "קומה א׳/✓", "גג/✓"]), s.tabs);
+    check("the first category is picked, every stage carries a tick, no switch", s.sel === "קירות חוץ" && Object.values(s.cls).every(c => c === "approved") && s.sw === "" && JSON.stringify(s.rail) === JSON.stringify(["העלאה:done:x", "שרטוט:done", "הערות:on", "שכבות:-:x"]), s);
+    await p.click("#tabs .tab:nth-child(3)"); s = await ui(p); check("another floor", s.tabs[2] === "גג/✓ on" && s.title === "קירות חוץ · שכבה A-WALL-EXTR", s);
+    await p.click("#oApprove"); await p.clock.runFor(200);
+    check("on to the layers, no wake", (await ui(p)).screen === "layers" && (await at("plan2cad/job", p)).step === "layers" && (await sent(p)).length === 0, await ui(p)); return s;
+  },
+  async notes_write_and_fix(b) { // mock-ups 04-notes, 04-notes-other-stage, 04b-notes-fixing, 04-notes-after-fix
+    const st = {...AUTO(15), window: {status: "auto_done", note: "הנחה: רוחב החלון נמדד מהתמונה.", history: []}};
+    const p = await open(b, {docs: docs(NOTES(["p1", "p3"]), {p1: FINAL, p3: NFL.p3}, {p1: st, p3: AUTO(15)})});
+    await p.click('#catList li[data-key="window"] button'); let s = await ui(p);
+    check("a stage picked: its drawing and Claude's assumption", s.sel === "חלונות" && s.note === "הנחה: רוחב החלון נמדד מהתמונה." && !s.cm, s);
+    await p.click("#oComments"); await p.fill("#cmText", "החלון בחדר השינה ברוחב 120, לא 150"); s = await ui(p);
+    check("typed: the two fixes replace \"מאשר\" at once", s.nfix && s.nfix.join() === "true,true" && !s.saved && s.act === "מחכה להערותיך", s);
+    await p.clock.runFor(1200); s = await ui(p); let w = await at("plan2cad/job/floors/p1/stages/window", p); await shot(p, "52-notes");
+    check("saved by itself, no wake", w.clientNote?.text === "החלון בחדר השינה ברוחב 120, לא 150" && !!w.clientNote.at && s.saved && (await sent(p)).length === 0, {cn: w.clientNote, saved: s.saved});
+    check("the note shows on the stage and the floor", s.cls["חלונות"] === "noted" && s.tabs[0] === "קומת קרקע/הערה אחת on", s);
+    await p.click('#catList li[data-key="wall_ext"] button'); s = await ui(p); await shot(p, "53-notes-other-stage");
+    check("another stage: \"תקן הערות לשלב\" locked", s.sel === "קירות חוץ" && s.nfix.join() === "false,true" && s.cmText === "", s);
+    await p.click('#catList li[data-key="outline"] button'); await p.click("#oComments"); await p.fill("#cmText", "חסר חתך B"); await p.clock.runFor(1200);
+    const fl = await at("plan2cad/job/floors/p1", p); s = await ui(p);
+    check("stage 0: the note is the floor's outline.clientNote", fl.outline.clientNote?.text === "חסר חתך B" && fl.outline.status === "final" && fl.outline.vertices.length === 7 && s.tabs[0] === "קומת קרקע/2 הערות on", {cn: fl.outline.clientNote, tabs: s.tabs});
+    await p.click('#catList li[data-key="window"] button'); s = await ui(p);
+    check("back on the stage: its note in the box", s.cmText === "החלון בחדר השינה ברוחב 120, לא 150" && s.cm && s.saved, s);
+    await p.click("#nFix"); await p.clock.runFor(400); s = await ui(p); w = await at("plan2cad/job/floors/p1/stages/window", p); let ws = await sent(p); await shot(p, "54-notes-fixing");
+    check("fix one stage: the wake names it", ws.length === 1 && /: notes:fix:window \[p1\] /.test(ws[0]) && w.status === "fixing" && !!w.eta?.startedAt, {ws, w});
+    check("fixing: same screen, locked, spinner on the stage", s.act === "מתקן" && s.meta === "חלונות" && s.moving && s.cmOff && s.nfix.join() === "false,false" && !s.btns[2] && s.cls["חלונות"] === "fixing" && s.tabs[0] === "קומת קרקע/מתקן on", s);
+    await fake(p, "merge", "cmds/" + Object.keys(await p.evaluate(() => Object.fromEntries(window.__fake.list("cmds").map(c => [c.id, 1]))))[0], {local: {status: "working"}});
+    await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {status: "auto_done", fixedAt: new Date(T0 + 60000).toISOString(), clientNote: null, eta: null});
+    await p.clock.runFor(300); s = await ui(p); await shot(p, "55-notes-after-fix");
+    check("fixed: the note is gone, a dot on the stage, the outline's note still waits", s.cls["חלונות"] === "fixed" && s.cmText === "" && s.act === "מחכה להערותיך" && s.nfix.join() === "false,true", s);
+    await p.click('#catList li[data-key="wall_ext"] button'); s = await ui(p); check("the dot stays until the stage is pressed", s.cls["חלונות"] === "fixed", s.cls);
+    await p.click('#catList li[data-key="window"] button'); await p.clock.runFor(200); s = await ui(p); w = await at("plan2cad/job/floors/p1/stages/window", p);
+    check("pressed: seen", s.cls["חלונות"] === "approved" && w.seenFixAt === w.fixedAt, {cls: s.cls["חלונות"], w});
+    await p.click("#nAll"); await p.clock.runFor(400); ws = await sent(p); const f2 = await at("plan2cad/job/floors/p1", p); s = await ui(p);
+    check("fix all: one wake, every noted stage marked", ws.length === 2 && /: notes:fix_all \[p1\] /.test(ws[1]) && f2.outline.status === "fixing" && !!f2.outlineEta?.startedAt && s.cls["קונטור וחתכים"] === "fixing" && s.act === "מתקן", {ws, o: f2.outline.status}); return s;
+  },
+  async notes_on_another_floor(b) { // the notes cover every floor: a note on the second floor is fixed from its tab
+    const p = await open(b, {docs: docs(NOTES(["p1", "p3"]), {p1: FINAL, p3: NFL.p3}, {p1: AUTO(15), p3: {...AUTO(15), dims: {status: "auto_done", clientNote: {text: "חסרה מידה כוללת", at: ago(60)}, history: []}}})});
+    let s = await ui(p); check("the floor with the note says so", JSON.stringify(s.tabs) === JSON.stringify(["קומת קרקע/✓ on", "גג/הערה אחת"]) && s.act === "מחכה להערותיך" && s.nfix.join() === "false,true", s);
+    await p.click("#tabs .tab:nth-child(2)"); s = await ui(p); check("its noted stage is picked", s.sel === "מידות" && s.cm && s.cmText === "חסרה מידה כוללת" && s.nfix.join() === "true,true", s);
+    await p.click("#nFix"); await p.clock.runFor(300);
+    check("the wake names the floor", /: notes:fix:dims \[p3\] /.test((await sent(p))[0] || ""), await sent(p));
+    const q = await open(b, {docs: docs(NOTES(), {p1: {...FINAL, outline: {...OUTLINE, status: "final", note: "", questions: [{...QS[0], text: "חלל ליד המדרגות?", assumed: true}], answers: {"space:s0": "room"}}}}, {p1: AUTO(15)})});
+    await q.click('#catList li[data-key="outline"] button'); s = await ui(q);
+    check("stage 0: the question Claude answered itself is an assumption", s.note === "הנחה: חלל ליד המדרגות? — חלל", s.note); return s;
+  },
+  async notes_fix_that_stopped(b) { // a fix with no command at work: "בדוק מצב", as on every stage
+    const p = await open(b, {docs: docs(NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "fixing", eta: {startedAt: ago(200)}, clientNote: {text: "x", at: ago(300)}, history: []}}})});
+    await p.clock.runFor(25000); const s = await ui(p); check("stopped", s.act === "העבודה מתעכבת" && s.stuck, s); return s;
+  },
   // ---- demo: only with no runtime at all ----
   async demo(b) {
     const p = await open(b, null); const s = await ui(p); await shot(p, "30-demo-explicit");
@@ -875,6 +980,20 @@ const STATES = [
   ["second floor, category ready", TWO, {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: approvedTo(15), p3: {wall_ext: {status: "ready", history: []}}}, {}],
   ["all floors approved", TWO, {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: approvedTo(15), p3: approvedTo(15)}, {}],
   ["one floor approved", DRAW(), {p1: FINAL}, {p1: approvedTo(15)}, {}],
+  ["autopilot: a stage working", auto(DRAW()), {p1: FINAL}, {p1: {...AUTO(3), window: {status: "working", eta: {startedAt: ago(20)}, history: []}}}, open1],
+  ["autopilot: a stage ready", auto(DRAW()), {p1: FINAL}, {p1: {...AUTO(3), window: {status: "ready", history: []}}}, open1],
+  ["autopilot: outline ready", auto(DRAW()), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {}, open1],
+  ["autopilot: changes to decide", auto(DRAW()), {p1: {...FINAL, changes: {at: ago(30), items: [{cat: "wall_ext", modified: 2}]}}}, {p1: {...AUTO(1), slab: {status: "ready", history: []}}}, {}],
+  ["autopilot: every floor drawn, step not moved", auto(TWO), {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: AUTO(15), p3: AUTO(15)}, open1],
+  ["autopilot off: a stage of the run left ready", DRAW(), {p1: FINAL}, {p1: {...AUTO(3), window: {status: "ready", history: []}}}, {}],
+  ["notes, none", NOTES(["p1", "p3"]), {p1: FINAL, p3: NFL.p3}, {p1: AUTO(15), p3: AUTO(15)}, {}],
+  ["notes, a note on a stage", NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "auto_done", clientNote: {text: "x", at: ago(5)}}}}, {}],
+  ["notes, a note on stage 0", NOTES(), {p1: {...FINAL, outline: {...OUTLINE, status: "final", clientNote: {text: "x", at: ago(5)}}}}, {p1: AUTO(15)}, {}],
+  ["notes, an empty note", NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "auto_done", clientNote: {text: "  ", at: ago(5)}}}}, {}],
+  ["notes, a note on the second floor", NOTES(["p1", "p3"]), {p1: FINAL, p3: NFL.p3}, {p1: AUTO(15), p3: {...AUTO(15), dims: {status: "auto_done", clientNote: {text: "x", at: ago(5)}}}}, {}],
+  ["notes, fixing", NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "fixing", eta: {startedAt: ago(20)}, clientNote: {text: "x", at: ago(30)}}}}, open1],
+  ["notes, fixing stage 0", NOTES(), {p1: {...FINAL, outline: {...OUTLINE, status: "fixing", clientNote: {text: "x", at: ago(30)}}, outlineEta: {startedAt: ago(20)}}}, {p1: AUTO(15)}, open1],
+  ["notes, fixed", NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "auto_done", fixedAt: ago(5), clientNote: null}}}, {}],
   ["layers being applied", {...TWO, step: "layers", layersStatus: "apply_requested"}, {p1: FINAL}, {p1: approvedTo(15), p3: approvedTo(15)}, open1],
   ["layers applied", {...TWO, step: "layers", layersStatus: "applied"}, {p1: FINAL}, {p1: approvedTo(15), p3: approvedTo(15)}, {}],
 ];

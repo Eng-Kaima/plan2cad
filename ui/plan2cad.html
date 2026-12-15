@@ -479,6 +479,23 @@ a.opt.off{opacity:.45;cursor:not-allowed}
 .sure .row{gap:8px}
 #fixNote{margin:0}
 .upload.busy{pointer-events:none;opacity:.75}
+/* ---- 1.2.0: autopilot switch, the notes step (a state of the drawing screen) ---- */
+.swb[aria-checked="true"] .sw{background:var(--accent)}
+.swb[aria-checked="true"] .sw .kn{inset-inline-start:21px}
+.swb:not(:disabled){cursor:pointer}
+.swb:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.opt.alt{flex:0 1 clamp(220px,37%,310px)}
+@media (max-width:640px){.opt.alt{flex:1 1 100%}}
+.cmside{display:flex;flex-direction:column;align-items:center;gap:6px;flex:none}
+.saved{font-size:.8rem;color:var(--ok);font-weight:600;white-space:nowrap}
+.cat.s-auto_done .ic{background:var(--ok);border-color:var(--ok);color:#fff}
+.cat.s-noted .ic{background:var(--warn);border-color:var(--warn);color:#fff}
+.cat.s-fixing .ic{border-color:var(--accent);border-top-color:transparent;animation:spin 1s linear infinite}
+.cat.s-fixed .ic{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 0 4px,transparent 5px)}
+@media (prefers-reduced-motion:reduce){.cat.s-fixing .ic{animation:none}}
+.cat.sel button{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:var(--accent)}
+.cat.sel .nm{font-weight:700}
+@media (max-width:699px){.cats:not(.open) #catList>li.cat.sel{display:list-item}}   /* a phone: in the notes step the folded list shows the stage picked */
 </style>
 
 <header class="topbar" dir="rtl">
@@ -486,7 +503,7 @@ a.opt.off{opacity:.45;cursor:not-allowed}
     <nav class="rail" aria-label="שלבים">
       <button id="r1" data-step="upload"><span class="n">1</span><span class="t">העלאה</span></button>
       <button id="r2" data-step="draw"><span class="n">2</span><span class="t">שרטוט</span></button>
-      <button id="r3" data-step="notes" disabled><span class="n">3</span><span class="t">הערות</span></button>
+      <button id="r3" data-step="notes"><span class="n">3</span><span class="t">הערות</span></button>
       <button id="r4" data-step="layers"><span class="n">4</span><span class="t">שכבות</span></button>
     </nav>
     <div class="dl" id="dl">
@@ -536,7 +553,7 @@ a.opt.off{opacity:.45;cursor:not-allowed}
         <div class="retry" id="cfRetry" hidden><span id="cfRetryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
         <div class="act-main">
           <button class="opt main" id="cfApprove"><b>מאשר</b><span id="cfSub"></span></button>
-          <button class="swb" role="switch" aria-checked="false" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>עוצר אחרי כל שלב לאישורך או הערותיך</span></span></button>
+          <button class="swb" id="cfSw" role="switch" aria-checked="true" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>לפי שיקול דעת AI, הערות שלך בסוף</span></span></button>
         </div>
       </div>
     </div>
@@ -585,9 +602,13 @@ a.opt.off{opacity:.45;cursor:not-allowed}
           <div class="retry" id="retry" hidden><span id="retryTxt"></span><button class="btn primary small" data-retry>שלח ל-Claude</button></div>
           <div class="retry sure" id="sure" role="alert" hidden><b>בטוח? לא העלית קובץ מתוקן</b><span class="row"><button class="btn primary small" data-a="sure-yes">אשר בלי קובץ</button><button class="btn small" data-a="sure-no">חזור</button></span></div>
           <p class="lmsg err" id="fixNote" role="alert" hidden></p>
-          <div class="act-main">
+          <div class="act-main" id="aMain">
             <button class="opt main" data-a="main" id="oApprove"><b id="oMainT">מאשר</b><span id="oMainS"></span></button>
-            <button class="swb" role="switch" aria-checked="false" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>עוצר אחרי כל שלב לאישורך או הערותיך</span></span></button>
+            <button class="swb" id="sw" role="switch" aria-checked="true" disabled><span class="sw"><span class="kn"></span></span><span class="swt"><b>טייס אוטומטי</b><span>לפי שיקול דעת AI, הערות שלך בסוף</span></span></button>
+          </div>
+          <div class="act-main" id="nMain" hidden>
+            <button class="opt main" data-a="nfix" id="nFix"><b>תקן הערות לשלב</b></button>
+            <button class="opt alt" data-a="nall" id="nAll"><b>סיימתי להעיר, תקן את הכול</b></button>
           </div>
           <div class="act-opts">
             <button class="opt" data-a="comments" id="oComments" aria-expanded="false"><b>הערות</b></button>
@@ -600,7 +621,7 @@ a.opt.off{opacity:.45;cursor:not-allowed}
           <div class="cm" id="cm" hidden>
             <div class="cmrow">
               <textarea id="cmText" aria-label="הערות לשלב" placeholder="מה לתקן? אפשר להדביק צילום מסך (Ctrl+V)"></textarea>
-              <label class="btn plus upload" title="צרף תמונה" aria-label="צרף תמונה">+<input type="file" id="cmFile" accept="image/*" multiple></label>
+              <div class="cmside"><label class="btn plus upload" title="צרף תמונה" aria-label="צרף תמונה">+<input type="file" id="cmFile" accept="image/*" multiple></label><span class="saved" id="cmSaved" hidden>✓ נשמר</span></div>
             </div>
             <div class="thumbs" id="cmThumbs"></div>
           </div>
@@ -711,7 +732,7 @@ let pendingWake=null; // {cmd, floor}: a command whose comment the platform refu
 // The result the page trusts is cmds/<id>.local (written by that session); a second session opened by a phone may also react — ignored.
 async function wakeLog(id, step, e, extra){ try{ await db.doc("wakelog/"+id).set({cmd:extra?.cmd||"", step, code:String(e?.code||""), message:String(e?.message||e||""), sess, ua:navigator.userAgent.slice(0,160), at:new Date().toISOString(), ...(extra||{})}); }catch(_){} }
 // where the comment is anchored when the pressed control is not on screen: the action area of the screen that is shown
-const anchorEl = () => { const s=stepOf(); return s==="upload" ? ($("cfZone").hidden ? $("drop") : $("cfApprove")) : s==="draw" ? $("act") : $("layersNext"); };
+const anchorEl = () => { const s=stepOf(); return s==="upload" ? ($("cfZone").hidden ? $("drop") : $("cfApprove")) : s==="layers" ? $("layersNext") : $("act"); };
 // resolves true once the command is recorded (the comment left and cmds/<id> is written). fid = the floor the command is about
 // opt: {hold:false} — a refused send is not offered again (the file it announces was not chosen yet); extra — more fields of
 // the command; onSent(id) — called as soon as the comment left, before the command is written (the file window opens then)
@@ -749,7 +770,7 @@ async function wake(cmd, el, fid, opt){
 const JOB0 = {step:"upload", layers:[], source:null, sheet:null};
 const FLOOR0 = {step:"trace", outline:null};
 const DEMO_FLOOR = {id:"demo", n:1, name:"הדגמה"};
-let job = {...JOB0, layers:ensureRoles(demo ? DEMO_LAYERS : []), ...(demo ? {step:"draw"} : {})};
+let job = {...JOB0, layers:ensureRoles(demo ? DEMO_LAYERS : []), ...(demo ? {step:"draw", autopilot:false} : {})};
 const freshStages = () => Object.fromEntries(ROLES.map((r,i)=>[r.key,{order:i, status:"pending", history:[], previewAssetId:null}]));
 let floors = demo ? {demo:{...FLOOR0}} : {};   // plan id -> the floor's document (only a floor that started has one)
 let stagesBy = {};                            // plan id -> its 15 categories
@@ -771,7 +792,7 @@ const floorDone = fid => ROLES.every(r=>DONE_ST.includes(stOf(fid)[r.key].status
 // the floor being worked on: the first one that is not finished — decided from its stages, never stored
 const activeFloorId = () => { const L=floorList(); return (L.find(f=>!floorDone(f.id)) || L[L.length-1])?.id || null; };
 const allDone = () => { const L=floorList(); return L.length>0 && L.every(f=>floorDone(f.id)); };
-const curFid = () => (viewFloor && floorList().some(f=>f.id===viewFloor)) ? viewFloor : activeFloorId();
+const curFid = () => (viewFloor && floorList().some(f=>f.id===viewFloor)) ? viewFloor : visStep()==="notes" ? (floorList()[0]?.id || null) : activeFloorId();   // the notes step opens on the first floor
 const onActive = () => curFid()===activeFloorId();
 const F = () => floors[curFid()] || FLOOR0;   // the floor on screen
 const S = () => stOf(curFid());               // ... and its categories
@@ -832,18 +853,30 @@ function fileVerdict(bytes, kind, v){
 const b64 = bytes => { let t=""; for(let i=0;i<bytes.length;i+=0x8000) t+=String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000)); return btoa(t); };
 
 /* ---------- rail: העלאה · שרטוט · הערות · שכבות ---------- */
-const ORDER=["upload","draw","notes","layers"];   // "notes" opens in a later version: shown, never reached
-const stepOf = () => ["draw","layers"].includes(job.step) ? job.step : "upload";
-const visStep = () => { const step=stepOf(); return (step!=="upload" && ["draw","layers"].includes(viewStep) && ORDER.indexOf(viewStep)<=ORDER.indexOf(step)) ? viewStep : step; };
+// notes: the end of the drawing — every stage of every floor is drawn, the client writes a note per stage and Claude fixes them.
+// Reached when Claude ends an autopilot run (it writes step "notes"), or when the client approves the last stage with the switch off.
+const ORDER=["upload","draw","notes","layers"];
+const stepOf = () => ["draw","notes","layers"].includes(job.step) ? job.step : "upload";
+const visStep = () => { const step=stepOf(); return (step!=="upload" && ["draw","notes","layers"].includes(viewStep) && ORDER.indexOf(viewStep)<=ORDER.indexOf(step)) ? viewStep : step; };
+// the autopilot switch: job.autopilot, on when missing. On: Claude draws every stage of every floor without stopping (a stage it
+// finished is "auto_done") and the client's notes come at the end. Written by the page only while the tool waits for the client.
+const autoOn = () => job.autopilot!==false;
+const SW_TXT = on => on ? "לפי שיקול דעת AI, הערות שלך בסוף" : "עוצר אחרי כל שלב לאישורך או הערותיך";
+function paintSw(el, open){ const on=autoOn(); el.setAttribute("aria-checked",String(on)); el.disabled=!open; el.querySelector(".swt span").textContent=SW_TXT(on); }
+async function flipAuto(el){
+  if(el.disabled || !live) return; const on=!autoOn();
+  if(on && visStep()==="draw") wake("autopilot:on", el, activeFloorId());   // a stage waits: Claude goes on with the run (the comment leaves inside the click)
+  await saveJob({autopilot:on}); }
+$("cfSw").onclick=()=>flipAuto($("cfSw")); $("sw").onclick=()=>flipAuto($("sw"));
 function render(){
   const step=stepOf(), vis=visStep(), at=ORDER.indexOf(step);
-  ORDER.forEach((s,i)=>{ const b=$("r"+(i+1)), done = i<at && s!=="notes";
+  ORDER.forEach((s,i)=>{ const b=$("r"+(i+1)), done = i<at;
     b.classList.toggle("on",s===vis); b.classList.toggle("done",done); b.querySelector(".n").textContent = done ? "✓" : String(i+1);
-    b.classList.toggle("off", s==="notes" || i>at);
-    b.disabled = s==="notes" || s==="upload" || i>at;             // back to the upload is the "חזור" of the confirmation screen
+    b.classList.toggle("off", i>at);
+    b.disabled = s==="upload" || i>at;             // back to the upload is the "חזור" of the confirmation screen
     if(s===vis) b.setAttribute("aria-current","step"); else b.removeAttribute("aria-current");
   });
-  $("s-upload").hidden = vis!=="upload"; $("s-draw").hidden = vis!=="draw"; $("s-layers").hidden = vis!=="layers";
+  $("s-upload").hidden = vis!=="upload"; $("s-draw").hidden = vis!=="draw" && vis!=="notes"; $("s-layers").hidden = vis!=="layers";
   retryRows(); sessInd(); renderDl();
   renderUpload(); renderLayers(); renderDraw();
 }
@@ -1023,9 +1056,10 @@ function curStuck(){
   stuckT0=0; if(!live) return null;
   const step=visStep();
   if(step==="upload"){ const s=uploadState(); if(s!=="detecting" && s!=="confirmed") return null; const r=sheetRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
+  if(step==="notes"){ if(job.step!=="notes") return null; const r=fixRun(); if(!r) return null; stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
   if(step!=="draw" || job.step!=="draw" || viewKey || !onActive() || allDone()) return null;
-  if(F().step!=="draw"){ const s=outlineState(); if(!O_WORK.includes(s)) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
-  const st=S()[currentStage()?.key]; if(!st || !["working","comments"].includes(st.status)) return null;
+  if(F().step!=="draw"){ const s=outlineState(); if(!O_WORK.includes(s) && !(autoOn() && s==="updated")) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
+  const st=S()[currentStage()?.key]; if(!st || !(["working","comments"].includes(st.status) || (autoOn() && st.status==="ready" && !openChanges().length))) return null;   // autopilot: a ready stage is Claude's to go on from
   stuckT0=Date.parse(st.eta?.startedAt||"")||0; return stuckOf(stuckT0, st.eta);
 }
 // the line Claude left on the last command that ended in this run — a check's answer, or an error (a toast alone is gone in 2 s)
@@ -1120,6 +1154,7 @@ function renderConfirm(){
   if($("cfSheet").clientWidth!==fitW) fitSheet();   // the box changed width with no window resize (it was hidden when the sheet was built)
   $("cfSub").textContent = !P.length ? "אין תוכנית שאפשר לשרטט — לחץ \"חזור\" והעלה קובץ אחר" : !sel.length ? "סמן תוכנית אחת לפחות — לחץ על התגית שלה בגיליון" : A.length===1 ? "שרטט את התוכנית" : sel.length===1 ? "שרטט את התוכנית המסומנת" : `שרטט את ${sel.length} התוכניות המסומנות`;
   $("cfApprove").disabled = !sel.length;
+  paintSw($("cfSw"), live && P.length>0);
 }
 // The page(s) of the file with a frame on everything that was found, and a tag on every frame: a plan's tag carries its mark
 // ("1 · קומת קרקע" — pressed to mark or unmark it), a plan that cannot be read and a section / elevation say so in theirs.
@@ -1356,14 +1391,14 @@ $("cfApprove").onclick=async()=>{
   const now=new Date().toISOString(), first=sel[0];
   const w=wake("plans:confirmed", $("cfApprove"), first.id);           // the comment leaves inside the click; the writes follow
   viewStep=null; viewFloor=null; viewKey=null; lastDrawn=""; vb=null;
-  await saveJob({sheet:{...job.sheet, status:"confirmed", selected:sel.map(p=>p.id), confirmedAt:now}, step:"draw"});
+  await saveJob({sheet:{...job.sheet, status:"confirmed", selected:sel.map(p=>p.id), confirmedAt:now}, step:"draw", autopilot:autoOn()});
   await startFloor(first.id, now);
   await w;
 };
 // "חזור": back to the upload — the file and what was found in it are dropped
 $("cfBack").onclick=async()=>{ pick=null; cfSig=""; await saveJob({source:null, sheet:null, sheetEta:null, sheetViews:null}); };
 /* ---------- step 2: drawing ---------- */
-const DONE_ST=["approved","self_fixed","skip"]; // skip: a category the engine does not draw yet — no click needed
+const DONE_ST=["approved","self_fixed","skip","auto_done"]; // skip: a category the engine does not draw yet — no click needed; auto_done: drawn by the autopilot, reviewed in the notes step
 let viewKey=null;           // a finished stage the viewer is looking back at ("outline" or a category)
 let vb=null;                // current viewBox [x,y,w,h]
 let fitBox=null;
@@ -1372,7 +1407,7 @@ let noteSig="";   // the note now shown under the stage: its text decides whethe
 let sure=false, fixErr="", fixBusy=false;   // "מאשר" after a download with no upload asks first; why a picked file was not taken; a file is being uploaded
 let chatHint=false, stageSig="";   // "הבהרה בשיחה" was pressed on this stage: the line under the buttons stays until the stage changes
 function currentStage(){ const st=S(); return ROLES.find(r=>!DONE_ST.includes(st[r.key].status)); }
-const ICON={pending:"",working:"",ready:"!",comments:"✎",clarify:"!",approved:"✓",self_fixed:"✓",stuck:"!"};
+const ICON={pending:"",working:"",ready:"!",comments:"✎",clarify:"!",approved:"✓",self_fixed:"✓",auto_done:"✓",stuck:"!",noted:"✎",fixing:"",fixed:""};
 // Changes the client made in AutoCAD to categories that were already approved (written by Claude after comparing handles)
 const openChanges = () => (F().changes?.items||[]).filter(it=>!(F().changeDecisions||{})[it.cat]);
 const changedKeys = () => new Set(openChanges().map(it=>it.cat));
@@ -1473,7 +1508,9 @@ let catsOpen=false;
 function paintCats(){ const t=$("catsTog"); t.closest(".cats").classList.toggle("open",catsOpen); t.setAttribute("aria-expanded",String(catsOpen)); t.textContent=catsOpen?"סגור":"כל השלבים"; }
 $("catsTog").onclick=()=>{ catsOpen=!catsOpen; paintCats(); };
 function renderDraw(){
+  if(visStep()==="notes") return renderNotes();
   if(visStep()!=="draw") return;
+  if(cmMode!=="draw"){ cmMode="draw"; $("cmText").value=draft.text; $("cmText").disabled=false; drawThumbs(); }   // the box held a stage's note of the notes step
   const L=floorList(), fid=curFid(), fl=F(), st=S(), act=onActive();
   const outCur = fl.step!=="draw", showOut = outlineView();
   const cur = outCur ? null : currentStage();
@@ -1481,6 +1518,7 @@ function renderDraw(){
   const finished = !outCur && !cur;                              // every stage of this floor is approved
   const last = finished && act && allDone() && job.step==="draw"; // ... and of every floor: the main button moves on to the layers
   const viewing = !!viewKey || !act || job.step!=="draw";        // looking back at a stage, a floor or the whole step: nothing is pressed
+  const auto = autoOn() && !viewing; let run=false;               // autopilot: a stage ready for review is Claude's to go on from — nothing waits for the client
   const sig=fid+":"+(outCur ? "outline" : cur?.key||"done"); if(sig!==stageSig){ stageSig=sig; chatHint=false; sure=false; fixErr=""; }
   // floor tabs: one per marked plan; a single plan needs none
   const tb=$("tabs"); tb.hidden = L.length<2; tb.innerHTML="";
@@ -1523,7 +1561,7 @@ function renderDraw(){
     const amap={connecting:linkTxt, analyzing:"מנתח את התמונה…", updated:"מחכה לאישורך", update_requested:"מעדכן…", comments:o?.chat?.status==="fixing" ? CHAT_FIX : "מתקן לפי ההערות…",
       approve_requested:"מעדכן לפי השינויים שלך וממשיך…", self_fixed:"קורא את הקונטור מהקובץ שערכת…", final:"אושר — ממשיך לשרטוט…"};
     title = !outCur ? "אושר" : why || amap[ost];                  // a mark that is missing is said instead of "waiting for your approval"
-    canApprove = ready && !why; canNote = ready;
+    canApprove = ready && !why; canNote = ready; run = auto && ready;
     if(outCur && O_WORK.includes(ost)) eta = outlineRun(ost).eta;
     if(outCur && o?.chat?.status==="summarized" && o.chat.summary) note=["סוכם בשיחה:", o.chat.summary];
     renderTrace();
@@ -1547,11 +1585,13 @@ function renderDraw(){
     canApprove = !viewing && !heldF && (last || (!!cur && s.status==="ready" && !oc.length));   // a file that waits to be sent comes first: nothing is approved over it
     canNote = !viewing && !heldF && !!cur && s.status==="ready" && !oc.length;
     clar = !viewing && !!cur && s.status==="clarify";
+    run = auto && (last || (!!cur && s.status==="ready" && !oc.length));
     if(cur && ["working","comments"].includes(s.status)) eta = s.eta||{};
-    if(cur){ if(s.status==="clarify") note=["הבהרה:", s.chat?.text||""]; else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=["לבדיקה:", s.note]; }
+    if(cur){ if(s.status==="clarify") note=["הבהרה:", s.chat?.text||""]; else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=noteLine(s.note); }
     $("demoBar").hidden = !demo || !cur;
     $("demoReady").disabled = !cur || s.status!=="working" || !!viewKey;
   }
+  if(run){ title="משרטט"; canApprove=false; canNote=false; eta=eta||{}; }
   if(viewKey) title="שלב שהסתיים — לצפייה בלבד"; else if(!act) title="קומה שהסתיימה — לצפייה בלבד";
   else if(held) title = isFix(held.cmd) ? HELD_FIX : HELD;        // the command that starts the work was not sent: no work is shown
   else if(stuck==="stuck") title=STUCK[1]; else if(stuck==="checking") title=CHECKING[1];
@@ -1567,7 +1607,9 @@ function renderDraw(){
   if(nl) $("actNote").setAttribute("aria-expanded", String($("actNote").classList.contains("open"))); else $("actNote").removeAttribute("aria-expanded");
   // one action panel: "מאשר" (or "שלח הערות" once a note is written), and the three ways to answer a stage
   const send = canNote && hasDraft();
-  $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : last ? "המשך לשכבות" : "המשך לשלב הבא";
+  $("aMain").hidden=false; $("nMain").hidden=true; $("cmSaved").hidden=true; $("sw").hidden=false;
+  $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : autoOn() && job.step==="draw" ? "בסוף, בשלב ההערות" : last ? "המשך להערות" : "המשך לשלב הבא";
+  paintSw($("sw"), live && !viewing && !heldF && (canApprove || canNote || clar));   // the switch moves only while the tool waits for the client
   $("oApprove").classList.toggle("send", send); $("oApprove").disabled = !(send || canApprove);
   $("oComments").disabled=!canNote;
   // editing in AutoCAD: a link that downloads the newest file of this floor, then a button that takes the edited file back
@@ -1584,17 +1626,154 @@ function renderDraw(){
   $("cm").hidden=!(canNote&&draft.open); $("oComments").setAttribute("aria-expanded",String(canNote&&draft.open)); $("oComments").classList.toggle("on",canNote&&draft.open);
   $("chatLine").hidden = !(chatHint && (canNote || clar));
 }
+/* ---------- step 3: notes — every stage drawn; a note per stage, kept by itself; Claude fixes them on a press ---------- */
+// A note is the stage's clientNote ({text, at, images?}; stage 0: the floor's outline.clientNote), saved a moment after the
+// typing stops — no wake. "תקן הערות לשלב" / "סיימתי להעיר, תקן את הכול" mark the stages "fixing" and wake Claude; Claude fixes,
+// writes fixedAt, clears clientNote and gives the stage back its status. A stage fixed since the client last opened it carries a
+// blue dot until it is pressed (seenFixAt, written by the page). A stage with no note is right as it is.
+let cmMode="draw";                       // what the note box holds: the draft of the drawing step, or a stage's note of the notes step
+const NKEYS=["outline", ...ROLES.map(r=>r.key)];
+const nSel={}, nPend={};                 // the stage picked on each floor; a note typed and not saved yet ("<plan id>:<key>")
+let nOpen=null, nTimer=null, nSig="", thSig="";
+const noteLine = n => /^הנחה:/.test(n) ? ["הנחה:", n.replace(/^הנחה:\s*/,"")] : ["לבדיקה:", n];
+const nDoc = (fid,k) => k==="outline" ? (floors[fid]?.outline||null) : (stOf(fid)[k]||null);
+const hasNote = n => !!n && (String(n.text||"").trim().length>0 || (n.images||[]).length>0);
+const nLocal = (fid,k) => nPend[fid+":"+k] || nDoc(fid,k)?.clientNote || null;
+const notedKeys = fid => NKEYS.filter(k=>hasNote(nLocal(fid,k)));
+const isFixing = (fid,k) => nDoc(fid,k)?.status==="fixing";
+const fixingAny = () => floorList().some(f=>NKEYS.some(k=>isFixing(f.id,k)));
+const fixedUnseen = (fid,k) => { const d=nDoc(fid,k); return !!d?.fixedAt && !(d.seenFixAt && Date.parse(d.seenFixAt)>=Date.parse(d.fixedAt)); };
+const selKey = fid => nSel[fid] || notedKeys(fid)[0] || NKEYS.find(k=>isFixing(fid,k)) || "wall_ext";
+const nLabel = k => k==="outline" ? "קונטור וחתכים" : ROLE[k].label;
+// when the fix that runs now began: the earliest stage in "fixing"
+function fixRun(){ let t=null; floorList().forEach(f=>NKEYS.forEach(k=>{ if(!isFixing(f.id,k)) return;
+  const e = k==="outline" ? floors[f.id]?.outlineEta : stOf(f.id)[k].eta, t0=Date.parse(e?.startedAt||"")||0;
+  if(!t || t0<t.t0) t={t0, eta:e||{}}; })); return t; }
+// Claude's own line on the stage: its note, and what it assumed where the image did not decide (stage 0: the questions it answered itself)
+function claudeNote(fid,k){
+  if(k==="outline"){ const o=floors[fid]?.outline||{}, ch={...(o.answers||{}), ...(o.choice||{})};
+    const as=(o.questions||[]).filter(q=>q.assumed).map(q=>{ const op=(q.options||[]).find(x=>x.v===ch[q.key]); return q.text+(op ? " — "+op.label : ""); });
+    if(as.length) return ["הנחה:", [...as, o.note].filter(Boolean).join(" · ")];
+    return o.note ? noteLine(o.note) : null; }
+  const n=stOf(fid)[k]?.note; return n ? noteLine(n) : null; }
+async function writeNote(fid,k){
+  const key=fid+":"+k, v=nPend[key]; if(!v) return;
+  const val = hasNote(v) ? {text:v.text, at:new Date().toISOString(), ...((v.images||[]).length ? {images:v.images} : {})} : null;
+  try{
+    if(k==="outline"){ floors[fid]={...(floors[fid]||FLOOR0), outline:{...(floors[fid]?.outline||{}), clientNote:val}}; if(live) await floorRef(fid).update({outline:{clientNote:val}}); }
+    else{ const s=stOf(fid)[k]; s.clientNote=val; if(live){ try{ await stRef(fid,k).update({clientNote:val}); }catch(e){ await stRef(fid,k).set({...s}); } } }
+    if(nPend[key]===v) delete nPend[key];
+  }catch(e){ toast("השמירה נכשלה: "+(e.message||e.code)); }
+  render(); }
+const flushNotes = () => { clearTimeout(nTimer); nTimer=null; return Promise.all(Object.keys(nPend).map(key=>{ const i=key.indexOf(":"); return writeNote(key.slice(0,i), key.slice(i+1)); })); };
+function noteInput(){ const fid=curFid(), k=selKey(fid), before=hasNote(nLocal(fid,k));
+  nPend[fid+":"+k]={text:$("cmText").value, images:nLocal(fid,k)?.images||[]};
+  clearTimeout(nTimer); nTimer=setTimeout(flushNotes, 800);
+  if(before!==hasNote(nLocal(fid,k))) renderNotes(); else $("cmSaved").hidden=true; }
+async function noteImages(files){ const fid=curFid(), k=selKey(fid);
+  for(const f of files){ if(!f.type.startsWith("image/") || !assets) continue;
+    try{ const a=await assets.upload(f), cur=nLocal(fid,k)||{}; nPend[fid+":"+k]={text:cur.text||$("cmText").value||"", images:[...(cur.images||[]), a.id]}; await writeNote(fid,k); }
+    catch(err){ toast("העלאת התמונה נכשלה: "+(err.message||err.code)); } } }
+async function markSeen(fid,k){ const d=nDoc(fid,k); if(!fixedUnseen(fid,k)) return; const at=d.fixedAt;
+  if(k==="outline"){ floors[fid]={...floors[fid], outline:{...d, seenFixAt:at}}; if(live) try{ await floorRef(fid).update({outline:{seenFixAt:at}}); }catch(e){} }
+  else{ d.seenFixAt=at; if(live) try{ await stRef(fid,k).update({seenFixAt:at}); }catch(e){} }
+  render(); }
+// the fix: the comment leaves inside the click, then the notes typed last are saved and the stages are marked "fixing"
+async function fixNotes(cmd, targets, el){
+  if(!targets.length || fixingAny() || job.step!=="notes") return;
+  const w=wake(cmd, el, curFid()), now=new Date().toISOString();
+  await flushNotes();
+  for(const [fid,k] of targets){
+    if(k==="outline"){ const o=floors[fid]?.outline||{}; floors[fid]={...floors[fid], outline:{...o, status:"fixing"}, outlineEta:{startedAt:now}};
+      if(live) try{ await floorRef(fid).update({outline:{status:"fixing"}, outlineEta:{startedAt:now}}); }catch(e){} }
+    else{ const s=stOf(fid)[k]; Object.assign(s,{status:"fixing", eta:{startedAt:now}}); if(live) try{ await stRef(fid,k).update({status:"fixing", eta:{startedAt:now}}); }catch(e){} } }
+  render(); await w; toast("מתקן לפי ההערות"); }
+function notesAct(a, e){
+  const fid=curFid(), k=selKey(fid), lock=fixingAny() || job.step!=="notes";
+  if(a==="comments"){ nOpen=!nOpenNow(); render(); if(nOpen && !lock) $("cmText").focus(); return; }
+  if(a==="chat"){ chatHint=true; render(); toast($("chatLine").textContent); return; }
+  if(a==="edit"){ if(!$("oEdit").hasAttribute("href")) e.preventDefault(); return; }   // a plain download of the floor's newest file
+  if(lock) return;
+  if(a==="nfix"){ if(hasNote(nLocal(fid,k))) fixNotes("notes:fix:"+k, [[fid,k]], $("nFix")); return; }
+  if(a==="nall"){ fixNotes("notes:fix_all", floorList().flatMap(f=>notedKeys(f.id).map(x=>[f.id,x])), $("nAll")); return; }
+  if(a==="main"){ if(floorList().some(f=>notedKeys(f.id).length)) return; viewStep=null; viewFloor=null; saveJob({step:"layers"}); toast("ממשיך לשכבות"); }
+}
+const nOpenNow = () => nOpen ?? hasNote(nLocal(curFid(), selKey(curFid())));
+function drawNoteThumbs(n, lock){ const ims=n?.images||[], sig=ims.join()+"|"+lock; if(sig===thSig) return; thSig=sig;
+  const th=$("cmThumbs"); th.innerHTML="";
+  ims.forEach((id,j)=>{ const f=document.createElement("figure"); f.innerHTML=`<img alt="צילום מסך ${j+1}"><button aria-label="הסר">✕</button>`;
+    f.querySelector("img").src="/_blob/"+aid(id); const b=f.querySelector("button"); b.disabled=lock;
+    b.onclick=()=>{ const fid=curFid(), k=selKey(fid), cur=nLocal(fid,k)||{}; nPend[fid+":"+k]={text:cur.text||"", images:(cur.images||[]).filter(x=>x!==id)}; writeNote(fid,k); };
+    th.appendChild(f); }); }
+function renderNotes(){
+  const L=floorList(), fid=curFid(), fixing=fixingAny(), lock = fixing || !live&&!demo || job.step!=="notes";
+  const sel=selKey(fid), stuck = stuckShown = curStuck(), anyNote=L.some(f=>notedKeys(f.id).length);
+  if(cmMode!=="notes"){ cmMode="notes"; nSig=""; thSig=""; }
+  // floor tabs: every floor can be opened; the chip says what it carries
+  const tb=$("tabs"); tb.hidden = L.length<2; tb.innerHTML="";
+  if(L.length>1) L.forEach(f=>{ const b=document.createElement("button"), n=document.createElement("span"), c=document.createElement("span"), m=notedKeys(f.id).length;
+    const chip = NKEYS.some(k=>isFixing(f.id,k)) ? ["work","מתקן"] : m ? ["work", m===1 ? "הערה אחת" : m+" הערות"] : ["ok","✓"];
+    b.type="button"; b.className="tab"+(f.id===fid?" on":""); b.setAttribute("role","tab"); b.setAttribute("aria-selected",String(f.id===fid));
+    n.textContent=f.name; c.className="chip2 "+chip[0]; c.textContent=chip[1]; b.append(n,c);
+    b.onclick=()=>{ viewFloor=f.id; nOpen=null; lastDrawn=""; vb=null; render(); }; tb.appendChild(b); });
+  // the stage list: every stage can be picked
+  const ol=$("catList"); ol.innerHTML=""; let grp=null;
+  NKEYS.forEach(k=>{ const g = k==="outline" ? "0 · קונטור" : (()=>{ const r=ROLE[k]; if(r.stage===grp) return null; grp=r.stage; return `${stageNo(grp)} · ${STAGES.find(x=>x.key===grp).title}`; })();
+    if(g){ const gh=document.createElement("li"); gh.className="cgrp"; gh.textContent=g; ol.appendChild(gh); }
+    const cls = isFixing(fid,k) ? "fixing" : hasNote(nLocal(fid,k)) ? "noted" : fixedUnseen(fid,k) ? "fixed" : "approved";
+    const li=document.createElement("li"); li.className=`cat s-${cls}`+(k===sel?" sel":""); li.dataset.key=k;
+    const b=document.createElement("button"); b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm"></span><span class="ly"></span>`;
+    b.querySelector(".ic").textContent=ICON[cls]||""; b.querySelector(".nm").textContent=nLabel(k); b.querySelector(".ly").textContent = k==="outline" ? "A-FLOR-OTLN" : ROLE[k].nl[0];
+    if(cls==="fixed") b.title="תוקן לפי ההערה שלך"; b.setAttribute("aria-current", k===sel ? "true" : "false");
+    b.onclick=()=>{ catsOpen=false; if(nSel[fid]!==k){ nSel[fid]=k; nOpen=null; } if(lastDrawn.startsWith?.("o:") || k==="outline") lastDrawn=""; markSeen(fid,k); render(); };
+    li.appendChild(b); ol.appendChild(li); });
+  paintCats();
+  // the drawing of the stage picked
+  $("oact").hidden=true; $("chg").hidden=true; $("viewing").hidden=true; $("demoBar").hidden=true;
+  $("viewTitle").textContent=nLabel(sel); $("viewSub").textContent=" · שכבה "+(sel==="outline" ? "A-FLOR-OTLN" : ROLE[sel].nl[0]);
+  if(sel==="outline") renderTrace(); else paintDrawing(sel);
+  // the banner: the whole drawing is done; while a fix runs, the bar moves
+  const total=ROLES.length+1, fx=fixing ? fixRun() : null;
+  let title = fixing ? "מתקן" : anyNote ? "מחכה להערותיך" : "מחכה לאישורך";
+  if(stuck==="stuck") title=STUCK[1]; else if(stuck==="checking") title=CHECKING[1];
+  $("bnTitle").textContent=title; $("bnMeta").textContent = fixing ? L.flatMap(f=>NKEYS.filter(k=>isFixing(f.id,k)).map(nLabel)).join(" · ") : `כל ${total} השלבים שורטטו`;
+  $("stuckBtn").hidden = stuck!=="stuck";
+  if(fixing && stuck!=="stuck"){ barBase=0; barEta=fx?.eta||{}; } else { barBase=-1; barEta=null; } paintBanner();
+  if(fixing && stuck!=="stuck"){ $("bnFill").style.width="0"; }
+  // the line under the drawing: Claude's note on this stage, or its line on a fix that stopped
+  const nt = stuck==="stuck" ? ["", checkNote()] : claudeNote(fid, sel);
+  $("actNote").hidden=!nt || !nt[1]; $("actNoteK").textContent = nt ? nt[0] : ""; $("actNoteT").textContent = nt ? (nt[0] ? " " : "")+nt[1] : "";
+  $("actNote").classList.remove("long","open"); $("actNote").removeAttribute("aria-expanded");
+  // the buttons: one "מאשר" while there is no note; the two fixes once there is one
+  $("aMain").hidden=anyNote; $("nMain").hidden=!anyNote; $("sw").hidden=true;   // the switch has done its part: no switch in the notes step
+  $("oMainT").textContent="מאשר"; $("oMainS").textContent="המשך לשכבות"; $("oApprove").classList.remove("send"); $("oApprove").disabled=lock || anyNote;
+  const canFix = !lock && hasNote(nLocal(fid,sel));
+  $("nFix").disabled=!canFix; $("nFix").classList.toggle("send", canFix); $("nAll").disabled=lock;
+  $("sure").hidden=true; $("fixNote").hidden=true; $("oFix").hidden=true;
+  const open=nOpenNow();
+  $("oComments").disabled=false; $("oComments").classList.toggle("on",open); $("oComments").setAttribute("aria-expanded",String(open));
+  { const wf=workFile(fid), dl=$("oEdit"); dl.hidden=false; const can=!lock && !!wf && !demo; dl.classList.toggle("off",!can);
+    if(can){ dl.href=DRIVE_DL(wf.file_id); dl.title=wf.title; dl.removeAttribute("aria-disabled"); } else { dl.removeAttribute("href"); dl.setAttribute("aria-disabled","true"); } }
+  $("oChat").disabled=lock; $("oChat").classList.remove("ask"); $("chatLine").hidden=!(chatHint && !lock);
+  // the note box: the note of the stage picked — its text is set only when another stage is picked, or the stored note changed while the box is not in use
+  $("cm").hidden=!open; $("cmText").disabled=lock;
+  const n=nLocal(fid,sel), sig=fid+":"+sel;
+  if(sig!==nSig || (document.activeElement!==$("cmText") && !nPend[sig] && $("cmText").value!==(n?.text||""))){ nSig=sig; $("cmText").value=n?.text||""; }
+  drawNoteThumbs(n, lock);
+  $("cmSaved").hidden = lock || !(hasNote(nDoc(fid,sel)?.clientNote) && !nPend[sig]);
+}
 function drawThumbs(){ const th=$("cmThumbs"); th.innerHTML=""; draft.imgs.forEach((im,j)=>{ const f=document.createElement("figure"); f.innerHTML=`<img alt="צילום מסך ${j+1}"><button aria-label="הסר">✕</button>`; f.querySelector("img").src=im.url; f.querySelector("button").onclick=()=>{ draft.imgs.splice(j,1); drawThumbs(); renderDraw(); }; th.appendChild(f); }); }
 async function addFiles(files){ for(const f of files){ if(!f.type.startsWith("image/")) continue; const rec={url:URL.createObjectURL(f),id:null}; draft.imgs.push(rec); drawThumbs(); renderDraw();
   if(assets){ try{ const a=await assets.upload(f); rec.id=a.id; }catch(err){ toast("העלאת התמונה נכשלה: "+(err.message||err.code)); } } } }
-$("cmText").addEventListener("paste",e=>{ const fs=[...(e.clipboardData?.files||[])]; if(fs.length){ e.preventDefault(); addFiles(fs); } });
-$("cmText").oninput=e=>{ const was=hasDraft(); draft.text=e.target.value; if(was!==hasDraft()) renderDraw(); }; // only the main button changes; the text itself is never touched
-$("cmFile").onchange=e=>{ addFiles([...e.target.files]); e.target.value=""; };
+$("cmText").addEventListener("paste",e=>{ const fs=[...(e.clipboardData?.files||[])]; if(fs.length){ e.preventDefault(); if(visStep()==="notes") noteImages(fs); else addFiles(fs); } });
+$("cmText").oninput=e=>{ if(visStep()==="notes"){ noteInput(); return; } const was=hasDraft(); draft.text=e.target.value; if(was!==hasDraft()) renderDraw(); }; // only the main button changes; the text itself is never touched
+$("cmFile").onchange=e=>{ const fs=[...e.target.files]; e.target.value=""; if(visStep()==="notes") noteImages(fs); else addFiles(fs); };
 // a note longer than three lines opens and closes on a press
 { const n=$("actNote"), flip=()=>{ if(n.classList.contains("long")){ n.classList.toggle("open"); n.setAttribute("aria-expanded", String(n.classList.contains("open"))); } };
   n.addEventListener("click", flip); n.addEventListener("keydown", e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); flip(); } }); }
 $("act").addEventListener("click",async e=>{
   const a=e.target.closest("[data-a]")?.dataset.a; if(!a) return;
+  if(visStep()==="notes"){ notesAct(a, e); return; }
   if(a==="comments"){ draft.open=!draft.open; render(); if(draft.open) $("cmText").focus(); return; }
   if(a==="chat"){ chatHint=true; render(); toast($("chatLine").textContent); $("chatLine").scrollIntoView({block:"nearest"}); return; }             // nothing is written: the session finds the floor and the stage in the store
   if(a==="main"){ if(hasDraft()) await sendNotes(); else await approve(); return; }
@@ -1628,7 +1807,7 @@ async function approve(){
   if(!acting()) return;
   if(editOn() && !hasDraft()){ sure=true; render(); $("sure").scrollIntoView({block:"nearest"}); return; }   // a file was taken for editing and none came back
   const fid=activeFloorId(), now=new Date().toISOString();
-  if(allDone()){ viewStep=null; await saveJob({step:"layers"}); return; }   // every floor is drawn and approved
+  if(allDone()){ viewStep=null; await saveJob({step:"notes"}); return; }   // every floor is drawn and approved: the notes step
   if(F().step!=="draw"){ await outlineAct("approve"); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k];
   if(st.status!=="ready" || openChanges().length) return;
@@ -1636,6 +1815,7 @@ async function approve(){
   if(nx) await startFloor(nx.id, now);                            // its document exists before this floor is finished: no moment with a floor that has none
   await saveStage(k,{status:"approved",history:[...st.history,{at:now,action:"approved"}]},fid);
   if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; wake("floor:"+nx.id+":start", null, nx.id); toast("אושר — ממשיך ל"+nx.name); return; }
+  if(allDone()){ viewKey=null; viewFloor=null; viewStep=null; lastDrawn=""; vb=null; await saveJob({step:"notes"}); toast("אושר — שלב ההערות"); return; }   // the last stage: no wake, the notes step stays in the page
   if(await nextStage(fid)) wake("stage:"+k+":approved", null, fid);
   toast("אושר");
 }

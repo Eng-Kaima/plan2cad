@@ -7,6 +7,8 @@ import json, sys, itertools
 import numpy as np, cv2
 
 SIG = {"ok": 1.0, "likely": 3.0, "x": 10.0}
+DERIVED = 5.0         # cm, a value that is not written (symmetry, a wall thickness from the image, a split): the written values win
+ANSWERED = 0.2        # cm, a value the client typed or picked (outline.chainEdits / a question's answer): it holds
 PRIOR = 12.0          # cm, pixel-picked face position
 FLAG = 3.0            # cm residual on a written value that makes a question
 WALLS = (7, 10, 15, 20, 25, 30, 40)  # 7 = thin block partition, common in old plans
@@ -41,7 +43,8 @@ def solve(d, L, answers=None):
             if exc.get(key, s.get("excluded", False)):
                 continue
             r = np.zeros(len(names)); r[idx[s["to"]]] = 1; r[idx[s["from"]]] = -1
-            v = float(vals.get(key, s["v"])); sg = 1.0 if key in vals else SIG[s.get("conf", "ok")]
+            v = float(vals.get(key, s["v"]))
+            sg = ANSWERED if key in vals else DERIVED if s.get("derived") else SIG[s.get("conf", "ok")]
             rows.append(r); rhs.append(v); w.append(1 / sg); tags.append(key)
     for k in names:  # pixel priors
         r = np.zeros(len(names)); r[idx[k]] = 1; rows.append(r); rhs.append(L[k][1]); w.append(1 / PRIOR); tags.append("prior:" + k)
@@ -63,11 +66,48 @@ def cost(d, pos, vals, exc):
     return out
 
 
+def total_conflicts(d, answers):
+    """a written dimension that spans two or more segments of another chain on the same axis (an overall dimension and the
+    chain under it) and differs from their written sum by more than FLAG -> [(chain, i, other chain, i0, i1, sum)].
+    Nothing for a value the client already answered, or when a derived / excluded segment is in the span."""
+    vals, out = (answers or {}).get("vals", {}), []
+    for c in d["chains"]:
+        for i, s in enumerate(c["segs"]):
+            k = f"{c['id']}:{i}"
+            if k in vals or s.get("excluded") or s.get("derived"):
+                continue
+            for cc in d["chains"]:
+                if cc is c or cc["axis"] != c["axis"]:
+                    continue
+                S = cc["segs"]
+                for i0, a in enumerate(S):
+                    if a["from"] != s["from"]:
+                        continue
+                    tot, j = 0.0, i0
+                    while j < len(S):
+                        if S[j].get("excluded") or S[j].get("derived") or (j > i0 and S[j]["from"] != S[j - 1]["to"]):
+                            break
+                        tot += float(vals.get(f"{cc['id']}:{j}", S[j]["v"]))
+                        if S[j]["to"] == s["to"]:
+                            if j > i0 and abs(tot - float(s["v"])) > FLAG:
+                                out.append((c, i, cc, i0, j, round(tot, 1)))
+                            break
+                        j += 1
+    return out
+
+
+def _fix_keys(q):
+    return {o["v"].split("=")[0] for o in q["options"]}
+
+
 def questions(d, L, answers, res):
-    """a chain with a written value off by more than FLAG -> options: each alt of that chain, scored by the global fit."""
+    """a chain with a written value off by more than FLAG -> options: each alt of that chain, scored by the global fit.
+    An overall dimension that differs from the sum of the chain under it, with no misread alt that closes them, is asked as
+    it is: which chain, which values, and two options — keep the written value / use the chain's sum."""
+    vals = (answers or {}).get("vals", {})
     qs = []
     for c in d["chains"]:
-        keys = [f"{c['id']}:{i}" for i in range(len(c["segs"]))]
+        keys = [f"{c['id']}:{i}" for i in range(len(c["segs"])) if not c["segs"][i].get("derived")]
         bad = [k for k in keys if not res[k]["excluded"] and abs(res[k]["res"]) > FLAG]
         if not bad:
             continue
@@ -75,6 +115,8 @@ def questions(d, L, answers, res):
         cands = []
         for cc in d["chains"]:
             for i, s in enumerate(cc["segs"]):
+                if s.get("derived"):
+                    continue
                 for a in s.get("alt", []):
                     cands.append((f"{cc['id']}:{i}", a, s["v"]))
         opts = []
@@ -89,8 +131,26 @@ def questions(d, L, answers, res):
         good = [o for o in opts if o["worst"] <= FLAG][:3]
         if good:
             cur = max(abs(res[k]["res"]) for k in bad)
-            qs.append({"key": c["id"], "chain": c["id"], "text": f"שרשרת {c['id']} לא נסגרת (סטייה {cur:g} ס״מ) — איזו מידה נקראה לא נכון?",
-                       "options": [{"v": o["v"], "label": o["label"] + (f" (נשאר {o['worst']:g})" if o["worst"] > 0.5 else "")} for o in good]})
+            cid = c["id"]
+            vs = " + ".join(format(float(vals.get(f"{cid}:{i}", s["v"])), "g") for i, s in enumerate(c["segs"]) if not s.get("excluded") and not s.get("derived"))
+            qs.append({"key": c["id"], "chain": c["id"], "kind": "chain",
+                       "text": f"שרשרת {c['id']} ({vs}) לא מתאימה לשאר המידות — סטייה {cur:g} ס״מ. איזו מידה נקראה לא נכון?",
+                       "options": [{"v": o["v"], "label": o["label"] + (f" (נשאר {o['worst']:g})" if o["worst"] > 0.5 else "")} for o in good],
+                       "default": good[0]["v"]})
+    for c, i, cc, i0, i1, tot in total_conflicts(d, answers):
+        k = f"{c['id']}:{i}"; v = float(c["segs"][i]["v"])
+        span = {f"{cc['id']}:{j}" for j in range(i0, i1 + 1)}
+        if any(_fix_keys(q) & span for q in qs):
+            continue   # a misread value of the chain under it closes both: that question is the one to ask
+        qs = [q for q in qs if q.get("chain") not in (c["id"], cc["id"])]
+        cid = cc["id"]
+        parts = " + ".join(format(float(vals.get(f"{cid}:{j}", cc["segs"][j]["v"])), "g") for j in range(i0, i1 + 1))
+        qs.append({"key": k, "chain": c["id"], "kind": "total", "of": cc["id"],
+                   "text": f"המידה הכתובה {v:g} (שרשרת {c['id']}) שונה מסכום שרשרת {cc['id']} באותו קטע: {parts} = {tot:g} "
+                           f"(הפרש {abs(tot - v):g} ס״מ). לפי איזו לשרטט?",
+                   "options": [{"v": f"{k}={v:g}", "label": f"המידה הכתובה {v:g}"},
+                               {"v": f"{k}={tot:g}", "label": f"סכום השרשרת {tot:g}"}],
+                   "default": f"{k}={v:g}"})
     seen, uniq = set(), []
     for q in qs:
         sig = tuple(o["v"] for o in q["options"])
@@ -106,6 +166,8 @@ def written_thicknesses(d, answers=None):
     W = set()
     for c in d["chains"]:
         for i, s in enumerate(c["segs"]):
+            if s.get("derived"):
+                continue   # a thickness taken from the image is not one the plan states
             v = float(vals.get(f"{c['id']}:{i}", s["v"]))
             if 1 < v < 60:
                 W.add(round(v))
@@ -119,7 +181,7 @@ def rooms_and_gaps(d, pos, answers=None):
         x0, x1 = sorted((pos[r["x"][0]], pos[r["x"][1]])); y0, y1 = sorted((pos[r["y"][0]], pos[r["y"][1]]))
         R.append({"id": r["id"], "name": r["name"], "poly": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
                   "w": round(x1 - x0), "h": round(y1 - y0), "area": round((x1 - x0) * (y1 - y0) / 1e4, 2), "open": r.get("open", []),
-                  **({"group": r["group"]} if r.get("group") else {})})
+                  **({"group": r["group"]} if r.get("group") else {}), **({"written": False} if r.get("written") is False else {})})
     G = []
     for a, b in itertools.combinations(R, 2):
         (ax0, ay0), (ax1, ay1) = a["poly"][0], a["poly"][2]; (bx0, by0), (bx1, by1) = b["poly"][0], b["poly"][2]
@@ -153,7 +215,7 @@ def run(chains_path, corr, answers=None):
             k = f"{c['id']}:{i}"
             segs.append({"v": s["v"], "conf": s.get("conf", "ok"), "alt": s.get("alt", []), "note": s.get("note", ""),
                          "a": round(pos[s["from"]], 1), "b": round(pos[s["to"]], 1), "res": res[k]["res"], "excluded": res[k]["excluded"],
-                         "pergola": s.get("pergola", False)})
+                         "pergola": s.get("pergola", False), **({"derived": True} if s.get("derived") else {})})
             if k in answers.get("vals", {}) and float(answers["vals"][k]) != float(s["v"]):
                 segs[-1]["chosen"] = float(answers["vals"][k])   # the client said the written value is wrong: drawn and shown as chosen
         chains.append({"id": c["id"], "axis": c["axis"], "at": round(float(at), 1), "segs": segs})

@@ -9,7 +9,7 @@ as it is: upload it as an asset and write {patch:{asset}} on plan2cad/job — th
 usage: python sheet.py prep  <file> <job> [--rot=0|90|180|270]
        python sheet.py zoom  <job> <page> <x0> <y0> <x1> <y1> [--k=N]
        python sheet.py write <job> [--prev=<job.json>] [--out=<job>/out/<cmd_id>.json] [--result=TEXT]
-       python sheet.py crop  <job> <plan id>
+       python sheet.py crop  <job> <plan id> [--no-deskew]
 
 prep  -> <job>/sheet/page_<n>.jpg      the page at full resolution (a PDF page is rendered at 200 dpi; a page is kept at up to
                                        50 megapixels — a permit sheet is a long strip, so the limit is on the area, not on a side)
@@ -26,7 +26,9 @@ write -> reads <job>/sheet/sheet.json, checks it, draws <job>/sheet/check_<n>.jp
          as <job>/sheet/sheet_update.json and, with --out, as <job>/out/<cmd_id>.job.json, named in the result file as
          "job_file"; the result file also lists "sheet_views" — the images the session uploads (job.sheetViews = their asset ids)
 crop  -> <job>/<plan id>/src.jpg (the plan with its dimension chains, at full resolution): the input of read_plan.py prep
-         for that floor; <job>/<plan id> is the floor's own job folder from here on. And floor.json: id, n, name, and the
+         for that floor. A scan that is a little skewed (the walls DESKEW_MIN..DESKEW_MAX degrees off the axes) is
+         straightened here, so the background image and every reading of the floor share one square image (a permit sheet
+         scanned 0.9° off drifted 11 cm at the corners); the angle is in floor.json ("deskew_deg") and on the FLOOR line; <job>/<plan id> is the floor's own job folder from here on. And floor.json: id, n, name, and the
          kinds of the floor's files in the drive (store.plan_put) — "work_kind" / "final_kind": "work_2" -> work_2_v1.dxf;
          a file with ONE plan keeps the plain names ("work" -> work_v1.dxf)
 
@@ -55,6 +57,7 @@ LOW_RES = 600      # px across a plan in the file: below it the written dimensio
 MIN_SIDE = 0.02    # of the page's long side: anything smaller is not a drawing
 OUTSIDE = 0.05     # a frame may leave the page by this share of its own size (a hand-drawn frame is not exact)
 MARGIN = 0.04      # added around a plan's frame when it is cropped
+DESKEW_MIN, DESKEW_MAX = 0.2, 5.0   # degrees: below — nothing to fix; above — not a skewed scan (a slanted wall, or a 90° turn)
 
 
 def _sd(job):
@@ -299,7 +302,41 @@ def write(job, prev=None, out=None, result=None):
     return upd
 
 
-def crop(job, pid):
+def skew_angle(im, side=2000):
+    """the scan's skew in degrees (PIL's rotate() by it straightens the image): the length-weighted median deviation from the
+    nearest axis of the long straight lines (walls, dimension lines) — Hough on the edges. None when too few lines."""
+    import cv2
+    import numpy as np
+    g = im.convert("L")
+    s = min(1.0, side / max(g.size))
+    if s < 1:
+        g = g.resize((round(g.width * s), round(g.height * s)), Image.LANCZOS)
+    a = np.asarray(g)
+    e = cv2.Canny(a, 50, 150)
+    L = cv2.HoughLinesP(e, 1, np.pi / 1800, threshold=80, minLineLength=max(60, int(0.08 * min(a.shape))), maxLineGap=4)
+    if L is None:
+        return None
+    dev, w = [], []
+    for x0, y0, x1, y1 in L.reshape(-1, 4).tolist():
+        ang = math.degrees(math.atan2(y1 - y0, x1 - x0))
+        d = (ang + 45) % 90 - 45            # off the nearest axis, image coordinates (y down)
+        if abs(d) <= DESKEW_MAX + 1:
+            dev.append(d); w.append(math.hypot(x1 - x0, y1 - y0))
+    if len(dev) < 8:
+        return None
+    o = np.argsort(dev); c = np.cumsum(np.asarray(w)[o])
+    return float(np.asarray(dev)[o][np.searchsorted(c, c[-1] / 2)])
+
+
+def deskew(im):
+    """-> (image, degrees it was turned by; 0 when it was left as it is)"""
+    a = skew_angle(im)
+    if a is None or not DESKEW_MIN <= abs(a) <= DESKEW_MAX:
+        return im, 0.0
+    return im.rotate(a, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255)), round(a, 3)
+
+
+def crop(job, pid, straighten=True):
     """the plan at full resolution, with a margin, as the source image of its floor"""
     items = json.load(open(os.path.join(job, "sheet", "sheet_update.json"), encoding="utf-8"))["sheet"]["items"]
     it = next((x for x in items if x["id"] == pid and x["kind"] == "plan"), None)
@@ -313,10 +350,12 @@ def crop(job, pid):
     box = [max(0, round((x0 - mx) / s)), max(0, round((y0 - my) / s)), min(p["full_w"], round((x1 + mx) / s)), min(p["full_h"], round((y1 + my) / s))]
     fd = os.path.join(job, pid); os.makedirs(fd, exist_ok=True)
     src = os.path.join(fd, "src.jpg")
-    Image.open(os.path.join(job, "sheet", f"page_{p['n']}.jpg")).crop(box).save(src, quality=95)
+    im = Image.open(os.path.join(job, "sheet", f"page_{p['n']}.jpg")).convert("RGB").crop(box)
+    im, skew = deskew(im) if straighten else (im, 0.0)
+    im.save(src, quality=95)
     many = sum(1 for x in items if x["kind"] == "plan") > 1
     kind = lambda base: f"{base}_{it['n']}" if many else base   # as store.floor_kind; the number is the one the client sees on the sheet
-    _dump({"id": pid, "n": it["n"], "name": it["name"], "page": it["page"], "px_view": it["px"], "px_full": box,
+    _dump({"id": pid, "n": it["n"], "name": it["name"], "page": it["page"], "px_view": it["px"], "px_full": box, "deskew_deg": skew,
            "work_kind": kind("work"), "final_kind": kind("final")}, os.path.join(fd, "floor.json"))
     return src
 
@@ -340,8 +379,8 @@ def main(argv):
     elif cmd == "write" and len(pos) == 2:
         write(pos[1], prev=s("prev"), out=s("out"), result=s("result"))
     elif cmd == "crop" and len(pos) == 3:
-        src = crop(pos[1], pos[2]); fl = json.load(open(os.path.join(os.path.dirname(src), "floor.json"), encoding="utf-8"))
-        print("FLOOR", fl["id"], f"n={fl['n']}", f"work_kind={fl['work_kind']}", f"final_kind={fl['final_kind']}", "src", src)
+        src = crop(pos[1], pos[2], straighten=not opt.get("no-deskew")); fl = json.load(open(os.path.join(os.path.dirname(src), "floor.json"), encoding="utf-8"))
+        print("FLOOR", fl["id"], f"n={fl['n']}", f"work_kind={fl['work_kind']}", f"final_kind={fl['final_kind']}", f"deskew={fl['deskew_deg']}", "src", src)
     else:
         print(__doc__); return 64
     return 0

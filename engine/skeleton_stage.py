@@ -206,11 +206,26 @@ def cut_openings(E, out, openings):
     return [p for p in _polys(W) if p.area > 1], res
 
 
+def slide_panels(p0, p1, n, t):
+    """a sliding door: two panels inside the wall thickness, at 1/3 and 2/3 of it, each 55% of the opening, overlapping"""
+    w = math.hypot(p1[0] - p0[0], p1[1] - p0[1]); u = ((p1[0] - p0[0]) / w, (p1[1] - p0[1]) / w)
+    return [[(p0[0] + u[0] * w * f + n[0] * o, p0[1] + u[1] * w * f + n[1] * o),
+             (p0[0] + u[0] * w * (f + .55) + n[0] * o, p0[1] + u[1] * w * (f + .55) + n[1] * o)]
+            for f, o in ((0.0, t / 3), (0.45, 2 * t / 3))]
+
+
 def draw_opening(msp, o, p0, p1, n, t, layer="A-DOOR-EXTR"):
     """window: frame rectangle across the wall + glass line (A-GLAZ). door: leaf + swing arc that fills the opening
-    exactly — the leaf starts at a jamb on the inner face, the arc ends on the other jamb (A-DOOR-EXTR)."""
+    exactly — the leaf starts at a jamb on the inner face, the arc ends on the other jamb (A-DOOR-EXTR).
+    slide (an exterior sliding door): the two jamb lines across the wall + two overlapping panels in it (A-DOOR-EXTR)."""
     import math
     h = []
+    if o["type"] == "slide":
+        for q in (p0, p1):
+            h.append(msp.add_line(q, (q[0] + n[0] * t, q[1] + n[1] * t), dxfattribs={"layer": layer}).dxf.handle)
+        for a, b in slide_panels(p0, p1, n, t):
+            h.append(msp.add_line(a, b, dxfattribs={"layer": layer}).dxf.handle)
+        return h
     if o["type"] == "window":
         q = [p0, p1, (p1[0] + n[0] * t, p1[1] + n[1] * t), (p0[0] + n[0] * t, p0[1] + n[1] * t)]
         h.append(cad.add_closed(msp, q, "A-GLAZ").dxf.handle)
@@ -293,12 +308,7 @@ def draw_door_int(msp, d, p0, p1, n, t):
     if d["kind"] == "hinge":
         return draw_opening(msp, {"type": "door", "hinge": d["hinge"], "swing": "in"}, p0, p1, n, t, layer="A-DOOR-INTR")
     if d["kind"] == "slide":
-        w = math.hypot(p1[0] - p0[0], p1[1] - p0[1]); u = ((p1[0] - p0[0]) / w, (p1[1] - p0[1]) / w); h = []
-        for f, o in ((0.0, t / 3), (0.45, 2 * t / 3)):
-            q0 = (p0[0] + u[0] * w * f + n[0] * o, p0[1] + u[1] * w * f + n[1] * o)
-            q1 = (q0[0] + u[0] * w * 0.55, q0[1] + u[1] * w * 0.55)
-            h.append(msp.add_line(q0, q1, dxfattribs={"layer": "A-DOOR-INTR"}).dxf.handle)
-        return h
+        return [msp.add_line(a, b, dxfattribs={"layer": "A-DOOR-INTR"}).dxf.handle for a, b in slide_panels(p0, p1, n, t)]
     return []
 
 
@@ -313,8 +323,7 @@ def door_geom(d, p0, p1, n, t):
         da = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
         return [[hp, leaf], [(hp[0] + w * math.cos(a1 + da * i / 12), hp[1] + w * math.sin(a1 + da * i / 12)) for i in range(13)]]
     if d["kind"] == "slide":
-        return [[(p0[0] + u[0] * w * f + n[0] * o, p0[1] + u[1] * w * f + n[1] * o), (p0[0] + u[0] * w * (f + .55) + n[0] * o, p0[1] + u[1] * w * (f + .55) + n[1] * o)]
-                for f, o in ((0.0, t / 3), (0.45, 2 * t / 3))]
+        return slide_panels(p0, p1, n, t)
     return []
 
 
@@ -690,8 +699,8 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
     for c in out.get("chains", []):
         at = place[c["id"]]
         for s in c["segs"]:
-            if s.get("excluded"):
-                continue
+            if s.get("excluded") or s.get("derived"):
+                continue   # a derived value (symmetry, a wall thickness from the image, a split) is not on the plan: never a DIMENSION
             a, b = s["a"], s["b"]
             if c["axis"] == "x":
                 d = msp.add_linear_dim(base=(a, at), p1=(a, c["at"]), p2=(b, c["at"]), angle=0, dimstyle="KAIMA-100", dxfattribs={"layer": "A-ANNO-DIMS"})
@@ -711,6 +720,8 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
     for r in sorted(out["rooms"], key=lambda r: -Polygon(r["poly"]).area):  # an L room = rectangles of one group: one name, in the largest
         if r.get("group") and r["group"] in named:
             continue
+        if not str(r.get("name") or "").strip() or r.get("written") is False:
+            continue   # only text written on the plan goes into the DXF: a name taken from a symbol (רחצה by the bath) is not
         named.add(r.get("group"))
         P = Polygon(r["poly"]); c = P.representative_point().coords[0]
         t = msp.add_text(heb.encode(r["name"], hebmode), height=TXT_H * 1.3, dxfattribs={"layer": "A-ANNO-TEXT", "style": "KAIMA-HEB"})

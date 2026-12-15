@@ -116,6 +116,8 @@ description: This skill should be used when the user starts or continues a plan2
    | `stage:<key>:<status> [<id>]` | פעולה בקטגוריה של הקומה (`approved` / `comments` / `self_fixed`) |
    | `layers:apply_requested` | החלת שכבות, לכל קומה → `final…dxf` |
    | `change:<cat>:<adopt\|restore> [<id>]` | החלטה על שינוי שזוהה בקובץ של הקומה |
+   | `autopilot:on [<id>]` | הלקוח הדליק את הטייס בשלב שחיכה לאישור → "טייס אוטומטי" (למטה) מהשלב הזה |
+   | `notes:fix:<key> [<id>]` / `notes:fix_all [<id>]` | שלב ההערות: תיקון לפי הערות הלקוח → "שלב ההערות" (למטה) |
    | `check` | "בדוק מצב": הכלי מציג עבודה ושום דבר לא זז (הפקודה הסתיימה והשלב לא התעדכן, או 90 דקות בלי שינוי) → סנכרון (למטה) |
    **תחילת קומה** (`plans:confirmed`, `floor:<id>:start`): `python engine/sheet.py crop J <id>` → `F/src.jpg` + `F/floor.json` → `update` למסמך הקומה: `outlineEta = {startedAt}` → שלב 0 בסוכן ("קריאת התמונה"). קומה פעילה שיש לה מסמך ואין לה `outline` אחרי פקודה אחרת (למשל "העלה קובץ מתוקן" בקטגוריה האחרונה של הקומה הקודמת) — מתחילה באותה התעוררות, באותו אופן: בדיקת הסיום תחזיר `busy` עם `fix` שאומר זאת.
 4. `self_fixed` ("העלה קובץ מתוקן"): הלקוח הוריד את קובץ הקומה, ערך אותו באוטוקד והעלה אותו דרך הכלי. בלי COM, ובלי קריאה מהדרייב. המזהה: `stages/<key>.fixed.assetId` (בשלב 0: `outline.fixed.assetId`) → `Artifact read` עם `path` = המזהה → קובץ מקומי → `python engine/upload_read.py check <קובץ הנכס> F/in/<cmd_id>.dxf J/db/<cmd_id>/plan2cad/job.json <work_kind>` (מפענח את ה-base64, ובודק לפי השורה שבקובץ שזו הגרסה האחרונה של קובץ הקומה הזו) → `python engine/upload_read.py diff F/draw/work.dxf F/in/<cmd_id>.dxf` (מה השתנה, לפי handle ולפי שכבה) → עדכון המודל לפי handle (`engine/outline_stage.py read` וכו') מתוך `F/in/<cmd_id>.dxf` → המשך כרגיל. בשלב 0: `python engine/outline_stage.py read F/in/<cmd_id>.dxf F/draw/model.json --prev=J/db/<cmd_id>/plan2cad/job/floors/<plan id>.json --out=F/out/<cmd_id>.json` כותב את העדכון המלא (`status:"final"`, `step:"draw"` של הקומה) ל-`job_file` של קובץ התוצאה.
@@ -141,6 +143,20 @@ description: This skill should be used when the user starts or continues a plan2
 - `status` של הגיליון נכתב רק דרך `sheet.py write`, של הקונטור — דרך `outline_stage.py` (`write` / `read` / `chat-begin`), ושל קטגוריה — דרך `stage_run.py`; תיקון לפי `fix` = להריץ את הסקריפט ולשלוח למסד את מה שכתב (`job_file` / קובץ התוצאה), לא להקליד סטטוס.
 - **השורה בצ'אט מדברת רק על מה שעל המסך** (`floor=` ו-`stage=` בשורת `TOOL`). קריאה אחת מכסה כמה קטגוריות (פתחים → חלונות ודלתות חוץ; תוספות → רצפה/תקרה, עמודים, קירות במבט, ריהוט, מטבח), והלקוח מגיע אליהן אחת אחת: ממצא בקטגוריה שעוד לא על המסך נכתב ב-`note` שלה (יוצג כשיגיע אליה), לא בצ'אט.
 - שאלה ללקוח נשאלת בכלי כשיש לה מקום שם: אילו תוכניות לשרטט — מסך האישור; שטח לא מוגדר ומידה שלא מסתדרת — `outline.questions`; פרט לבדיקה — `note` של הקטגוריה. קריאה של קטגוריה שהתמונה לא מכריעה והתשובה משנה את השרטוט → "הבהרה בשיחה". שאלה אחרת, בקריאת הגיליון או בשלב 0 → `local.status:"error"` ו-`result` = השאלה בשורה אחת; הכלי מציג אותה.
+
+## טייס אוטומטי (`job.autopilot`, דלוק כשחסר)
+המתג בכלי; הכלי כותב אותו רק כשהוא מחכה ללקוח, ונועל אותו בזמן עבודה. כבוי → העבודה שלב אחרי שלב כמו בשאר הקובץ.
+- **דלוק — ריצה רצופה בתור אחד:** אחרי `plans:confirmed` (או `autopilot:on`) — שלב 0 ואז כל הקטגוריות, קומה אחרי קומה, בלי לעצור לאישור ובלי התעוררות ביניהם. לכל שלב: סוכן משנה כרגיל → הכתיבות הרגילות למסד (הכלי מציג את ההתקדמות מהן) → השלב הבא.
+  - תדריך הסוכן בטייס: בשלב 0 `outline_stage.py write … --assume --approve`; בקטגוריה `--assume` (עם `--clarify` אם יש שאלה). **שאלה לא עוצרת**: התשובה הסבירה משורטטת ונשמרת כהנחה — בקונטור `outline.questions[i].assumed:true` + `answer`; בקטגוריה הערה שמתחילה ב-"הנחה:". אין "הבהרה בשיחה" בטייס.
+  - קטגוריה שהסתיימה → `status:"auto_done"` (לא `ready`). קומה הבאה → `set` של מסמך הקומה (`n, name, step:"trace", startedAt`) ותחילת קומה כרגיל.
+  - בסוף הקומה האחרונה → `job.step:"notes"` באותו batch → בדיקת סיום → שורה אחת בצ'אט עם הקישור לכלי.
+  - `autopilot:on`: השלב הממתין → `auto_done`; קונטור עם שינויים של הלקוח (`dirty`) → כמו `approve_requested`; וממשיכים ברצף.
+  - בדיקת הסיום מחזירה `busy` עם `fix` כל עוד הטייס דלוק ויש שלב `ready`/`updated` — זה השלב הבא לעשות, לא "ממתין לאישורך".
+- **שלב ההערות (`job.step:"notes"`)** — מגיעים אליו בסוף ריצת טייס, או (מתג כבוי) כשהלקוח אישר את הקטגוריה האחרונה. הלקוח עובר על השלבים ומעיר; ההערה נשמרת לבד (`stages/<key>.clientNote` = `{text, at, images?}`; שלב 0 — `outline.clientNote`) **בלי להעיר את Claude**. שלב בלי הערה = תקין.
+  - `notes:fix:<key>` / `notes:fix_all`: הכלי כבר כתב `status:"fixing"` (שלב 0: `outline.status:"fixing"`) לכל שלב לתיקון. קרא את כל השלבים ב-`fixing` בכל הקומות (עוד לא נכתבו → בדיקה כל 10 שניות, עד 2 דקות). כל שלב — סוכן משנה כמו הערות לקוח, עם `clientNote` (`text`, ונתיבי `images` אחרי `Artifact read`). אחרי התיקון: קטגוריה → `status:"auto_done"`; שלב 0 → `outline_stage.py write --prev … --approve` (`final`); ובשניהם `fixedAt:<עכשיו>`, `clientNote:null`, `eta:null`. `fix_all` — כל השלבים לפי הסדר, באותו תור. בסוף — בדיקת סיום.
+  - הכלי מציג נקודה כחולה ליד שלב שתוקן (`fixedAt` חדש מ-`seenFixAt`) עד שהלקוח לוחץ עליו.
+  - "מאשר · המשך לשכבות" (אין הערות) כותב `step:"layers"` בלי התעוררות.
+- **מדידת עלות** — בהרצת קבלה: `get_session` (`cost_usd`) אחרי כל פקודה, ל-`docs/timings.md`.
 
 ## הבהרה בשיחה — וחזרה לכלי
 הלקוח מגיע לשיחה בשתי דרכים: Claude ביקש (הקטגוריה ב-`clarify`: הכלי מציג "מחכה לך בשיחה" ואת שורת השאלה), או שהלקוח העדיף לכתוב (לחץ "הבהרה בשיחה" — הכלי מציג לו "כתוב ל-Claude בחלון השיחה" ולא שולח דבר). הודעה כזו מגיעה כהודעת צ'אט רגילה, בלי `cmd`.
@@ -224,6 +240,11 @@ description: This skill should be used when the user starts or continues a plan2
 
 ## כללי שרטוט
 כל הכללים ב-`prompts/04-client-run.md` (סעיפי "שלב 0", "כללים") בתוקף: המידה הכתובה היא המקור; קיר לא חורג מגבול יחידה; בלוקים בשכבה 0 + BYBLOCK והשכבה על ה-INSERT; שכבות AIA; לא ממציאים ריהוט; כל שינוי בשלב שאושר מוצג גם שם.
+- **שינוי בקטגוריה שאושרה:** ריצה של `stage_run` שמשנה גיאומטריה של קטגוריה שכבר אושרה (`approved`/`self_fixed`/`auto_done`) מחזירה אותה ב-`touched` של קובץ התוצאה ובהערה שלה (`stages.<key>.note`), בלי `status`. הסשן כותב את ההערה ולא משנה את הסטטוס.
+- **ערך נגזר** (לא כתוב בתוכנית: סימטריה, עובי מהתמונה, פיצול) — `"derived": true` עם `note`. לעולם לא נכתב כ-DIMENSION ולא מחליף מידה כתובה: המידה הכתובה נשארת.
+- **טקסט:** רק טקסט שכתוב בתוכנית נכנס ל-DXF. שם חדר מסמל — `"written": false`, בכלי בלבד.
+- **סריקה נטויה:** `sheet.py crop` מיישר סטייה של 0.2°–5° (`deskew_deg` ב-`F/floor.json`). בבדיקת הפתחים (`open_<edge>.png`) הקו האדום = קיר המודל; סוטה מקיר התמונה → הערה ללקוח, לא תיקון הפתח.
+- **דלת הזזה חיצונית:** סוג `"slide"` ב-`door_ext` (`prompts/read-openings.md`).
 
 ## בדיקת קבלה
 `examples/run3/`: `rooms.py` על `chains.json` + `corr.json` → זהה ל-`rooms.json` (8 חללים). רץ ב-`tests/test_engine.py::test_run3_rooms`.

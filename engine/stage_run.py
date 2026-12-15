@@ -2,7 +2,7 @@
 reading JSON (px) -> cm + check image, skeleton with every reading that exists, previews, out/<cmd_id>.json.
 Idempotent: fix the reading JSON and run it again.
 usage: python stage_run.py <job> <category> <cmd_id> [--job-id=ID] [--heb=unicode|miryl] [--result=TEXT] [--no-draw]
-                           [--clarify=TEXT] [--chat-summary=TEXT] [--chat-begin]
+                           [--clarify=TEXT [--assume]] [--chat-summary=TEXT] [--chat-begin] [--approved=<key,key,...>]
 <job> is the floor's own folder (<job folder>/<plan id>) — every floor is drawn in its own folder.
 prints the check image(s), WARN lines and coverage CANDIDATEs (ink nothing drawn covers) to look at, then the path of out/<cmd_id>.json.
 
@@ -14,7 +14,14 @@ The status of the category is written HERE and never typed by hand:
   --chat-begin         the client and Claude agreed in the chat and the fix starts now: nothing is read or drawn, the status is
                        "comments" and the time it began — the tool shows work on the stage and locks "מאשר" (needs --chat-summary)
   --chat-summary=TEXT  what was agreed in the chat, one line; with a normal run the stage is "ready" and the tool shows "סוכם בשיחה: …"
-"chat" is written on every run — an object with all its fields, or null — because the store merges nested objects."""
+  --assume             (autopilot, with --clarify) the question is not asked: the most likely reading is drawn (the reading JSON
+                       holds it), the status is "ready", and the note opens with "הנחה: <TEXT>"; also in "assumptions" of the result
+"chat" is written on every run — an object with all its fields, or null — because the store merges nested objects.
+
+touched: a run that changes the geometry of a category already approved (default: the categories before this one in the
+tool's order — the tool approves them in order; --approved=<keys> names them instead) lists it in the result file,
+"touched": {"<key>": "<one Hebrew line>"}, and gives it that line as its note: "stages": {"<key>": {"note": …}} WITHOUT a
+status — the stage stays as the client left it; the note tells them to look again."""
 import datetime
 import glob
 import json
@@ -74,6 +81,78 @@ def draw(job, job_id, heb):
     if _has(job, "frame.json"):
         pv = previews.main(os.path.join(od, "work.dxf"), os.path.join(job, "pv"), os.path.join(job, "frame.json"))
     return m, pv, os.path.join(od, "work.dxf")
+
+
+def _xy(p):
+    return (round(float(p[0])), round(float(p[1])))
+
+
+def _sig(e):
+    """an entity's geometry, rounded to the cm"""
+    t = e.dxftype()
+    try:
+        if t == "LWPOLYLINE":
+            return (t, tuple(_xy(p) for p in e.get_points()))
+        if t == "LINE":
+            return (t, tuple(sorted((_xy(e.dxf.start), _xy(e.dxf.end)))))
+        if t in ("ARC", "CIRCLE"):
+            return (t, _xy(e.dxf.center), round(e.dxf.radius))
+        if t == "INSERT":
+            return (t, e.dxf.name, _xy(e.dxf.insert), round(e.dxf.get("rotation", 0)), round(e.dxf.get("xscale", 1), 2), round(e.dxf.get("yscale", 1), 2))
+        if t == "TEXT":
+            return (t, e.dxf.text, _xy(e.dxf.get("align_point") or e.dxf.insert))
+        if t == "DIMENSION":
+            return (t, _xy(e.dxf.defpoint2), _xy(e.dxf.defpoint3), e.dxf.get("text", ""))
+        if t == "ELLIPSE":
+            return (t, _xy(e.dxf.center), _xy(e.dxf.major_axis), round(e.dxf.ratio, 2))
+        if t == "HATCH":
+            return (t, tuple(_xy(v) for pth in e.paths for v in getattr(pth, "vertices", [])))
+    except (AttributeError, TypeError):
+        pass
+    return (t,)
+
+
+def geometry(od):
+    """{category: sorted geometry of its entities} of the work.dxf in od, by model.json — {} when there is none yet"""
+    m, f = os.path.join(od, "model.json"), os.path.join(od, "work.dxf")
+    if not (os.path.exists(m) and os.path.exists(f)):
+        return {}
+    import ezdxf
+    try:
+        cats = json.load(open(m, encoding="utf-8"))["categories"]
+        db = ezdxf.readfile(f).entitydb
+    except (OSError, ValueError, KeyError, ezdxf.DXFError):
+        return {}
+    out = {}
+    for k, hs in cats.items():
+        if not isinstance(hs, list):
+            continue
+        hs = [h.get("handle") if isinstance(h, dict) else h for h in hs]
+        out[k] = sorted(map(repr, (_sig(db[h]) for h in hs if h in db)))
+    return out
+
+
+# the walls a reading cuts its own elements into: their pieces change with every opening / door / column, which is the
+# category's own drawing, not a change to tell about. Another category of the same reading (a door fix that moved a window)
+# IS told about.
+HOSTS = {"openings": {"wall_ext"}, "doors-int": {"wall_ext", "wall_int"}, "extras": {"wall_ext", "wall_int"}}
+
+
+def touched(cat, before, after, approved=None):
+    """-> {category: Hebrew line} for the categories already approved whose geometry this run changed"""
+    import tool_state
+    keys = [k for k, _ in tool_state.ROLES]
+    label = dict(tool_state.ROLES)
+    mine = {cat} | HOSTS.get(READ.get(cat), set())
+    if approved is None:
+        approved = keys[:keys.index(cat)] if cat in keys else []
+    out = {}
+    for k in approved:
+        if k in mine or k not in before or before.get(k) == after.get(k, []):
+            continue
+        a, b = len(before[k]), len(after.get(k, []))
+        out[k] = f"השתנה בעקבות {label.get(cat, cat)}" + (f" ({a} → {b} פריטים)" if a != b else "") + " — בדוק שוב"
+    return out
 
 
 def _now():
@@ -148,14 +227,20 @@ def main(argv):
     res = {"result": opt.get("result", ""), "job": {}, "floor": {}, "stages": {}, "previews": {}, "work_dxf": None, "bg": None,
            "check": imgs, "warnings": warns}   # "job" / "floor": fields of plan2cad/job and of the floor's document that the worker adds
     if not opt.get("no-draw"):
+        before = geometry(os.path.join(job, "draw"))
         m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
+        T = touched(cat, before, geometry(os.path.join(job, "draw")),
+                    [k.strip() for k in s("approved").split(",") if k.strip()] if s("approved") else None)
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
         if READ.get(cat) == "openings" and _has(job, "openings_cm.json") and not any(
                 o["type"] == "door" for o in json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))):
             warns = warns + ["דלת: " + NO_DOOR]   # a house with no exterior door: more likely a door that was not read
         notes = notes_for(cat, warns, m["issues"])
         st = {"status": "ready", "note": notes[cat], "chat": None}
-        if s("clarify"):
+        if s("clarify") and opt.get("assume"):   # autopilot: the most likely reading is drawn and said, nothing waits
+            st["note"] = short_note([f"הנחה: {s('clarify')}"] + ([notes[cat]] if notes[cat] else []))
+            res["assumptions"] = [s("clarify")]
+        elif s("clarify"):
             st.update(status="clarify", chat=chat("asked", text=s("clarify")))
         elif s("chat-summary"):
             st["chat"] = chat("summarized", summary=s("chat-summary"))
@@ -168,6 +253,10 @@ def main(argv):
         for k, rd in READ.items():
             if k != cat and rd == READ.get(cat):
                 res["stages"][k] = {"status": "ready", "note": notes.get(k, "")}
+        # an approved category this run changed: said in its note, its status is the client's (no "status" here)
+        res["touched"] = T
+        for k, line in T.items():
+            res["stages"][k] = {"note": line}
     os.makedirs(os.path.join(job, "out"), exist_ok=True)
     p = os.path.join(job, "out", f"{cmd_id}.json")
     if os.path.exists(p):   # the same command already wrote the outline (approve -> the skeleton at once): its job_file stays in the result
@@ -183,6 +272,8 @@ def main(argv):
         print("CHECK", i)
     for w in warns:
         print("WARN", w)
+    for k, line in res.get("touched", {}).items():
+        print("TOUCHED", k, line)
     for c in res.get("coverage", []):
         print("CANDIDATE", c["n"], c["bbox_px"], c["len_cm"], "cm")
     print("OUT", p)

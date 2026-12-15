@@ -11,13 +11,14 @@ usage:
   python read_plan.py stairs <job>                                  -> stairs_cm.json + stairs_check.jpg
   python read_plan.py doors-int <job>                               -> doors_int_cm.json + doors_check.jpg
   python read_plan.py partitions <job>                              -> partitions_cm.json + partitions_check.jpg
-  python read_plan.py openings-check <job>                          -> crops/open_<edge>.png + warnings
+  python read_plan.py openings-check <job>                          -> crops/open_<edge>.png (openings + the model's wall, red) + warnings
   python read_plan.py check <chains.json>                            -> errors / warnings (exit 1 on errors)
   python read_plan.py solve <job_dir> [--prev=<floor.json>]          -> job_dir/corr.json, job_dir/rooms.json
         --prev: the floor's document from the tool's store — the dimensions the client typed over and the options they picked
         for a dimension question are solved with (and written to job_dir/answers.json)
   python read_plan.py overlay <job_dir>                               -> job_dir/overlay.jpg (the solve drawn over work.jpg)
-  python read_plan.py edges <job_dir>                                 -> job_dir/edges.json + crops/edge_<i>.png (one per exterior wall)
+  python read_plan.py edges <job_dir> [--pad-cm=130]                  -> job_dir/edges.json + crops/edge_<i>.png (one per exterior wall,
+        reaching pad-cm past it: a whole door leaf and arc)
   python read_plan.py openings <job_dir>                              -> job_dir/openings_cm.json from openings.json (px) + edges.json
 """
 import json, os, sys, math
@@ -28,8 +29,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rooms  # noqa: E402
 
 CHAINS_DOC = ("lines: {x:{name:[px_x, at_px_y]}, y:{name:[px_y, at_px_x]}} wall-face lines in work.jpg pixels; "
-              "chains: [{id, axis:x|y, at_px, segs:[{from, to, v (cm), conf ok|likely|x, alt:[cm], note}]}] written dimension chains between lines; "
-              "rooms: [{id, name, x:[l,l], y:[l,l]}]; outline: [[xline, yline], ...] building corners in order; "
+              "chains: [{id, axis:x|y, at_px, segs:[{from, to, v (cm), conf ok|likely|x, alt:[cm], note, derived}]}] written dimension chains between lines "
+              "(derived: true = not written on the plan — symmetry, a wall thickness from the image, a split; never drawn as a dimension, "
+              "never in place of a written one); rooms: [{id, name, written, x:[l,l], y:[l,l]}] (name only as written on the plan; "
+              "written: false = the name was taken from a symbol — shown in the tool, never in the DXF); outline: [[xline, yline], ...] building corners in order; "
               "anchors: [[axis, line, cm]] (default: first outline x line = 0, last outline y line = 0); open: [notes]")
 
 GRID_FONT = None
@@ -128,6 +131,10 @@ def check(d):
                 E.append(f"chain {cid}:{i}: value must be a positive number (cm)")
             if s.get("conf", "ok") not in ("ok", "likely", "x"):
                 E.append(f"chain {cid}:{i}: conf must be ok|likely|x")
+            if s.get("derived") and not str(s.get("note") or "").strip():
+                E.append(f"chain {cid}:{i}: a derived value needs a note — where it comes from (symmetry, the image, a split of …)")
+            elif not s.get("derived") and any(w in str(s.get("note") or "") for w in ("לא כתוב", "נגזר", "מהתמונה")):
+                Wn.append(f"chain {cid}:{i}: the note says the value is not written — mark it \"derived\": true (never a DIMENSION, the written values win)")
             if allL.get(s.get("from")) == c["axis"] and allL.get(s.get("to")) == c["axis"]:
                 a, b = L[c["axis"]][s["from"]][0], L[c["axis"]][s["to"]][0]
                 if (b - a) * (1 if c["axis"] == "x" else -1) <= 0:
@@ -238,7 +245,8 @@ def spaces(out, solid=()):
         out["questions"].append({"key": f"space:s{i}", "kind": "space", "at": c,
                                  "text": f"?s{i}: שטח {a} מ״ר (מסומן באדום) — אין לו חלל ואינו קיר. מה יש שם?",
                                  "options": [{"v": "room", "label": "חלל — יוגדר לפי המידות"},
-                                             {"v": "solid", "label": "קיר / פיר / מילוי"}]})
+                                             {"v": "solid", "label": "קיר / פיר / מילוי"}],
+                                 "default": "room"})   # a dimensioned bay is almost always a space the reading missed (read-assemble.md)
     return out["unassigned"]
 
 
@@ -297,8 +305,22 @@ def _tf(H, pts):
     return cv2.perspectiveTransform(np.array([pts], float), H)[0].tolist()
 
 
-def edges(job, pad_px=45, k=3):
-    """One gridded crop per exterior wall (outline edge), for reading its openings (prompts/read-openings.md)."""
+EDGE_PAD_CM = 130   # around an exterior wall's crop: a whole door leaf and its arc (a door is up to DOOR_MAX wide) — 45 px cut them
+
+
+def edge_pad_px(job, pad_cm=EDGE_PAD_CM, least=45):
+    """pad_cm in work.jpg pixels (the plan's scale at its middle, through corr.json), never less than `least`"""
+    out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
+    V = np.array(out["vertices"], float); c = V.mean(axis=0)
+    p = _tf(_H(job), [c.tolist(), (c + [100, 0]).tolist(), (c + [0, 100]).tolist()])
+    s = (math.dist(p[0], p[1]) + math.dist(p[0], p[2])) / 200   # px per cm
+    return max(least, round(pad_cm * s))
+
+
+def edges(job, pad_px=None, k=3, pad_cm=EDGE_PAD_CM):
+    """One gridded crop per exterior wall (outline edge), for reading its openings (prompts/read-openings.md).
+    The crop reaches pad_cm past the wall on every side (pad_px overrides it), so a door's leaf and arc are whole in it."""
+    pad_px = pad_px if pad_px is not None else edge_pad_px(job, pad_cm)
     from shapely.geometry import Polygon, Point
     out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
     V = out["vertices"]; P = Polygon(V); H = _H(job); E = []
@@ -338,6 +360,7 @@ def openings_cm(job):
         s0 = max(0.0, c - w / 2); s1 = min(e["len"], s0 + w)
         typ, note = o["type"], o.get("note", "")
         if typ == "door" and s1 - s0 > DOOR_MAX:  # a hinged door is not wider than 100 (Yaakov, round 3): glazing / sliding
+            # (a sliding exterior door is read as "slide" — prompts/read-openings.md)
             typ, note = "window", (note + "; " if note else "") + f"פתח {s1 - s0:.0f} — רחב מדלת ציר, שורטט כחלון/ויטרינה"
         res.append({"edge": o["edge"], "type": typ, "s": round(s0, 1), "e": round(s1, 1), "width": round(s1 - s0, 1),
                     "measured": round(w_meas, 1), "written": o.get("width_cm"), "hinge": o.get("hinge", "start"),
@@ -346,20 +369,29 @@ def openings_cm(job):
     return res
 
 
-OPEN_NAME = {"window": "חלון", "door": "דלת"}   # a warning opens with what it is about: stage_run sends it to that category's note
+OPEN_NAME = {"window": "חלון", "door": "דלת", "slide": "דלת הזזה"}   # a warning opens with what it is about: stage_run sends it to that category's note
 
 
-def openings_check(job, pad_px=45, k=3):
-    """openings_cm.json drawn back on each exterior-wall crop (crops/open_<edge>.png): window cyan, door green, numbered.
-    Claude compares each crop with the photo: every drawn opening sits on a symbol, every symbol has one.
+def openings_check(job, pad_px=None, k=3, pad_cm=EDGE_PAD_CM):
+    """openings_cm.json drawn back on each exterior-wall crop (crops/open_<edge>.png): window cyan, door / sliding door green,
+    numbered; and the MODEL's exterior wall (as skeleton_stage draws it, the openings cut) as a red line — an opening can sit
+    right on the photo's symbol while the model's wall is off it (a skewed scan: 4–12 cm), and only the red line shows that.
+    Claude compares each crop with the photo: every drawn opening sits on a symbol, every symbol has one, the red line on the wall.
     -> warnings, in Hebrew (they reach the client as the stage's note): an opening at a corner (no wall on one side), overlapping openings."""
     from PIL import ImageDraw as _D
     E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json")))}
     O = json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))
     H = _H(job); im0 = Image.open(os.path.join(job, "work.jpg")).convert("RGB"); W = []
+    pad_px = pad_px if pad_px is not None else edge_pad_px(job, pad_cm)
+    import skeleton_stage as K
+    out, Ew, _ = _model_walls(job)
+    Ew, _ = K.cut_openings(Ew, out, O)
+    model = [_tf(H, list(r.coords)) for p in Ew for r in [p.exterior, *p.interiors]]
     for i, e in E.items():
         a = np.array(e["a"], float); b = np.array(e["b"], float); u = (b - a) / e["len"]; n = np.array(e["inward"], float)
         im = im0.copy(); dr = _D.Draw(im, "RGBA")
+        for P in model:   # the model's wall, under the openings
+            dr.line([tuple(p) for p in P], fill=(230, 0, 0, 220), width=2)
         mine = sorted([o for o in O if o["edge"] == i], key=lambda o: o["s"])
         for j, o in enumerate(mine):
             P = _tf(H, [a + u * o["s"], a + u * o["e"], a + u * o["e"] + n * 25, a + u * o["s"] + n * 25])
@@ -738,6 +770,7 @@ if __name__ == "__main__":
     elif a[0] == "overlay":
         print(overlay(a[1]))
     elif a[0] == "edges":
-        for e in edges(a[1]): print("edge", e["edge"], e["len"], "cm", e["a_px"], "->", e["b_px"])
+        pc = next((float(x.split("=", 1)[1]) for x in a[2:] if x.startswith("--pad-cm=")), EDGE_PAD_CM)
+        for e in edges(a[1], pad_cm=pc): print("edge", e["edge"], e["len"], "cm", e["a_px"], "->", e["b_px"])
     elif a[0] == "openings":
         for o in openings_cm(a[1]): print(o)
