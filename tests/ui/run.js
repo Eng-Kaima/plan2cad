@@ -96,6 +96,11 @@ const lay = page => page.evaluate(() => { const $ = i => document.getElementById
     locked: document.querySelector("table.layers").classList.contains("locked"), sel: [...document.querySelectorAll("#layerRows .chip.sel")].map(c => c.dataset.role),
     moved: (job.layers || []).filter(l => JSON.stringify(l.roles) !== JSON.stringify(l.sugRoles)).map(l => l.name + ":" + (l.roles || []).join("+")).join(" "),
     ls: job.layersStatus ?? null, touch: getComputedStyle(document.querySelector("#layerRows .chip")).touchAction,
+    // a tap must not leave a word selected: Chrome on a phone opens its search bar on it and the tap is lost (1000-009)
+    selText: String(window.getSelection() || ""), noSel: [...document.querySelectorAll("#layerRows .lname, #layerRows .chip .tx")].every(e => getComputedStyle(e).userSelect === "none"),
+    callout: getComputedStyle(document.querySelector("#layerRows td")).webkitTouchCallout ?? "none", chipRole: document.querySelector("#layerRows .chip").getAttribute("role"),
+    done: !document.getElementById("lyDone").hidden, table: !document.getElementById("lyTbl").hidden,
+    doneT: document.getElementById("lyDoneT").textContent, doneDl: [...document.querySelectorAll("#lyDoneDl a")].map(a => a.textContent + " -> " + a.getAttribute("href")),
     sw: Math.round(document.querySelector("#layerRows .sw").getBoundingClientRect().width)}; });
 const cell = (page, row, sel) => page.evaluate(([r, s]) => { const e = document.querySelector(`#layerRows tr:nth-child(${r}) ${s}`); e.scrollIntoView({block: "center"});
   const R = e.getBoundingClientRect(); return [R.left + R.width / 2, R.top + R.height / 2]; }, [row, sel]);
@@ -436,7 +441,16 @@ const scenarios = {
   async layers_done_text(b) {
     const p = await open(b, {docs: docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers", layersStatus: "applied"})});
     const q = await open(b, {docs: docs({...DRAW(), step: "layers", layersStatus: "applied"})});
-    const s = await ui(p); await shot(p, "layers-done"); check("a file per floor", s.act === "העבודה הסתיימה — הקבצים מוכנים" && (await ui(q)).act === "העבודה הסתיימה — הקובץ מוכן", s); return s;
+    const s = await ui(p); await shot(p, "layers-done"); check("a file per floor", s.act === "העבודה הסתיימה — הקבצים מוכנים" && (await ui(q)).act === "העבודה הסתיימה — הקובץ מוכן", s);
+    // the end is a large block in place of the table, with the final file(s) under it
+    const F = {final_1: [{v: 1, file_id: "F1", title: "final_1_v1.dxf"}], final_3: [{v: 1, file_id: "F3", title: "final_3_v1.dxf"}]};
+    const r = await open(b, {docs: docs({...DRAW(SHEET3, ["p1", "p3"]), step: "layers", layersStatus: "applied", files: F}, {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: approvedTo(15), p3: approvedTo(15)})});
+    const t = await open(b, {docs: docs({...DRAW(), step: "layers", layersStatus: "applied", files: {final: [{v: 1, file_id: "F0", title: "final_v1.dxf"}]}}, {p1: FINAL}, {p1: approvedTo(15)})});
+    let l = await lay(r); await shot(r, "layers-done-big");
+    check("done: a large block, the table folded", l.done && !l.table && l.doneT === "העבודה הסתיימה — הקבצים מוכנים" && l.after, l);
+    check("done: a download per floor", JSON.stringify(l.doneDl) === JSON.stringify(["הורד · קומת קרקע -> " + U("F1"), "הורד · גג -> " + U("F3")]), l.doneDl);
+    l = await lay(t); check("done: one file", l.done && l.doneT === "העבודה הסתיימה — הקובץ מוכן" && JSON.stringify(l.doneDl) === JSON.stringify(["הורד קובץ -> " + U("F0")]), l);
+    l = await lay(await open(b, {docs: LAYERS()})); check("not done: the table, no block", !l.done && l.table, l); return s;
   },
   async layers_lock(b) { // from the press the tags are fixed; only the session opens them again (the client asks for it in the chat)
     const p = await open(b, {docs: LAYERS()});
@@ -464,6 +478,7 @@ const scenarios = {
     check("a tap picks the tag", s.sel.join() === "kitchen" && s.moved === "", s);
     await p.touchscreen.tap(...await cell(p, 14, "td")); await p.clock.runFor(100); s = await lay(p);
     check("a tap on a layer moves it there", s.sel.length === 0 && s.moved === "A-FLOR-CASE: A-ANNO-TEXT:text+kitchen", s);
+    check("no word is selected by the taps (Touch to Search)", s.selText === "" && s.noSel && s.callout === "none" && s.chipRole === "button", s);
     await p.touchscreen.tap(...await cell(p, 11, ".chip")); await p.clock.runFor(100); const one = (await lay(p)).sel.join();
     await p.touchscreen.tap(...await cell(p, 11, ".chip")); await p.clock.runFor(100); s = await lay(p);
     check("a second tap lets go", one === "furniture" && s.sel.length === 0, {one, s});

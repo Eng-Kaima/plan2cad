@@ -413,6 +413,19 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (max-width:480px){.topbar .logo{width:38px}}   /* the mark without the name: the four steps stay in one row, also with enlarged text */
 /* layers: a finger that starts on a tag scrolls the page (two taps move a tag); once the transfer is asked for nothing moves */
 .chip{touch-action:manipulation}
+/* a tap on a layer row or a tag must not select the word under it: Chrome on a phone then opens its search bar (Touch to Search) and the
+   tap is lost. Nothing in the table is text the client needs to copy. */
+table.layers,table.layers *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+table.layers tbody tr{touch-action:manipulation}
+/* the end of the work: a state of the layers screen, not a screen of its own */
+.lydone{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:28px 16px;margin:8px 0;border:1px solid var(--ok);border-radius:10px;background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.lydone .big{width:64px;height:64px;border-radius:50%;background:var(--ok);color:var(--ok-ink);display:grid;place-items:center;font-size:2.2rem;line-height:1}
+.lydone h2{margin:0;font-size:1.5rem;color:var(--ink);display:block}
+.lydone h2::before{content:none}
+.lydone .dls a::after{content:none}
+.lydone .dls a svg{margin-inline-end:8px;vertical-align:-3px}
+.lydone .dls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.lydone .dls a{text-decoration:none}
 .chip.sel{outline:2px solid var(--accent);outline-offset:1px;background:color-mix(in srgb,var(--accent) 30%,transparent)}
 table.layers.picking tbody tr{cursor:pointer}
 table.layers.picking tbody td{background:color-mix(in srgb,var(--accent) 5%,transparent)}
@@ -613,7 +626,12 @@ a.opt.off{opacity:.45;cursor:not-allowed}
         <button class="btn small" id="sugOnly">חזור להצעה שלי</button>
       </div>
     </div>
-    <div class="tblwrap">
+    <div class="lydone" id="lyDone" hidden>
+      <div class="big" aria-hidden="true">✓</div>
+      <h2 id="lyDoneT"></h2>
+      <div class="dls" id="lyDoneDl"></div>
+    </div>
+    <div class="tblwrap" id="lyTbl">
       <table class="layers">
         <thead><tr><th>שכבה</th><th>צבע</th><th>סוג קו</th><th>תפקיד בשרטוט</th></tr></thead>
         <tbody id="layerRows"></tbody>
@@ -772,6 +790,7 @@ async function startFloor(fid, now){ const f=floorList().find(x=>x.id===fid); if
 /* ---------- the drawing file: downloaded from the client's drive, handed back through the tool ---------- */
 // The tool never knows where the drive sits on the client's computer: a file is downloaded with the drive's own link, and an
 // edited file comes back through the open dialog. job.files = {<kind>: [{v, file_id, title}]}; a floor's kinds carry its number.
+const DL_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const DRIVE_DL = id => "https://drive.google.com/uc?export=download&id="+encodeURIComponent(id);
 const lastOf = list => (list||[]).reduce((m,e)=>(!m || e.v>m.v) ? e : m, null);
 const kindOf = (base, fid) => { const n=floors[fid]?.n, k=base+"_"+n; return (n!=null && (job.files?.[k] || floorList().length>1 || !job.files?.[base])) ? k : base; };
@@ -839,7 +858,7 @@ function moveRole(key, fromIdx, to){ const L=job.layers; if(to===fromIdx) return
   if(!rolesOf(L[to]).includes(key)) L[to].roles=[...rolesOf(L[to]),key]; L[to].on=true;
   saveJob({layers:L}); toast(`${ROLE[key].label} ← ${L[to].name}`); }
 function chipEl(key, fromIdx){
-  const r=ROLE[key], c=document.createElement("span"); c.className="chip"+(fromIdx==null?" pal":""); c.dataset.role=key;
+  const r=ROLE[key], c=document.createElement("span"); c.className="chip"+(fromIdx==null?" pal":""); c.dataset.role=key; c.setAttribute("role","button");
   c.innerHTML=`<span class="sn">${stageNo(r.stage)}</span><span class="tx"></span>`; c.querySelector(".tx").textContent=r.label;
   if(lyPick && lyPick.key===key) c.classList.add("sel");
   c.addEventListener("pointerdown",e=>{ ptrType=e.pointerType; if(layersLocked() || e.pointerType==="touch") return; startDrag(e,key,fromIdx,c); });
@@ -865,6 +884,14 @@ function renderLayers(){
   if(lock) msg.hidden=true;   // the transfer was asked for: the line under the table says what is left to do
   const lys={apply_requested:["busy","מעביר את התוכן לשכבות שלך…"],applied:["ok", floorList().length>1 ? "העבודה הסתיימה — הקבצים מוכנים" : "העבודה הסתיימה — הקובץ מוכן"]}[job.layersStatus]||["",""];
   $("lyDot").className="dot "+lys[0]; $("lyStatus").textContent=lys[1]; $("lyDot").hidden=!lys[1];
+  // done: the table folds, the end is said in large letters, with the file(s) to download right under it
+  const fin=job.layersStatus==="applied"; $("lyDone").hidden=!fin; $("lyTbl").hidden=fin; $("layersSrc").closest(".row").hidden=fin;
+  $("layersNext").closest(".row").hidden=fin;
+  if(fin){ $("lyDoneT").textContent=lys[1]; const box=$("lyDoneDl"), fs=floorList().map(f=>({name:f.name, e:fileFor(f.id)})).filter(x=>x.e?.file_id);
+    const sig=fs.map(x=>x.e.file_id+"|"+x.name).join(";");
+    if(box.dataset.sig!==sig){ box.dataset.sig=sig; box.innerHTML="";
+      fs.forEach(x=>{ const a=document.createElement("a"); a.className="btn ok"; a.href=DRIVE_DL(x.e.file_id); a.target="_blank"; a.rel="noopener"; a.title=x.e.title;
+        a.innerHTML=DL_ICON; a.append(fs.length>1 ? "הורד · "+x.name : "הורד קובץ"); box.appendChild(a); }); } }
   job.layers.forEach((l,i)=>{
     const tr=document.createElement("tr"); tr.dataset.i=i; tr.onclick=()=>{ if(!lyPick || layersLocked()) return; const k=lyPick; lyPick=null; moveRole(k.key,k.fromIdx,i); renderLayers(); }; const emptyNew=l.isNew&&!rolesOf(l).length; if(emptyNew) tr.className="off";
     tr.innerHTML=`<td><span class="lname"></span></td><td><span class="sw"></span> <span class="lname">${l.aci??""}</span></td>
