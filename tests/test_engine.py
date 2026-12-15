@@ -165,6 +165,16 @@ def test_layers_suggest_and_apply():
     assert "A-WALL-EXTR" not in d.layers and "WALL-EXT" in d.layers
 
 
+def test_layers_office_names():
+    """layer names of a real office DXF (2504 background, 15.12.2026): a wall in cut is not a section mark; a light wall is a partition."""
+    import layers_stage as L
+    names = ["0", "DEFPOINTS", "04_קיר_בחתך", "26_סניטרי", "22_ריהוט", "20_דלתות_וחלונות", "05_מבט_קרוב", "47_קיר_קל", "1.1-sec_wall"]
+    m = L.suggest([{"name": n} for n in names])
+    assert m["A-ANNO-SYMB"] is None, m
+    assert m["A-WALL-INTR"] == "47_קיר_קל" and m["A-WALL-EXTR"] == "04_קיר_בחתך", m
+    assert "DEFPOINTS" not in m.values()
+
+
 def test_layers_from_the_tool():
     """the tags the client arranged on the layers screen decide where each role's content goes; the client's own DXF gives the
     screen its layers, each with the roles its name suggests"""

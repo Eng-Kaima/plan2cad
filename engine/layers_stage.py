@@ -19,7 +19,7 @@ DEFAULTS = {  # our AIA layer -> (category label, keywords that identify the sam
     "A-COLS":      ("עמודים", ["שלד", "COL", "עמוד"]),
     "A-GLAZ":      ("חלונות", ["חלונות", "GLAZ", "WIND", "חלון"]),
     "A-DOOR-EXTR": ("דלתות חוץ", ["דלתות", "DOOR-EXT", "דלת חוץ", "DOOR"]),
-    "A-WALL-INTR": ("מחיצות פנים", ["קיר_בחתך", "WALL-INT", "PART", "מחיצ", "WALL"]),
+    "A-WALL-INTR": ("מחיצות פנים", ["קיר_קל", "קירות_קלים", "קיר_בחתך", "WALL-INT", "PART", "מחיצ", "WALL"]),
     "A-DOOR-INTR": ("דלתות פנים", ["דלתות", "DOOR-INT", "דלת פנים", "DOOR"]),
     "A-FLOR-STRS": ("מדרגות", ["קו_מעל", "STR", "STAIR", "מדרג"]),
     "A-FLOR-PFIX": ("כלים סניטריים", ["סניטרי", "PFIX", "PLUMB", "SANR", "FIXT", "סניטר", "כלים"]),
@@ -29,6 +29,9 @@ DEFAULTS = {  # our AIA layer -> (category label, keywords that identify the sam
     "A-ANNO-TEXT": ("טקסטים", ["טקסט_בניין", "TEXT", "TXT", "טקסט", "כיתוב"]),
     "A-ANNO-SYMB": ("סימון חתכים", ["סימון_חתכים", "SECT", "SYMB", "חתך", "CUT"]),
 }
+
+# a keyword hit is ignored when the name also holds one of these ("קיר_בחתך" is a wall in cut, not a section mark)
+NOT = {"A-ANNO-SYMB": ["בחתך", "SEC-WALL", "SEC_WALL"]}
 
 
 # the tool's roles (ROLES in ui/plan2cad.html) and the layer each is drawn on
@@ -50,7 +53,8 @@ def suggest(client):
             out[ours] = ours; continue
         hit = None
         for kw in kws:  # keywords are ordered from specific to generic
-            cand = [n for n in names if norm(kw) in norm(n) and n not in ("0", "Defpoints")]
+            cand = [n for n in names if norm(kw) in norm(n) and n.upper() not in ("0", "DEFPOINTS")
+                    and not any(norm(x) in norm(n) for x in NOT.get(ours, []))]
             if cand:
                 hit = min(cand, key=len); break
         out[ours] = hit
