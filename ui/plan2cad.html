@@ -1597,7 +1597,7 @@ function renderDraw(){
     clar = !viewing && !heldF && !!cur && s.status==="clarify";    // Claude asks: the answer is written in the chat, or in the note box
     run = auto && last;
     if(cur && ["working","comments"].includes(s.status)) eta = s.eta||{};
-    if(cur){ if(s.status==="clarify" || (s.status==="comments" && s.chat?.status==="asked")) note=["הבהרה:", s.chat?.text||""];   // the question stays while the answer from the note box is fixed
+    if(cur){ if(s.status==="clarify" || (s.status==="comments" && s.chat?.status==="asked")) note=["נדרשת הבהרה:", s.chat?.text||""];   // the question stays while the answer from the note box is fixed
       else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=noteLine(s.note); }
     else if(viewKey && s.note) note=noteLine(s.note);             // a stage looked back at: Claude's line on it (what it took from an edited file)
     $("demoBar").hidden = !demo || !cur;
@@ -1620,10 +1620,11 @@ function renderDraw(){
   // one action panel: "מאשר" (or "שלח הערות" once a note is written), and the three ways to answer a stage
   const box = canNote || clar, send = box && hasDraft();          // the note box: on a stage that waits, and on Claude's question
   $("aMain").hidden=false; $("nMain").hidden=true; $("cmSaved").hidden=true; $("sw").hidden=false;
-  $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : autoOn() && job.step==="draw" ? "בסוף, בשלב ההערות" : last ? "המשך להערות" : "המשך לשלב הבא";
+  $("oMainT").textContent = send ? (clar ? "שלח" : "שלח הערות") : "מאשר"; $("oMainS").textContent = send ? "" : autoOn() && job.step==="draw" ? "בסוף, בשלב ההערות" : last ? "המשך להערות" : "המשך לשלב הבא";
   paintSw($("sw"), live && !viewing && !heldF && (canApprove || canNote || clar));   // the switch moves only while the tool waits for the client
   $("oApprove").classList.toggle("send", send); $("oApprove").disabled = !(send || canApprove);
   $("oComments").disabled=!box;
+  $("oComments").querySelector("b").textContent = clar ? "הבהרה כאן:" : "הערות";   // Claude asks: the box is where the answer goes
   // editing in AutoCAD: a link that downloads the newest file of this floor, then a button that takes the edited file back
   { const wf=workFile(curFid()), ed=canNote && editOn(), canEdit=canNote && !!wf && !demo, dl=$("oEdit");
     const fw=curFid()+":"+editKey();

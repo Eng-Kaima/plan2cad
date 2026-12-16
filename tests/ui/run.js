@@ -395,7 +395,7 @@ const scenarios = {
   async claude_asks_in_the_chat(b) { // mock-up 03c-ask: the stage waits for the client in the chat, only that button is open
     const st = {...approvedTo(7), door_int: {status: "clarify", chat: {status: "asked", text: "שתי דלתות פנים לא ברורות בסריקה.", summary: null, at: ago(20)}, history: []}};
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: st})}); let s = await ui(p); await shot(p, "15-chat-ask");
-    check("waits in the chat (1.2.2: the note box opens too)", s.act === "מחכה לך בשיחה" && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.approve && !s.mainOn && s.btns.join() === "true,false,true" && s.ask && !s.stuck, s);
+    check("waits in the chat (1.2.2: the note box opens too)", s.act === "מחכה לך בשיחה" && s.note === "נדרשת הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.approve && !s.mainOn && s.btns.join() === "true,false,true" && s.ask && !s.stuck, s);
     await p.click("#oChat"); s = await ui(p); await shot(p, "16-chat-line");
     check("one line in the tool, nothing sent or written", s.chatLine && (await sent(p)).length === 0 && (await p.evaluate(() => window.__fake.writes.length)) === 0, s); return s;
   },
@@ -984,15 +984,16 @@ const scenarios = {
   async answer_the_question_in_the_tool(b) { // finding 7 → D: Claude's question can be answered in the note box as well
     const ask = {status: "clarify", chat: {status: "asked", text: "שתי דלתות פנים לא ברורות בסריקה.", summary: null, at: ago(20)}, history: []};
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: {...approvedTo(7), door_int: ask}})}); let s = await ui(p);
-    check("the question; the chat and the note box open, nothing else", s.act === "מחכה לך בשיחה" && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.mainOn && s.btns.join() === "true,false,true" && s.ask, s);
+    check("the question; the chat and the note box open, nothing else", s.act === "מחכה לך בשיחה" && s.note === "נדרשת הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.mainOn && s.btns.join() === "true,false,true" && s.ask, s);
+    check("the box button reads \"הבהרה כאן:\"", (await p.textContent("#oComments")).trim() === "הבהרה כאן:");
     await p.click("#oComments"); s = await ui(p);
     check("the box opens, \"מאשר\" stays shut", s.cm && s.main === "מאשר|המשך לשלב הבא" && !s.mainOn, s);
     await p.fill("#cmText", "הדלת לרחצה נפתחת פנימה; לפתח למסדרון אין דלת"); s = await ui(p); await shot(p, "61-clarify-answer-typed");
-    check("typed: \"שלח הערות\", the question still above", s.main === "שלח הערות|" && s.mainOn && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה.", s);
+    check("typed: \"שלח\", the question still above", s.main === "שלח|" && s.mainOn && s.note === "נדרשת הבהרה: שתי דלתות פנים לא ברורות בסריקה.", s);
     await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p);
     const d = await at("plan2cad/job/floors/p1/stages/door_int", p), w = await sent(p);
     check("sent on the comments path; the question kept for Claude", d.status === "comments" && d.feedback.text === "הדלת לרחצה נפתחת פנימה; לפתח למסדרון אין דלת" && d.chat?.status === "asked" && d.chat.text === ask.chat.text && w.length === 1 && /: stage:door_int:comments \[p1\] /.test(w[0]), {d, w});
-    check("fixing: locked, the question still shown", s.act === "מתקן לפי ההערות…" && !s.mainOn && s.btns.join() === "false,false,false" && !s.cm && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה.", s); return s;
+    check("fixing: locked, the question still shown", s.act === "מתקן לפי ההערות…" && !s.mainOn && s.btns.join() === "false,false,false" && !s.cm && s.note === "נדרשת הבהרה: שתי דלתות פנים לא ברורות בסריקה.", s); return s;
   },
   async notes_fix_result(b) { // finding 3 → E: what the fix of a note did, on the stage, with the blue dot
     const st = {...AUTO(15), column: {status: "auto_done", note: "הנחה: עמוד אחד מוסתר בריהוט.", fixedAt: ago(10), fixResult: "נספר שוב: 6, ללא שינוי", history: []}};
