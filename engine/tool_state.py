@@ -6,8 +6,11 @@ as they are in the store, so the chat never says "ממתין לאישורך" whi
 The work is a job (the uploaded file, the plans found in it, the layers) and its floors: every plan the client marked on the
 confirmation screen is a floor with its own outline (stage 0), 15 categories and DXF. The floor on screen is the first one
 whose categories are not all approved (or finished by the autopilot: "auto_done").
-With the autopilot on (job.autopilot, on when missing) nothing on the drawing step waits for the client: a stage ready for review
-is Claude's to go on from (busy). The notes step (job.step "notes") waits for the client's notes (clientNote per stage), or for
+With the autopilot on (job.autopilot, on when missing) Claude draws without stopping and writes every stage it finished during
+the run "auto_done" (stage 0: approved, "final"). So a stage "ready" (stage 0: "updated") always waits for the client, whatever the
+switch says — it is a stage drawn before the switch went on; the client's "מאשר" goes on with the run (the page marks the other
+ready stages of the floor "auto_done" and wakes Claude). Only every floor drawn with the step still "draw" is Claude's (busy:
+write job.step "notes"). The notes step (job.step "notes") waits for the client's notes (clientNote per stage), or for
 "מאשר" when there is none; a stage in "fixing" is Claude's.
 
 usage: python tool_state.py <db_dir> [--expect=approve] [--json]
@@ -48,8 +51,8 @@ CHAT_FIX = "מתקן לפי מה שסוכם בשיחה…"   # the fix that was 
 # an edited file was uploaded and Claude was not told (the send that follows a file pick is refused): the tool shows no work,
 # and offers "שלח ל-Claude" until the file carries sentAt
 HELD_FIX = "הקובץ הועלה"
-# the autopilot (job.autopilot, on when missing): Claude draws every stage of every floor without stopping; nothing waits for
-# the client until the notes step. A stage that is ready for review while it is on is Claude's to go on from (ui: renderDraw "run")
+# the autopilot (job.autopilot, on when missing): Claude draws every stage of every floor without stopping; a stage it finished in
+# the run is "auto_done". Every floor drawn and the step not moved to the notes yet is Claude's (ui: renderDraw "run")
 RUN = "משרטט"
 # the notes step (job.step "notes"): a note per stage (clientNote; stage 0: outline.clientNote), fixed on the client's press
 N_KEYS = ["outline"] + [k for k, _ in ROLES]
@@ -210,7 +213,7 @@ def notes_view(job, floors, stages, r):
         fid, k = fixing[0]
         r.update(floor=fid, stage=k, status="fixing", shows=N_TXT["fixing"], verdict="busy",
                  fix="תקן לפי ה-clientNote של כל שלב ב-'fixing' (" + ", ".join(f"{a}/{b}" for a, b in fixing) + ") ואז לכל אחד: "
-                     "status='auto_done' (קונטור: outline.status='final'), fixedAt=<עכשיו>, clientNote=null, eta=null — או דווח שגיאה")
+                     "status='auto_done' (קונטור: outline.status='final'), fixedAt=<עכשיו>, fixResult=<מה התיקון עשה, שורה אחת>, clientNote=null, eta=null — או דווח שגיאה")
     elif noted:
         fid, k = noted[0]
         r.update(floor=fid, stage=k, status="notes", shows=N_TXT["notes"], verdict="waiting_client")
@@ -281,10 +284,7 @@ def view(job, floors=None, stages=None):
         r.update(stage="outline", status=st, shows=O_TXT[st])
         if not L:
             r.update(verdict="inconsistent", fix="job.step='draw' בלי תוכניות מסומנות ב-job.sheet — כתוב את job.sheet (sheet.py write) או החזר job.step='upload'")
-        elif st == "updated" and autopilot(job):
-            r.update(shows=RUN, verdict="busy",
-                     fix="טייס אוטומטי: אשר את הקונטור בעצמך — outline_stage.py write --approve (--prev=… כשיש שינויים של הלקוח), שאלה פתוחה = הנחה (assumed:true) — והמשך לשלד")
-        elif st == "updated":
+        elif st == "updated":   # waits for the client with the switch on too: in a run Claude approves the outline itself (--approve)
             why = outline_blockers(o)
             if why:
                 r.update(shows=why, verdict="waiting_client")
@@ -307,18 +307,16 @@ def view(job, floors=None, stages=None):
     txt = {"pending": "ממתין", "working": "משרטט", "ready": "מחכה לאישורך", "clarify": "מחכה לך בשיחה",
            "comments": CHAT_FIX if (st.get("chat") or {}).get("status") == "fixing" else "מתקן לפי ההערות…"}
     r.update(stage=k, status=s, shows=txt.get(s, "ממתין"))
-    if s == "ready" and autopilot(job) and not open_changes(fl):
-        r.update(shows=RUN, verdict="busy",
-                 fix=f"טייס אוטומטי: כתוב floors/{fid}/stages/{k}.status='auto_done' והמשך לקטגוריה הבאה — לא עוצרים לאישור")
-    elif s == "ready":
+    if s == "ready":   # waits for the client with the switch on too: in a run Claude writes "auto_done", never "ready"
         if open_changes(fl):
             r.update(shows="קודם החלט מה לעשות עם השינויים בשלבים שאושרו", verdict="waiting_client")
         else:
             r.update(approve_open=True, verdict="waiting_approval")
     elif s == "clarify":
-        r.update(verdict="waiting_client")   # the client answers in the chat; the question itself is the chat line
+        r.update(verdict="waiting_client")   # the client answers in the chat or in the tool's note box (stage:<key>:comments); the question is the chat line
     elif s in ("working", "comments"):
-        r.update(verdict="busy", fix=f"שרטט את הקטגוריה וכתוב floors/{fid}/stages/{k}.status='ready' (stage_run.py), או דווח שגיאה")
+        done = "auto_done" if autopilot(job) else "ready"   # in a run the stage Claude finished is the run's: reviewed in the notes step
+        r.update(verdict="busy", fix=f"שרטט את הקטגוריה וכתוב floors/{fid}/stages/{k}.status='{done}' (stage_run.py), או דווח שגיאה")
     else:
         r.update(verdict="inconsistent",
                  fix=f"הקטגוריה הנוכחית floors/{fid}/stages/{k} במצב '{s}' — ללקוח אין מה ללחוץ: שרטט וכתוב 'ready', או 'skip' לקטגוריה שהמנוע לא משרטט")

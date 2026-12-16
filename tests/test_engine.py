@@ -1247,6 +1247,92 @@ def test_stage0_note_is_for_the_client():
     assert OS.client_note([]) == ""
 
 
+def test_publish_prep_names_the_dwg_reader():
+    """the page is published WITH the DWG reader: one JSON line with the publish's root and files (the wasm typed)"""
+    import json, os, subprocess, tempfile
+    d = tempfile.mkdtemp()
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine", "publish_prep.py"), d],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and len(r.stdout.strip().splitlines()) == 1, r.stderr
+    o = json.loads(r.stdout); assert set(o) == {"root", "files"} and o["root"] == os.path.join(d, "p2c-ui")
+    f = o["files"]; W = "vendor/libredwg-web/wasm/libredwg-web.wasm"
+    assert f[W] == {"from": W, "contentType": "application/wasm"}
+    assert f["vendor/libredwg-web/LICENSE"] == {"from": "vendor/libredwg-web/LICENSE", "contentType": "text/plain"}
+    assert f["vendor/libredwg-web/dist/libredwg-web.js"] == "vendor/libredwg-web/dist/libredwg-web.js"
+    for k, v in f.items():                                                # every source is there, under root
+        assert os.path.isfile(os.path.join(o["root"], v["from"] if isinstance(v, dict) else v)), k
+    assert os.path.getsize(os.path.join(o["root"], W)) == os.path.getsize(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", W))
+    r2 = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine", "publish_prep.py"), d],
+                        capture_output=True, text=True)
+    assert json.loads(r2.stdout) == o                                     # run again: the same
+
+
+def test_client_started_chat_on_stage0():
+    """the client opened the chat about stage 0 on their own (no question pending, chat null): chat-begin and write with
+    --chat-summary put outline.chat in the job file — also when the agreed reply changes nothing in the drawing"""
+    import json, os, subprocess, tempfile, outline_stage as OS
+    R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    E = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine", "outline_stage.py")
+    d = tempfile.mkdtemp(); ex = os.path.join(R, "rooms.json"); dr = os.path.join(d, "draw")
+    o = OS.write(ex, dr, "J")["outline"]; assert o["chat"] is None
+    prev = os.path.join(d, "floor.json"); json.dump({"step": "trace", "outline": o}, open(prev, "w", encoding="utf-8"), ensure_ascii=False)
+    run = lambda *a: subprocess.run([sys.executable, E, *a], capture_output=True, text=True)
+    out = os.path.join(d, "out", "c1.json")
+    r = run("chat-begin", "--chat-summary=הקיר הצפוני ישר", f"--out={out}"); assert r.returncode == 0, r.stderr
+    jf = json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8"))
+    assert jf["outline"]["status"] == "comments" and jf["outline"]["chat"]["status"] == "fixing" and jf["outline"]["chat"]["summary"] == "הקיר הצפוני ישר"
+    before = open(os.path.join(dr, "work.dxf"), "rb").read()
+    out2 = os.path.join(d, "out", "c2.json")                              # the reply changes nothing: write runs all the same
+    r = run("write", ex, dr, "J", f"--prev={prev}", "--chat-summary=הקיר הצפוני ישר", f"--out={out2}", "--result=אין שינוי בשרטוט")
+    assert r.returncode == 0, r.stderr
+    jf = json.load(open(json.load(open(out2, encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
+    assert jf["chat"]["status"] == "summarized" and jf["chat"]["summary"] == "הקיר הצפוני ישר" and jf["status"] == "updated" and jf["rev"] == 2
+    assert jf["vertices"] == o["vertices"] and len(open(os.path.join(dr, "work.dxf"), "rb").read()) == len(before)
+
+
+def test_summary_of_the_client_change():
+    """the uploaded fix in one Hebrew line: a moved element with its shift, added lines by layer, or no change"""
+    import os, tempfile, ezdxf, upload_read as U
+    d = tempfile.mkdtemp(); a, b = os.path.join(d, "a.dxf"), os.path.join(d, "b.dxf")
+    doc = ezdxf.new("R2010"); m = doc.modelspace()
+    p = m.add_lwpolyline([(0, 0), (300, 0), (300, 10), (0, 10)], close=True, dxfattribs={"layer": "A-WALL-INTR"})
+    m.add_line((0, 0), (0, 500), dxfattribs={"layer": "A-WALL-EXTR"})
+    m.add_text("סלון", dxfattribs={"layer": "A-ANNO-TEXT", "insert": (100, 100)})
+    doc.saveas(a)
+    assert U.summary(a, a) == U.NO_CHANGE
+    doc = ezdxf.readfile(a); m = doc.modelspace(); m.query("LWPOLYLINE").first.translate(0, 50, 0)
+    doc.saveas(b); assert U.summary(a, b) == "הוזזה מחיצה אחת (+50 ס״מ)"
+    m.add_line((0, 0), (100, 0), dxfattribs={"layer": "A-GLAZ"}); m.add_line((0, 5), (100, 5), dxfattribs={"layer": "A-GLAZ"})
+    doc.saveas(b); assert U.summary(a, b) == "הוזזה מחיצה אחת (+50 ס״מ); נוספו 2 קווים בשכבת חלונות", U.summary(a, b)
+    doc = ezdxf.readfile(a); m = doc.modelspace(); l = m.query("LINE").first; l.dxf.end = (0, 600); l.translate(-20, 0, 0)
+    doc.saveas(b); assert U.summary(a, b) == "שונה קיר חוץ אחד"                  # stretched, not only moved
+    doc = ezdxf.readfile(a); m = doc.modelspace(); m.query("TEXT").first.translate(30, 40, 0); m.delete_entity(m.query("LWPOLYLINE").first)
+    doc.saveas(b); assert U.summary(a, b) == "הוזז טקסט אחד בשכבת טקסטים (50 ס״מ); נמחק קו אחד בשכבת מחיצות פנים", U.summary(a, b)
+    S = "/tmp/claude-0/s/186237213941/scratchpad/layers"                    # the 1.2.1 acceptance run (16.12.2026), when at hand
+    if os.path.exists(os.path.join(S, "in.dxf")) and os.path.exists(os.path.join(S, "work_2_v8.dxf")):
+        assert U.summary(os.path.join(S, "work_2_v8.dxf"), os.path.join(S, "in.dxf")) == "הוזזה מחיצה אחת (+50 ס״מ)"
+
+
+def test_fix_by_note_reports_the_result():
+    """a fix by the client's note (--from-note) says what came of it: the line given, or "no change" when the category's
+    geometry did not change — never dropped silently"""
+    import json, shutil, tempfile, stage_run
+    R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
+    ops = json.load(open(os.path.join(R_, "openings_truth.json")))["openings"]
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    assert "fixResult" not in stage_run.main([d, "window", "c1", "--job-id=t"])["stages"]["window"]
+    st = stage_run.main([d, "window", "c2", "--job-id=t", "--from-note"])["stages"]["window"]
+    assert st["fixResult"] == stage_run.FIX_SAME and st["fixChanged"] is False and st["status"] == "ready"
+    st = stage_run.main([d, "window", "c3", "--job-id=t", "--from-note", "--result=נספרו שוב: 6 חלונות, ללא שינוי"])["stages"]["window"]
+    assert st["fixResult"] == "נספרו שוב: 6 חלונות, ללא שינוי" and not st["fixChanged"]
+    w = next(i for i, o in enumerate(ops) if o["type"] == "window"); ops[w] = {**ops[w], "s": ops[w]["s"] + 15, "e": ops[w]["e"] + 15}
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    st = stage_run.main([d, "window", "c4", "--job-id=t", "--from-note"])["stages"]["window"]
+    assert st["fixResult"] == stage_run.FIX_DONE and st["fixChanged"] is True
+    assert json.load(open(os.path.join(d, "out", "c4.json"), encoding="utf-8"))["stages"]["window"]["fixResult"] == stage_run.FIX_DONE
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
@@ -1254,6 +1340,8 @@ if __name__ == "__main__":
               test_stage_status_for_chat_written_by_script, test_deskew_straightens_a_skewed_scan,
               test_opening_crops_show_the_model_wall_and_a_whole_door, test_exterior_sliding_door, test_touched_approved_category_is_told,
               test_derived_value_is_never_a_dimension, test_only_written_text_goes_into_the_dxf, test_total_against_chain_question_says_which,
-              test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client]:
+              test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
+              test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
+              test_fix_by_note_reports_the_result]:
         t()
         print("ok", t.__name__)

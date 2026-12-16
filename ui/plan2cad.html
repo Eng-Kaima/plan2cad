@@ -868,14 +868,14 @@ const ORDER=["upload","draw","notes","layers"];
 const stepOf = () => ["draw","notes","layers"].includes(job.step) ? job.step : "upload";
 const visStep = () => { const step=stepOf(); return (step!=="upload" && ["draw","notes","layers"].includes(viewStep) && ORDER.indexOf(viewStep)<=ORDER.indexOf(step)) ? viewStep : step; };
 // the autopilot switch: job.autopilot, on when missing. On: Claude draws every stage of every floor without stopping (a stage it
-// finished is "auto_done") and the client's notes come at the end. Written by the page only while the tool waits for the client.
+// finished during the run is "auto_done") and the client's notes come at the end. Written by the page only while the tool waits for
+// the client, and it wakes nobody: a stage that waits keeps waiting until "מאשר", and that approval goes on with the run.
 const autoOn = () => job.autopilot!==false;
 const SW_TXT = on => on ? "לפי שיקול דעת AI, הערות שלך בסוף" : "עוצר אחרי כל שלב לאישורך או הערותיך";
 function paintSw(el, open){ const on=autoOn(); el.setAttribute("aria-checked",String(on)); el.disabled=!open; el.querySelector(".swt span").textContent=SW_TXT(on); }
 async function flipAuto(el){
-  if(el.disabled || !live) return; const on=!autoOn();
-  if(on && visStep()==="draw") wake("autopilot:on", el, activeFloorId());   // a stage waits: Claude goes on with the run (the comment leaves inside the click)
-  await saveJob({autopilot:on}); }
+  if(el.disabled || !live) return;
+  await saveJob({autopilot:!autoOn()}); }
 $("cfSw").onclick=()=>flipAuto($("cfSw")); $("sw").onclick=()=>flipAuto($("sw"));
 function render(){
   const step=stepOf(), vis=visStep(), at=ORDER.indexOf(step);
@@ -1067,8 +1067,8 @@ function curStuck(){
   if(step==="upload"){ const s=uploadState(); if(s!=="detecting" && s!=="confirmed") return null; const r=sheetRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
   if(step==="notes"){ if(job.step!=="notes") return null; const r=fixRun(); if(!r) return null; stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
   if(step!=="draw" || job.step!=="draw" || viewKey || !onActive() || allDone()) return null;
-  if(F().step!=="draw"){ const s=outlineState(); if(!O_WORK.includes(s) && !(autoOn() && s==="updated")) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
-  const st=S()[currentStage()?.key]; if(!st || !(["working","comments"].includes(st.status) || (autoOn() && st.status==="ready" && !openChanges().length))) return null;   // autopilot: a ready stage is Claude's to go on from
+  if(F().step!=="draw"){ const s=outlineState(); if(!O_WORK.includes(s)) return null; const r=outlineRun(s); stuckT0=r.t0; return stuckOf(r.t0, r.eta); }
+  const st=S()[currentStage()?.key]; if(!st || !["working","comments"].includes(st.status)) return null;
   stuckT0=Date.parse(st.eta?.startedAt||"")||0; return stuckOf(stuckT0, st.eta);
 }
 // the line Claude left on the last command that ended in this run — a check's answer, or an error (a toast alone is gone in 2 s)
@@ -1527,7 +1527,7 @@ function renderDraw(){
   const finished = !outCur && !cur;                              // every stage of this floor is approved
   const last = finished && act && allDone() && job.step==="draw"; // ... and of every floor: the main button moves on to the layers
   const viewing = !!viewKey || !act || job.step!=="draw";        // looking back at a stage, a floor or the whole step: nothing is pressed
-  const auto = autoOn() && !viewing; let run=false;               // autopilot: a stage ready for review is Claude's to go on from — nothing waits for the client
+  const auto = autoOn() && !viewing; let run=false;               // autopilot: every floor drawn and the step not moved yet — Claude ends the run (a stage that is ready waits for the client, as with the switch off)
   const sig=fid+":"+(outCur ? "outline" : cur?.key||"done"); if(sig!==stageSig){ stageSig=sig; chatHint=false; sure=false; fixErr=""; }
   // floor tabs: one per marked plan; a single plan needs none
   const tb=$("tabs"); tb.hidden = L.length<2; tb.innerHTML="";
@@ -1570,9 +1570,10 @@ function renderDraw(){
     const amap={connecting:linkTxt, analyzing:"מנתח את התמונה…", updated:"מחכה לאישורך", update_requested:"מעדכן…", comments:o?.chat?.status==="fixing" ? CHAT_FIX : "מתקן לפי ההערות…",
       approve_requested:"מעדכן לפי השינויים שלך וממשיך…", self_fixed:"קורא את הקונטור מהקובץ שערכת…", final:"אושר — ממשיך לשרטוט…"};
     title = !outCur ? "אושר" : why || amap[ost];                  // a mark that is missing is said instead of "waiting for your approval"
-    canApprove = ready && !why; canNote = ready; run = auto && ready;
+    canApprove = ready && !why; canNote = ready;
     if(outCur && O_WORK.includes(ost)) eta = outlineRun(ost).eta;
     if(outCur && o?.chat?.status==="summarized" && o.chat.summary) note=["סוכם בשיחה:", o.chat.summary];
+    else if(outCur || viewKey==="outline") note=outlineNote(o);   // Claude's line on the outline (walls placed by the image, what it assumed), as on a category
     renderTrace();
   } else {
     const key = viewKey || cur?.key || ROLES[ROLES.length-1].key; const r=ROLE[key], s=st[key], open=comOpen();
@@ -1593,10 +1594,12 @@ function renderDraw(){
     title = finished ? (last ? "מחכה לאישורך" : "אושר") : oc.length && s.status==="ready" ? "קודם החלט מה לעשות עם השינויים בשלבים שאושרו" : (map[s.status]||map.pending);
     canApprove = !viewing && !heldF && (last || (!!cur && s.status==="ready" && !oc.length));   // a file that waits to be sent comes first: nothing is approved over it
     canNote = !viewing && !heldF && !!cur && s.status==="ready" && !oc.length;
-    clar = !viewing && !!cur && s.status==="clarify";
-    run = auto && (last || (!!cur && s.status==="ready" && !oc.length));
+    clar = !viewing && !heldF && !!cur && s.status==="clarify";    // Claude asks: the answer is written in the chat, or in the note box
+    run = auto && last;
     if(cur && ["working","comments"].includes(s.status)) eta = s.eta||{};
-    if(cur){ if(s.status==="clarify") note=["הבהרה:", s.chat?.text||""]; else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=noteLine(s.note); }
+    if(cur){ if(s.status==="clarify" || (s.status==="comments" && s.chat?.status==="asked")) note=["הבהרה:", s.chat?.text||""];   // the question stays while the answer from the note box is fixed
+      else if(s.chat?.status==="summarized" && s.chat.summary) note=["סוכם בשיחה:", s.chat.summary]; else if(s.note) note=noteLine(s.note); }
+    else if(viewKey && s.note) note=noteLine(s.note);             // a stage looked back at: Claude's line on it (what it took from an edited file)
     $("demoBar").hidden = !demo || !cur;
     $("demoReady").disabled = !cur || s.status!=="working" || !!viewKey;
   }
@@ -1608,19 +1611,19 @@ function renderDraw(){
   $("stuckBtn").hidden = stuck!=="stuck";                        // the button takes the place of the progress
   barBase=bn.base; barEta = stuck==="stuck" || viewing || held ? null : eta; paintBanner();
   // the note line: Claude's line on a stage that stopped, or what the stage on screen carries
-  const nt = stuckNote ? ["", stuckNote] : viewing ? null : note;
+  const nt = stuckNote ? ["", stuckNote] : viewing && !viewKey ? null : note;
   $("actNote").hidden=!nt; $("actNoteK").textContent = nt ? nt[0] : ""; $("actNoteT").textContent = nt ? (nt[0] ? " " : "")+nt[1] : "";
   const ntSig = nt ? nt.join("|") : ""; if(ntSig!==noteSig){ noteSig=ntSig; $("actNote").classList.remove("open"); }   // a note takes three lines at most until it is pressed; another note starts closed again
   const nl = !!nt && ($("actNote").classList.contains("open") || $("actNote").scrollHeight > $("actNote").clientHeight+2);
   $("actNote").classList.toggle("long", nl); $("actNote").tabIndex = nl ? 0 : -1;
   if(nl) $("actNote").setAttribute("aria-expanded", String($("actNote").classList.contains("open"))); else $("actNote").removeAttribute("aria-expanded");
   // one action panel: "מאשר" (or "שלח הערות" once a note is written), and the three ways to answer a stage
-  const send = canNote && hasDraft();
+  const box = canNote || clar, send = box && hasDraft();          // the note box: on a stage that waits, and on Claude's question
   $("aMain").hidden=false; $("nMain").hidden=true; $("cmSaved").hidden=true; $("sw").hidden=false;
   $("oMainT").textContent = send ? "שלח הערות" : "מאשר"; $("oMainS").textContent = send ? "" : autoOn() && job.step==="draw" ? "בסוף, בשלב ההערות" : last ? "המשך להערות" : "המשך לשלב הבא";
   paintSw($("sw"), live && !viewing && !heldF && (canApprove || canNote || clar));   // the switch moves only while the tool waits for the client
   $("oApprove").classList.toggle("send", send); $("oApprove").disabled = !(send || canApprove);
-  $("oComments").disabled=!canNote;
+  $("oComments").disabled=!box;
   // editing in AutoCAD: a link that downloads the newest file of this floor, then a button that takes the edited file back
   { const wf=workFile(curFid()), ed=canNote && editOn(), canEdit=canNote && !!wf && !demo, dl=$("oEdit");
     const fw=curFid()+":"+editKey();
@@ -1632,7 +1635,7 @@ function renderDraw(){
     if(!ed) sure=false;
     $("sure").hidden=!(sure && ed); $("fixNote").hidden=!(fixErr && canNote); $("fixNote").textContent=fixErr; }
   $("oChat").disabled = !(canNote || clar); $("oChat").classList.toggle("ask", clar);
-  $("cm").hidden=!(canNote&&draft.open); $("oComments").setAttribute("aria-expanded",String(canNote&&draft.open)); $("oComments").classList.toggle("on",canNote&&draft.open);
+  $("cm").hidden=!(box&&draft.open); $("oComments").setAttribute("aria-expanded",String(box&&draft.open)); $("oComments").classList.toggle("on",box&&draft.open);
   $("chatLine").hidden = !(chatHint && (canNote || clar));
 }
 /* ---------- step 3: notes — every stage drawn; a note per stage, kept by itself; Claude fixes them on a press ---------- */
@@ -1659,12 +1662,15 @@ function fixRun(){ let t=null; floorList().forEach(f=>NKEYS.forEach(k=>{ if(!isF
   const e = k==="outline" ? floors[f.id]?.outlineEta : stOf(f.id)[k].eta, t0=Date.parse(e?.startedAt||"")||0;
   if(!t || t0<t.t0) t={t0, eta:e||{}}; })); return t; }
 // Claude's own line on the stage: its note, and what it assumed where the image did not decide (stage 0: the questions it answered itself)
+function outlineNote(o){ o=o||{}; const ch={...(o.answers||{}), ...(o.choice||{})};
+  const as=(o.questions||[]).filter(q=>q.assumed).map(q=>{ const op=(q.options||[]).find(x=>x.v===ch[q.key]); return q.text+(op ? " — "+op.label : ""); });
+  if(as.length) return ["הנחה:", [...as, o.note].filter(Boolean).join(" · ")];
+  return o.note ? noteLine(o.note) : null; }
+// after a fix of the notes step: what the fix did (fixResult, written with fixedAt) comes first
 function claudeNote(fid,k){
-  if(k==="outline"){ const o=floors[fid]?.outline||{}, ch={...(o.answers||{}), ...(o.choice||{})};
-    const as=(o.questions||[]).filter(q=>q.assumed).map(q=>{ const op=(q.options||[]).find(x=>x.v===ch[q.key]); return q.text+(op ? " — "+op.label : ""); });
-    if(as.length) return ["הנחה:", [...as, o.note].filter(Boolean).join(" · ")];
-    return o.note ? noteLine(o.note) : null; }
-  const n=stOf(fid)[k]?.note; return n ? noteLine(n) : null; }
+  const d=nDoc(fid,k); if(d?.fixResult && !isFixing(fid,k)) return ["לפי הערתך:", d.fixResult];
+  if(k==="outline") return outlineNote(floors[fid]?.outline);
+  const n=d?.note; return n ? noteLine(n) : null; }
 async function writeNote(fid,k){
   const key=fid+":"+k, v=nPend[key]; if(!v) return;
   const val = hasNote(v) ? {text:v.text, at:new Date().toISOString(), ...((v.images||[]).length ? {images:v.images} : {})} : null;
@@ -1822,12 +1828,14 @@ async function approve(){
   if(F().step!=="draw"){ await outlineAct("approve"); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k];
   if(st.status!=="ready" || openChanges().length) return;
-  const nx = lastStage(fid) ? nextOf(fid) : null;                 // this approval finishes the floor, and another one follows
+  const run=autoOn(), rest=autoRest(fid,k);
+  const nx = lastStage(fid,rest) ? nextOf(fid) : null;            // this approval finishes the floor, and another one follows
   if(nx) await startFloor(nx.id, now);                            // its document exists before this floor is finished: no moment with a floor that has none
   await saveStage(k,{status:"approved",history:[...st.history,{at:now,action:"approved"}]},fid);
+  await autoDone(fid, rest, now);
   if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; wake("floor:"+nx.id+":start", null, nx.id); toast("אושר — ממשיך ל"+nx.name); return; }
   if(allDone()){ viewKey=null; viewFloor=null; viewStep=null; lastDrawn=""; vb=null; await saveJob({step:"notes"}); toast("אושר — שלב ההערות"); return; }   // the last stage: no wake, the notes step stays in the page
-  if(await nextStage(fid)) wake("stage:"+k+":approved", null, fid);
+  if(await nextStage(fid) || run) wake("stage:"+k+":approved", null, fid);   // the switch on: Claude goes on with the run, whatever stage comes next
   toast("אושר");
 }
 // fixed = the uploaded file ({assetId, name, size, v, enc, at}): Claude reads it instead of the file in the drive
@@ -1838,10 +1846,11 @@ async function selfFixed(fixed){
   if(claim){ fixed={...fixed, sentAt:now, cmd:claim}; fileWait=null; } fileLate="";
   if(F().step!=="draw"){ await saveFloor({edit:null},fid); await outlineAct("self", null, fixed, !!claim); return; }
   const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
-  const nx = lastStage(fid) ? nextOf(fid) : null;
+  const rest=autoRest(fid,k), nx = lastStage(fid,rest) ? nextOf(fid) : null;
   if(nx) await startFloor(nx.id, now);                            // one click, one command: Claude reads the file and goes on to the floor that started
   await saveFloor({edit:null},fid);
   await saveStage(k,{status:"self_fixed",fixed:fixed||null,history:[...st.history,{at:now,action:"self_fixed"}]},fid);
+  await autoDone(fid, rest, now);
   if(nx){ viewKey=null; viewFloor=null; lastDrawn=""; vb=null; } else await nextStage(fid);
   if(claim){ toast("הקובץ הועלה — Claude קורא את השינויים שלך"); return; }
   wake("stage:"+k+":self_fixed", null, fid).then(ok=>{ if(ok||demo) toast("הקובץ הועלה — Claude קורא את השינויים שלך"); });
@@ -1854,8 +1863,9 @@ async function sendNotes(){
   const fid=activeFloorId(), fb={text:draft.text.trim(),images:draft.imgs.map(x=>x.id).filter(Boolean)}, n=draft.imgs.length, now=new Date().toISOString();
   const clear=()=>{ Object.assign(draft,{text:"",imgs:[],open:false}); $("cmText").value=""; $("cmText").blur(); drawThumbs(); render(); };
   if(F().step!=="draw"){ await outlineAct("comments",fb); clear(); return; }
-  const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(st.status!=="ready") return;
-  await saveStage(k,{status:"comments",eta:etaNow(),chat:null,feedback:{at:now,...fb},history:[...st.history,{at:now,action:"comments",text:fb.text,images:n}]},fid);
+  const cur=currentStage(); if(!cur) return; const k=cur.key, st=S()[k]; if(!["ready","clarify"].includes(st.status)) return;
+  // an answer to Claude's question (clarify): the question stays on the stage (chat "asked") for Claude and for the screen
+  await saveStage(k,{status:"comments",eta:etaNow(),...(st.status==="clarify" ? {} : {chat:null}),feedback:{at:now,...fb},history:[...st.history,{at:now,action:"comments",text:fb.text,images:n}]},fid);
   if(F().edit) await saveFloor({edit:null},fid);                 // the notes bring a new version: the file taken for editing is an older one
   clear(); wake("stage:"+k+":comments", null, fid); toast("ההערות נשלחו — מתקן");
   if(demo) setTimeout(()=>{ stOf(fid)[k].status="ready"; job.refreshTick=(job.refreshTick||0)+1; render(); },1800);
@@ -1864,8 +1874,13 @@ $("backCur").onclick=()=>{ viewKey=null; render(); };
 // true = the next category still has to be read / drawn, so Claude must wake; false = it is already drawn (same work file) — the approval stays in the page
 async function nextStage(fid=activeFloorId()){ const st=stOf(fid), n=ROLES.find(r=>!DONE_ST.includes(st[r.key].status));
   if(n && st[n.key].status==="pending"){ await saveStage(n.key,{status:"working",eta:etaNow()},fid); return true; } return false; }
-// a floor's last open stage, and the floor that follows it
-const lastStage = fid => { const st=stOf(fid); return ROLES.filter(r=>!DONE_ST.includes(st[r.key].status)).length===1; };
+// a floor's last open stage (the stages in "rest" close with it), and the floor that follows it
+const lastStage = (fid, rest=[]) => { const st=stOf(fid); return ROLES.filter(r=>!DONE_ST.includes(st[r.key].status) && !rest.includes(r.key)).length===1; };
+// The switch on, and the client closes the stage that waited ("מאשר" / an edited file): the run goes on from here. A stage that is
+// already drawn and ready (drawn together with an earlier one, before the switch went on) is the run's — "auto_done", reviewed in
+// the notes step — so a stage left "ready" always waits for the client.
+const autoRest = (fid, k) => { if(!autoOn()) return []; const st=stOf(fid); return ROLES.filter(r=>r.key!==k && st[r.key].status==="ready").map(r=>r.key); };
+async function autoDone(fid, keys, now){ for(const k of keys){ const st=stOf(fid)[k]; await saveStage(k,{status:"auto_done",history:[...(st.history||[]),{at:now,action:"auto_done"}]},fid); } }
 const nextOf = fid => { const L=floorList(); return L[L.findIndex(f=>f.id===fid)+1] || null; };
 $("demoReady").onclick=()=>{ const c=currentStage(); if(c){ S()[c.key].status="ready"; render(); } };
 $("demoChg").onclick=()=>{ const st=S(), done=ROLES.filter(r=>DONE_ST.includes(st[r.key].status)); if(!done.length){ toast("אשר קודם לפחות קטגוריה אחת"); return; }

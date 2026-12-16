@@ -395,7 +395,7 @@ const scenarios = {
   async claude_asks_in_the_chat(b) { // mock-up 03c-ask: the stage waits for the client in the chat, only that button is open
     const st = {...approvedTo(7), door_int: {status: "clarify", chat: {status: "asked", text: "שתי דלתות פנים לא ברורות בסריקה.", summary: null, at: ago(20)}, history: []}};
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: st})}); let s = await ui(p); await shot(p, "15-chat-ask");
-    check("waits in the chat", s.act === "מחכה לך בשיחה" && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.approve && !s.mainOn && s.btns.join() === "false,false,true" && s.ask && !s.stuck, s);
+    check("waits in the chat (1.2.2: the note box opens too)", s.act === "מחכה לך בשיחה" && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.approve && !s.mainOn && s.btns.join() === "true,false,true" && s.ask && !s.stuck, s);
     await p.click("#oChat"); s = await ui(p); await shot(p, "16-chat-line");
     check("one line in the tool, nothing sent or written", s.chatLine && (await sent(p)).length === 0 && (await p.evaluate(() => window.__fake.writes.length)) === 0, s); return s;
   },
@@ -875,18 +875,27 @@ const scenarios = {
     check("stages the autopilot finished carry a tick", s.cls["עמודים"] === "auto_done" && s.cls["קירות חוץ"] === "auto_done", s.cls);
     check("the assumption is said", s.note === "הנחה: השטח ליד המדרגות סומן כחלל סגור.", s.note);
     await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {status: "ready", note: ""}); await p.clock.runFor(200); s = await ui(p);
-    check("a stage ready while the switch is on: still Claude's", s.act === "משרטט" && !s.mainOn && s.sw.startsWith("on:x|"), s);
+    check("1.2.2: a stage ready while the switch is on waits for the client (in a run Claude writes auto_done)", s.act === "מחכה לאישורך" && s.approve && s.sw.startsWith("on|"), s);
     const o = await open(b, {docs: docs(auto(DRAW()), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {}, open1)}); s = await ui(o);
-    check("stage 0 ready while the switch is on: still Claude's", s.act === "משרטט" && !s.mainOn, s);
+    check("stage 0 ready while the switch is on: waits for the client too", s.act === "מחכה לאישורך" && s.approve, s);
     const t = await open(b, {docs: docs(auto(DRAW(SHEET3, ["p1", "p3"])), {p1: FINAL, p3: {...FINAL, n: 3, name: "גג"}}, {p1: AUTO(15), p3: AUTO(15)}, open1)}); s = await ui(t);
     check("every floor drawn, the step not moved yet: still Claude's", s.act === "משרטט" && !s.mainOn, s); return s;
   },
-  async autopilot_switched_while_waiting(b) { // a stage waits with the switch off: on → Claude goes on with the run; at a chat question the switch can go off
+  async autopilot_switched_while_waiting(b) { // 1.2.2: the switch only writes job.autopilot; "מאשר" goes on with the run; at a chat question the switch can go off
     const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: WIN})}); let s = await ui(p);
     check("off and open while the stage waits", s.sw === "off|עוצר אחרי כל שלב לאישורך או הערותיך" && s.approve, s);
-    await p.click("#sw"); await p.clock.runFor(300); s = await ui(p); const w = await sent(p), job = await at("plan2cad/job", p);
-    check("on: written, and Claude is woken to go on", job.autopilot === true && w.length === 1 && /: autopilot:on \[p1\] /.test(w[0]), {w, a: job.autopilot});
-    check("then locked", s.act === "משרטט" && !s.mainOn && s.sw.startsWith("on:x|"), s);
+    await p.click("#sw"); await p.clock.runFor(300); s = await ui(p); let w = await sent(p); const job = await at("plan2cad/job", p);
+    check("on: written, no wake, the stage still waits", job.autopilot === true && w.length === 0 && s.act === "מחכה לאישורך" && s.approve && s.sw.startsWith("on|"), {w, a: job.autopilot, s});
+    await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p); w = await sent(p);
+    check("\"מאשר\": the usual approval wakes Claude, who goes on with the run", w.length === 1 && /: stage:window:approved \[p1\] /.test(w[0]) && s.act === "משרטט" && !s.mainOn && s.sw.startsWith("on:x|"), {w, s});
+    // the next stages are drawn already (one read covers them): the switch on → they are the run's, and Claude is woken all the same
+    const rd = {status: "ready", note: "דלת אחת לבדיקה", history: []};
+    const r2 = await open(b, {docs: docs(auto(DRAW()), {p1: FINAL}, {p1: {...WIN, door_ext: rd, wall_view: rd}})});
+    await r2.click("#oApprove"); await r2.clock.runFor(300); s = await ui(r2); w = await sent(r2);
+    const de = await at("plan2cad/job/floors/p1/stages/door_ext", r2), wi = await at("plan2cad/job/floors/p1/stages/wall_int", r2);
+    check("the switch on and the next stage ready: marked auto_done, the run goes on, and Claude is woken", de.status === "auto_done" && wi.status === "working" && w.length === 1 && /: stage:window:approved \[p1\] /.test(w[0]) && s.act === "משרטט" && s.cur === "מחיצות פנים", {de, wi, w, s});
+    const r3 = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: {...WIN, door_ext: rd}})}); await r3.click("#oApprove"); await r3.clock.runFor(300);
+    check("the switch off: the next stage ready waits, no wake (as in 1.2.1)", (await sent(r3)).length === 0 && (await ui(r3)).cur === "דלתות חוץ" && (await ui(r3)).approve, await ui(r3));
     const q = await open(b, {docs: docs(auto(DRAW()), {p1: FINAL}, {p1: {...AUTO(2), column: {status: "clarify", chat: {status: "asked", text: "?", summary: null, at: ago(30)}, history: []}}})});
     s = await ui(q); check("a question in the chat: the switch can move", s.sw === "on|לפי שיקול דעת AI, הערות שלך בסוף" && s.ask, s);
     await q.click("#sw"); await q.clock.runFor(200);
@@ -948,6 +957,68 @@ const scenarios = {
     const p = await open(b, {docs: docs(NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "fixing", eta: {startedAt: ago(200)}, clientNote: {text: "x", at: ago(300)}, history: []}}})});
     await p.clock.runFor(25000); const s = await ui(p); check("stopped", s.act === "העבודה מתעכבת" && s.stuck, s); return s;
   },
+  // ---- 1.2.2 ----
+  async stage0_note(b) { // finding 2b: Claude's line on the outline is shown above the buttons, as a category's note
+    const o = {...OUTLINE, status: "updated", note: "8 קווי קיר בלי מידה כתובה — מוקמו לפי התמונה, בדוק אותם"};
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: o})})}); let s = await ui(p); await shot(p, "60-stage0-note");
+    check("the note above the buttons", s.note === "לבדיקה: 8 קווי קיר בלי מידה כתובה — מוקמו לפי התמונה, בדוק אותם" && s.approve && s.act === "מחכה לאישורך", s);
+    const q = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...o, chat: {status: "summarized", summary: "המידה 420 היא 402", text: null, at: ago(1)}}})})});
+    check("what was agreed in the chat comes first", (await ui(q)).note === "סוכם בשיחה: המידה 420 היא 402", (await ui(q)).note);
+    const r = await open(b, {docs: docs(DRAW(), {p1: {...FINAL, outline: {...o, status: "final"}}}, {p1: WIN})});
+    await r.click('#catList li.cat button >> nth=0'); s = await ui(r);
+    check("looked back at: the note too", s.title.startsWith("קונטור וחתכים") && s.note.startsWith("לבדיקה: 8 קווי קיר"), s); return s;
+  },
+  async outline_chat_by_the_client(b) { // finding 2a: the client chose "הבהרה בשיחה" on stage 0; the session locks it, fixes, and the summary shows
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})})});
+    await p.click("#oChat"); let s = await ui(p);
+    check("the line in the tool, nothing sent", s.chatLine && s.approve && (await sent(p)).length === 0, s);
+    // outline_stage.py chat-begin, sent through an asset (patch.asset) as the session sends stage 0
+    await p.evaluate(() => { window.__fake.blobs.cb1 = {outline: {status: "comments", feedback: {at: "2026-12-09T12:00:00Z", text: "המידה 420 היא 402", images: []}, chat: {status: "fixing", text: null, summary: "המידה 420 היא 402", at: "2026-12-09T12:00:00Z"}}}; });
+    await fake(p, "write", "cmds/" + id(1), {cmd: "chat", floor: "p1", t0: T0 - 1000, status: "sent", local: {status: "working"}});
+    await fake(p, "merge", "plan2cad/job/floors/p1", {patch: {asset: "cb1"}}); await p.clock.runFor(300); s = await ui(p);
+    check("fixing what was agreed: locked", s.act === "מתקן לפי מה שסוכם בשיחה…" && !s.mainOn && s.btns.join() === "false,false,false" && !s.chatLine, s);
+    await p.evaluate(() => { window.__fake.blobs.cb2 = {outline: {status: "updated", rev: 2, chat: {status: "summarized", text: null, summary: "המידה 420 היא 402", at: "2026-12-09T12:01:00Z"}}}; });
+    await fake(p, "merge", "plan2cad/job/floors/p1", {patch: {asset: "cb2"}}); await p.clock.runFor(300); s = await ui(p);
+    check("back: the summary above the buttons, \"מאשר\" open", s.act === "מחכה לאישורך" && s.note === "סוכם בשיחה: המידה 420 היא 402" && s.approve, s); return s;
+  },
+  async answer_the_question_in_the_tool(b) { // finding 7 → D: Claude's question can be answered in the note box as well
+    const ask = {status: "clarify", chat: {status: "asked", text: "שתי דלתות פנים לא ברורות בסריקה.", summary: null, at: ago(20)}, history: []};
+    const p = await open(b, {docs: docs(DRAW(SHEET3), {p1: FINAL}, {p1: {...approvedTo(7), door_int: ask}})}); let s = await ui(p);
+    check("the question; the chat and the note box open, nothing else", s.act === "מחכה לך בשיחה" && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.mainOn && s.btns.join() === "true,false,true" && s.ask, s);
+    await p.click("#oComments"); s = await ui(p);
+    check("the box opens, \"מאשר\" stays shut", s.cm && s.main === "מאשר|המשך לשלב הבא" && !s.mainOn, s);
+    await p.fill("#cmText", "הדלת לרחצה נפתחת פנימה; לפתח למסדרון אין דלת"); s = await ui(p); await shot(p, "61-clarify-answer-typed");
+    check("typed: \"שלח הערות\", the question still above", s.main === "שלח הערות|" && s.mainOn && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה.", s);
+    await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p);
+    const d = await at("plan2cad/job/floors/p1/stages/door_int", p), w = await sent(p);
+    check("sent on the comments path; the question kept for Claude", d.status === "comments" && d.feedback.text === "הדלת לרחצה נפתחת פנימה; לפתח למסדרון אין דלת" && d.chat?.status === "asked" && d.chat.text === ask.chat.text && w.length === 1 && /: stage:door_int:comments \[p1\] /.test(w[0]), {d, w});
+    check("fixing: locked, the question still shown", s.act === "מתקן לפי ההערות…" && !s.mainOn && s.btns.join() === "false,false,false" && !s.cm && s.note === "הבהרה: שתי דלתות פנים לא ברורות בסריקה.", s); return s;
+  },
+  async notes_fix_result(b) { // finding 3 → E: what the fix of a note did, on the stage, with the blue dot
+    const st = {...AUTO(15), column: {status: "auto_done", note: "הנחה: עמוד אחד מוסתר בריהוט.", fixedAt: ago(10), fixResult: "נספר שוב: 6, ללא שינוי", history: []}};
+    const fl = {...FINAL, outline: {...OUTLINE, status: "final", fixedAt: ago(10), fixResult: "חתך B נוסף"}};
+    const p = await open(b, {docs: docs(NOTES(), {p1: fl}, {p1: st})}); let s = await ui(p);
+    check("the dot on the stages that were fixed", s.cls["עמודים"] === "fixed" && s.cls["קונטור וחתכים"] === "fixed", s.cls);
+    await p.click('#catList li[data-key="column"] button'); await p.clock.runFor(200); s = await ui(p); await shot(p, "62-notes-fix-result");
+    check("the stage picked: what the fix did, in Claude's line", s.sel === "עמודים" && s.note === "לפי הערתך: נספר שוב: 6, ללא שינוי", s.note);
+    check("the dot goes once pressed; the other stays", s.cls["עמודים"] === "approved" && s.cls["קונטור וחתכים"] === "fixed", s.cls);
+    await p.click('#catList li[data-key="outline"] button'); s = await ui(p);
+    check("stage 0: outline.fixResult", s.note === "לפי הערתך: חתך B נוסף", s.note);
+    await p.click('#catList li[data-key="wall_ext"] button'); s = await ui(p);
+    check("a stage with no fix: Claude's own note as before", s.note === "", s.note); return s;
+  },
+  async edited_file_summary(b) { // finding 6 → F: Claude writes what it took from the edited file into the stage's note
+    const st = {...approvedTo(2), column: {status: "self_fixed", fixed: {assetId: "a1", name: "work_v2.dxf", v: 2, enc: "base64", at: ago(30), sentAt: ago(30)}, note: "נקלטו מהקובץ: 2 עמודים הוזזו, 1 נמחק", history: []},
+      window: {status: "ready", history: []}};
+    const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: st})});
+    await p.click('#catList li.cat.s-self_fixed button'); let s = await ui(p);
+    check("the stage looked back at shows the summary", s.title.startsWith("עמודים") && s.note === "לבדיקה: נקלטו מהקובץ: 2 עמודים הוזזו, 1 נמחק" && !s.mainOn, s);
+    const q = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", note: "נקלט מהקובץ: קיר צפוני הוארך ב-20"}})})});
+    check("stage 0 back from the file: the summary above the buttons", (await ui(q)).note === "לבדיקה: נקלט מהקובץ: קיר צפוני הוארך ב-20", (await ui(q)).note);
+    const r = await open(b, {docs: docs(NOTES(), {p1: FINAL}, {p1: {...AUTO(15), column: {...st.column}}})});
+    await r.click('#catList li[data-key="column"] button'); s = await ui(r);
+    check("and in the notes step", s.note === "לבדיקה: נקלטו מהקובץ: 2 עמודים הוזזו, 1 נמחק", s.note); return s;
+  },
   // ---- demo: only with no runtime at all ----
   async demo(b) {
     const p = await open(b, null); const s = await ui(p); await shot(p, "30-demo-explicit");
@@ -1004,6 +1075,12 @@ const STATES = [
   ["autopilot: outline ready", auto(DRAW()), {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {}, open1],
   ["autopilot: changes to decide", auto(DRAW()), {p1: {...FINAL, changes: {at: ago(30), items: [{cat: "wall_ext", modified: 2}]}}}, {p1: {...AUTO(1), slab: {status: "ready", history: []}}}, {}],
   ["autopilot: every floor drawn, step not moved", auto(TWO), {p1: FINAL, p3: ROOF({step: "draw", outline: {...OUTLINE, status: "final"}})}, {p1: AUTO(15), p3: AUTO(15)}, open1],
+  ["autopilot: a question in the chat", auto(DRAW()), {p1: FINAL}, {p1: {...AUTO(2), column: {status: "clarify", chat: {status: "asked", text: "?", summary: null, at: ago(30)}, history: []}}}, {}],
+  ["autopilot: approved, the run goes on", auto(DRAW()), {p1: FINAL}, {p1: {...AUTO(3), window: {status: "approved", history: []}, door_ext: {status: "working", eta: {startedAt: ago(5)}, history: []}}}, open1],
+  ["the question answered in the tool", DRAW(), {p1: FINAL}, {p1: {...approvedTo(2), column: {status: "comments", eta: {startedAt: ago(10)}, chat: {status: "asked", text: "?", summary: null, at: ago(30)}, feedback: {at: ago(10), text: "x"}, history: []}}}, open1],
+  ["outline with Claude's note", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", note: "8 קווי קיר בלי מידה כתובה"}})}, {}, {}],
+  ["outline back from the chat", DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", chat: {status: "summarized", summary: "x", text: null, at: ago(1)}}})}, {}, {}],
+  ["notes, fixed with a result", NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "auto_done", fixedAt: ago(5), fixResult: "ללא שינוי", clientNote: null}}}, {}],
   ["autopilot off: a stage of the run left ready", DRAW(), {p1: FINAL}, {p1: {...AUTO(3), window: {status: "ready", history: []}}}, {}],
   ["notes, none", NOTES(["p1", "p3"]), {p1: FINAL, p3: NFL.p3}, {p1: AUTO(15), p3: AUTO(15)}, {}],
   ["notes, a note on a stage", NOTES(), {p1: FINAL}, {p1: {...AUTO(15), window: {status: "auto_done", clientNote: {text: "x", at: ago(5)}}}}, {}],

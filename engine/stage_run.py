@@ -3,6 +3,7 @@ reading JSON (px) -> cm + check image, skeleton with every reading that exists, 
 Idempotent: fix the reading JSON and run it again.
 usage: python stage_run.py <job> <category> <cmd_id> [--job-id=ID] [--heb=unicode|miryl] [--result=TEXT] [--no-draw]
                            [--clarify=TEXT [--assume]] [--chat-summary=TEXT] [--chat-begin] [--approved=<key,key,...>]
+                           [--from-note]
 <job> is the floor's own folder (<job folder>/<plan id>) — every floor is drawn in its own folder.
 prints the check image(s), WARN lines and coverage CANDIDATEs (ink nothing drawn covers) to look at, then the path of out/<cmd_id>.json.
 
@@ -16,6 +17,11 @@ The status of the category is written HERE and never typed by hand:
   --chat-summary=TEXT  what was agreed in the chat, one line; with a normal run the stage is "ready" and the tool shows "סוכם בשיחה: …"
   --assume             (autopilot, with --clarify) the question is not asked: the most likely reading is drawn (the reading JSON
                        holds it), the status is "ready", and the note opens with "הנחה: <TEXT>"; also in "assumptions" of the result
+  --from-note          the run fixes the category by the client's note (the notes step): the category's geometry is compared
+                       before / after and the stage entry carries "fixResult" — one Hebrew line the tool shows on the fixed
+                       stage: --result when given (say what was checked: "נספרו שוב: 3 כיורים, ללא שינוי"), else
+                       "נבדק שוב — ללא שינוי" when nothing changed / "תוקן לפי ההערה" when it did; "fixChanged" says which.
+                       A fix that changed nothing is reported, never dropped silently.
 "chat" is written on every run — an object with all its fields, or null — because the store merges nested objects.
 
 touched: a run that changes the geometry of a category already approved (default: the categories before this one in the
@@ -164,6 +170,17 @@ def chat(status, text=None, summary=None):
     return {"status": status, "text": text, "summary": summary, "at": _now()}
 
 
+FIX_SAME = "נבדק שוב — ללא שינוי"
+FIX_DONE = "תוקן לפי ההערה"
+
+
+def fix_result(cat, before, after, result=None):
+    """-> (the line for fixResult, changed): the category's own geometry before / after a fix by the client's note"""
+    changed = before.get(cat, []) != after.get(cat, [])
+    line = (result or "").strip() or (FIX_DONE if changed else FIX_SAME)
+    return line, changed
+
+
 NOTE_MAX = 100   # a stage note is shown to the client in the tool: what they must check on the drawing, never a work log
 
 
@@ -229,7 +246,8 @@ def main(argv):
     if not opt.get("no-draw"):
         before = geometry(os.path.join(job, "draw"))
         m, pv, dxf = draw(job, opt.get("job-id", "plan2cad"), opt.get("heb", "unicode"))
-        T = touched(cat, before, geometry(os.path.join(job, "draw")),
+        after = geometry(os.path.join(job, "draw"))
+        T = touched(cat, before, after,
                     [k.strip() for k in s("approved").split(",") if k.strip()] if s("approved") else None)
         res.update(previews=pv, work_dxf=dxf, counts=m["counts"], issues=m["issues"])
         if READ.get(cat) == "openings" and _has(job, "openings_cm.json") and not any(
@@ -244,6 +262,8 @@ def main(argv):
             st.update(status="clarify", chat=chat("asked", text=s("clarify")))
         elif s("chat-summary"):
             st["chat"] = chat("summarized", summary=s("chat-summary"))
+        if opt.get("from-note"):   # a fix by the client's note: what came of it is told, also when nothing changed
+            st["fixResult"], st["fixChanged"] = fix_result(cat, before, after, s("result"))
         res["stages"][cat] = st
         if _has(job, "work.jpg") and _has(job, "corr.json"):
             C, cp = rp.coverage(job, dxf)
@@ -274,6 +294,8 @@ def main(argv):
         print("WARN", w)
     for k, line in res.get("touched", {}).items():
         print("TOUCHED", k, line)
+    if "fixResult" in res["stages"].get(cat, {}):
+        print("FIX", "changed" if res["stages"][cat]["fixChanged"] else "same", res["stages"][cat]["fixResult"])
     for c in res.get("coverage", []):
         print("CANDIDATE", c["n"], c["bbox_px"], c["len_cm"], "cm")
     print("OUT", p)

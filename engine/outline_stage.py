@@ -5,7 +5,7 @@ HERE and never typed by hand: send the file to the store as it is: upload it as 
 usage: python outline_stage.py write <rooms.json | outline.json> <out_dir> [job_id]
                                      [--prev=<floor.json | outline.json>] [--approve] [--assume] [--note=TEXT] [--chat-summary=TEXT]
                                      [--out=<floor folder>/out/<cmd_id>.json] [--result=TEXT]
-       python outline_stage.py read  <work.dxf> <model.json> [--prev=...] [--out=...] [--result=TEXT]
+       python outline_stage.py read  <work.dxf> <model.json> [--prev=...] [--out=...] [--result=TEXT] [--note=TEXT]
        python outline_stage.py chat-begin --chat-summary=TEXT --out=<floor folder>/out/<cmd_id>.json
 
 The outline belongs to a FLOOR: the update is sent to the floor's document, plan2cad/job/floors/<plan id>
@@ -26,7 +26,8 @@ write -> work.dxf + model.json + the update of the floor document: {"outline": {
          The update is saved as <out_dir>/outline_update.json and, with --out, as <out>/<cmd_id>.job.json, named in
          the result file as "job_file".
 read  -> prints the closed A-FLOR-OTLN polyline + section lines (cm) of the file the client saved;
-         with --out: the update after "ערכתי באוטוקד" (status "final", step "draw"), as "job_file" too.
+         with --out: the update after "ערכתי באוטוקד" (status "final", step "draw"), as "job_file" too;
+         --note: outline.note — what the client changed, one line (upload_read.py summary).
 chat-begin -> the client and Claude agreed in the chat and the fix of the outline starts now: a job_file that sets only
          status "comments", the agreed line as feedback and chat — the tool shows work on stage 0 and locks "מאשר".
 The store MERGES nested objects on update — it does not replace them — so the update carries {"__delete__": true} for the
@@ -224,7 +225,7 @@ def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=No
     return patch
 
 
-def read(dxf_path, model_path, prev=None, out=None, result=None):
+def read(dxf_path, model_path, prev=None, out=None, result=None, note=None):
     import ezdxf
     doc = ezdxf.readfile(dxf_path); msp = doc.modelspace(); m = json.load(open(model_path, encoding="utf-8"))
     oc = m["categories"]["outline"]
@@ -241,7 +242,7 @@ def read(dxf_path, model_path, prev=None, out=None, result=None):
     if out:
         if not V:
             raise SystemExit("no closed A-FLOR-OTLN polyline in the file — nothing to approve; report the error to the client")
-        upd = update(got, prev_outline(prev), status="final")
+        upd = update(got, prev_outline(prev), status="final", note=note)
         now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         jf = merge_out(out, {"outline": upd, "step": "draw", "traceFinalAt": now}, None, result)["job_file"]
         print("OUTLINE", "status=final", f"rev={upd['rev']}", "step=draw", "job_file", jf)
@@ -261,7 +262,7 @@ def main(argv):
         write(pos[1], pos[2], pos[3] if len(pos) > 3 else "plan2cad", prev=s("prev"), approve=bool(opt.get("approve")),
               note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"), assumed=bool(opt.get("assume")))
     else:
-        read(pos[1], pos[2], prev=s("prev"), out=s("out"), result=s("result"))
+        read(pos[1], pos[2], prev=s("prev"), out=s("out"), result=s("result"), note=s("note"))
     return 0
 
 

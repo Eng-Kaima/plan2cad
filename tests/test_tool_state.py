@@ -71,9 +71,29 @@ def test_autopilot_working_is_busy():
     assert code == 1 and r["verdict"] == "busy" and r["shows"] == "משרטט" and r["stage"] == "window"
 
 
-def test_autopilot_ready_stage_is_claudes():
+def test_autopilot_ready_stage_waits_for_the_client():
+    # 1.2.2: "ready" always waits for the client — in a run Claude writes "auto_done"; the switch alone moves nothing
     code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "ready"})})
-    assert code == 1 and r["verdict"] == "busy" and not r["approve_open"] and "auto_done" in r["fix"]
+    assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"] and r["shows"] == "מחכה לאישורך" and not r["fix"]
+
+
+def test_autopilot_after_the_approval_claude_goes_on():
+    # the client approved (the page wrote "approved", the next stage "working" and the drawn ones "auto_done"): Claude's
+    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "approved"}, door_ext={"status": "auto_done"},
+                                                     wall_view={"status": "working"})})
+    assert code == 1 and r["verdict"] == "busy" and r["stage"] == "wall_view" and "'auto_done'" in r["fix"]
+
+
+def test_autopilot_clarify_waits_for_the_client():
+    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "clarify", "chat": {"status": "asked", "text": "?"}})})
+    assert code == 0 and r["verdict"] == "waiting_client" and r["shows"] == "מחכה לך בשיחה" and not r["approve_open"]
+
+
+def test_answer_from_the_note_box_is_claudes():
+    # the client answered Claude's question in the tool's note box: comments, the question kept (chat "asked")
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": FINAL},
+                   {"p1": auto(3, window={"status": "comments", "chat": {"status": "asked", "text": "?"}, "feedback": {"text": "x"}})})
+    assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן לפי ההערות…"
 
 
 def test_autopilot_off_ready_waits_for_approval():
@@ -81,9 +101,19 @@ def test_autopilot_off_ready_waits_for_approval():
     assert code == 0 and r["verdict"] == "waiting_approval" and r["shows"] == "מחכה לאישורך"
 
 
-def test_autopilot_outline_ready_is_claudes():
+def test_autopilot_outline_ready_waits_for_the_client():
     code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": {"status": "updated", "vertices": FINAL["outline"]["vertices"]}}}, {})
-    assert code == 1 and r["verdict"] == "busy" and "--approve" in r["fix"]
+    assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"] and r["shows"] == "מחכה לאישורך"
+
+
+def test_outline_chat_fix_and_back():
+    # the client wrote in the chat on stage 0 by their own choice: outline_stage.py chat-begin, then write --chat-summary
+    o = {"vertices": FINAL["outline"]["vertices"], "status": "comments", "feedback": {"text": "x"}, "chat": {"status": "fixing", "summary": "x"}}
+    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
+    assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן לפי מה שסוכם בשיחה…"
+    o = {**o, "status": "updated", "chat": {"status": "summarized", "summary": "x"}}
+    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
+    assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"]
 
 
 def test_autopilot_all_drawn_moves_to_notes():
@@ -109,7 +139,7 @@ def test_notes_outline_note():
 
 def test_notes_fixing_is_busy():
     code, r = run3({**DRAW, "step": "notes"}, {"p1": FINAL}, {"p1": auto(15, window={"status": "fixing", "clientNote": {"text": "x"}})})
-    assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן" and "fixedAt" in r["fix"] and "p1/window" in r["fix"]
+    assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן" and "fixedAt" in r["fix"] and "fixResult" in r["fix"] and "p1/window" in r["fix"]
 
 
 if __name__ == "__main__":

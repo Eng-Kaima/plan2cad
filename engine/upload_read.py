@@ -14,7 +14,11 @@ usage:
       what the client changed, by entity handle -> {"layers": {<layer>: {"modified", "added", "deleted", "moved"}},
       "handles": {"modified": [...], "added": [...], "deleted": [...], "moved": [...]}}. "moved" = the layer changed.
       A justified text is compared by its alignment point: AutoCAD recomputes its first point from its own font on every
-      save, so the first point of a text nobody touched changes (seen on a real file: 12 of 12 texts)."""
+      save, so the first point of a text nobody touched changes (seen on a real file: 12 of 12 texts).
+  python engine/upload_read.py summary <before.dxf> <after.dxf>
+      the same diff as ONE Hebrew line for the client and the stage's note: "הוזזה מחיצה אחת (+50 ס״מ)",
+      "נוספו 2 קווים בשכבת חלונות", "לא נמצא שינוי". An entity whose geometry is the same, shifted, is told as moved,
+      with the shift in cm (one axis: signed, +50 = right / up; both: the length)."""
 import base64
 import json
 import os
@@ -22,6 +26,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store                      # noqa: E402
 from store import stamp          # noqa: E402
 
@@ -140,6 +145,124 @@ def diff(before, after):
     return {"layers": layers, "handles": handles}
 
 
+# the tool's layers -> what the client calls them (layers_stage.DEFAULTS); an element noun for the layers whose entity IS one
+# element (singular, plural, gender) — anything else is told by entity kind and layer
+ELEM = {"A-WALL-INTR": ("מחיצה", "מחיצות", "f"), "A-WALL-EXTR": ("קיר חוץ", "קירות חוץ", "m"), "A-GLAZ": ("חלון", "חלונות", "m"),
+        "A-DOOR-EXTR": ("דלת חוץ", "דלתות חוץ", "f"), "A-DOOR-INTR": ("דלת פנים", "דלתות פנים", "f"), "A-COLS": ("עמוד", "עמודים", "m"),
+        "A-FLOR-PFIX": ("כלי סניטרי", "כלים סניטריים", "m")}
+KIND = {"LINE": ("קו", "קווים", "m"), "LWPOLYLINE": ("קו", "קווים", "m"), "TEXT": ("טקסט", "טקסטים", "m"),
+        "MTEXT": ("טקסט", "טקסטים", "m"), "DIMENSION": ("מידה", "מידות", "f"), "INSERT": ("בלוק", "בלוקים", "m"),
+        "ARC": ("קשת", "קשתות", "f"), "CIRCLE": ("עיגול", "עיגולים", "m"), "HATCH": ("מילוי", "מילויים", "m")}
+VERB = {"moved": ("הוזז", "הוזזה", "הוזזו"), "modified": ("שונה", "שונתה", "שונו"), "added": ("נוסף", "נוספה", "נוספו"),
+        "deleted": ("נמחק", "נמחקה", "נמחקו"), "relayer": ("הועבר", "הועברה", "הועברו")}
+NO_CHANGE = "לא נמצא שינוי"
+CM = "ס״מ"
+
+
+def layer_label(layer):
+    import layers_stage
+    return layers_stage.DEFAULTS[layer][0] if layer in layers_stage.DEFAULTS else layer
+
+
+def _pts(e):
+    """-> (points, the rest of its geometry) — a move changes only the points, by one shift"""
+    t, d = e.dxftype(), e.dxf
+    try:
+        if t == "LINE":
+            return [d.start, d.end], ()
+        if t == "LWPOLYLINE":
+            return [p[:2] for p in e.get_points("xy")], (bool(e.closed), tuple(round(b, 3) for *_, b in e.get_points("xyb")))
+        if t == "TEXT":
+            just = d.get("halign", 0) or d.get("valign", 0)
+            return [d.align_point if just and d.hasattr("align_point") else d.insert], (d.text, round(d.get("height", 0), 3), _a(d.get("rotation", 0)))
+        if t == "MTEXT":
+            return [d.insert], (e.text, round(d.get("char_height", 0), 3))
+        if t == "CIRCLE":
+            return [d.center], (round(d.radius, 3),)
+        if t == "ARC":
+            return [d.center], (round(d.radius, 3), _a(d.start_angle), _a(d.end_angle))
+        if t == "INSERT":
+            return [d.insert], (d.name, _a(d.get("rotation", 0)), _r((d.get("xscale", 1), d.get("yscale", 1))))
+        if t == "DIMENSION":
+            return [d.defpoint, d.get("defpoint2", (0, 0, 0)), d.get("defpoint3", (0, 0, 0))], (d.get("text", ""),)
+        if t == "POINT":
+            return [d.location], ()
+    except (AttributeError, TypeError):
+        pass
+    return None, None
+
+
+def shift(a, b, tol=0.5):
+    """the shift (dx, dy) in cm, rounded, when b is a moved a; None when it is changed otherwise"""
+    pa, ra = _pts(a)
+    pb, rb = _pts(b)
+    if pa is None or pb is None or ra != rb or len(pa) != len(pb) or not pa:
+        return None
+    dx, dy = pb[0][0] - pa[0][0], pb[0][1] - pa[0][1]
+    if any(abs(q[0] - p[0] - dx) > tol or abs(q[1] - p[1] - dy) > tol for p, q in zip(pa, pb)):
+        return None
+    return (round(dx), round(dy))
+
+
+def _len(d):
+    dx, dy = d
+    if dy == 0:
+        return f"{dx:+d} {CM}"
+    if dx == 0:
+        return f"{dy:+d} {CM}"
+    return f"{round((dx * dx + dy * dy) ** 0.5)} {CM}"
+
+
+def _phrase(what, n, noun, layer=None, by=None):
+    one, many, g = noun
+    v = VERB[what]
+    if n == 1:
+        s = f"{v[1] if g == 'f' else v[0]} {one} {'אחת' if g == 'f' else 'אחד'}"
+    else:
+        s = f"{v[2]} {n} {many}"
+    if layer is not None:
+        s += f" {'לשכבת' if what == 'relayer' else 'בשכבת'} {layer_label(layer)}"
+    if by:
+        s += f" ({_len(by)})"
+    return s
+
+
+def summary(before, after, limit=100):
+    """what the client changed, in one Hebrew line (for the stage's note and the chat line)"""
+    import ezdxf
+    from collections import Counter
+    a = {e.dxf.handle: e for e in ezdxf.readfile(before).modelspace()}
+    b = {e.dxf.handle: e for e in ezdxf.readfile(after).modelspace()}
+    c = Counter()          # (what, layer, kind or None, shift or None) -> n
+    for h in a.keys() - b.keys():
+        c[("deleted", a[h].dxf.layer, a[h].dxftype(), None)] += 1
+    for h in b.keys() - a.keys():
+        c[("added", b[h].dxf.layer, b[h].dxftype(), None)] += 1
+    for h in a.keys() & b.keys():
+        ea, eb = a[h], b[h]
+        if ea.dxf.layer != eb.dxf.layer:
+            c[("relayer", eb.dxf.layer, eb.dxftype(), None)] += 1
+        if signature(ea) == signature(eb):
+            continue
+        d = shift(ea, eb)
+        c[("moved" if d and d != (0, 0) else "modified", eb.dxf.layer, eb.dxftype(), d if d and d != (0, 0) else None)] += 1
+    # an element layer is told by its element, whatever entity draws it; kinds of the same layer and shift are one count
+    merged = Counter()
+    for (what, layer, kind, d), n in c.items():
+        if what in ("moved", "modified") and layer in ELEM:
+            merged[(what, layer, None, d)] += n
+        else:
+            merged[(what, layer, KIND.get(kind, ("פריט", "פריטים", "m")), d)] += n
+    order = {"moved": 0, "modified": 1, "added": 2, "deleted": 3, "relayer": 4}
+    items = []
+    for (what, layer, noun, d), n in sorted(merged.items(), key=lambda kv: (order[kv[0][0]], -kv[1], kv[0][1])):
+        items.append(_phrase(what, n, ELEM[layer], None, d) if noun is None else _phrase(what, n, noun, layer, d))
+    if not items:
+        return NO_CHANGE
+    import stage_run
+    return stage_run.short_note(items, limit)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "check":
         r = check(sys.argv[2], sys.argv[3], json.load(open(sys.argv[4], encoding="utf-8")), sys.argv[5])
@@ -147,5 +270,7 @@ if __name__ == "__main__":
         sys.exit(0 if r["ok"] else 1)
     elif sys.argv[1] == "diff":
         print(json.dumps(diff(sys.argv[2], sys.argv[3]), ensure_ascii=False))
+    elif sys.argv[1] == "summary":
+        print(summary(sys.argv[2], sys.argv[3]))
     else:
         sys.exit(__doc__)
