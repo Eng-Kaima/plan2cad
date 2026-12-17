@@ -16,7 +16,7 @@ const T0 = Date.UTC(2026, 11, 9, 12, 0, 0), ago = s => new Date(T0 - s * 1000).t
 
 // the store: one job, a floor per marked plan, 15 categories per floor
 const V = [[0, 0], [1240, 0], [1240, 520], [1050, 710], [600, 712], [560, 980], [0, 980]];
-const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "upload", autopilot: false};   // the switch off: a stop after every stage (the autopilot runs are their own scenarios)
+const JOB = {id: "20261209-1200", jobName: "20261209-1200", provider: "gdrive", folder_id: "F", files: {}, step: "upload", autopilot: false, dwgReader: {checkedAt: "2026-12-09T12:00:00Z"}};   // the switch off: a stop after every stage (the autopilot runs are their own scenarios)
 const SRC = {assetId: "a0", name: "sheet_A1.pdf", type: "application/pdf", at: ago(60), sentAt: ago(60)};   // sentAt: Claude was told about the file
 const plan = (n, name, px) => ({id: "p" + n, kind: "plan", name, page: 1, px, n});
 const SEC = {id: "s1", kind: "section", name: "חתך A-A", page: 1, px: [160, 1000, 1100, 1500]};
@@ -398,6 +398,21 @@ const scenarios = {
     check("waits in the chat (1.2.2: the note box opens too)", s.act === "מחכה לך בשיחה" && s.note === "נדרשת הבהרה: שתי דלתות פנים לא ברורות בסריקה." && !s.approve && !s.mainOn && s.btns.join() === "true,false,true" && s.ask && !s.stuck, s);
     await p.click("#oChat"); s = await ui(p); await shot(p, "16-chat-line");
     check("one line in the tool, nothing sent or written", s.chatLine && (await sent(p)).length === 0 && (await p.evaluate(() => window.__fake.writes.length)) === 0, s); return s;
+  },
+  async outline_question_is_a_clarification(b) { // 1.2.2 acceptance (Yaakov): a question of stage 0 is asked as a clarification, no panel of buttons
+    const Q = [{key: "VR:2", kind: "total", text: "שרשרת VR לא נסגרת — 235 או 255?", options: [{v: "VR:2=235", label: "235"}, {v: "VR:2=255", label: "255"}]}];
+    const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "updated", questions: Q}})}, {})}); let s = await ui(p); await shot(p, "15b-outline-ask");
+    const label = await p.evaluate(() => document.querySelector("#oComments b").textContent), panel = await p.evaluate(() => !!document.getElementById("qBox"));
+    check("waits in the chat, the question on the stage", s.act === "מחכה לך בשיחה" && s.note === "נדרשת הבהרה: " + Q[0].text && !s.approve && s.ask && s.btns[0] && s.btns[2], s);
+    check("the box is the answer's, no buttons of its own", label === "הבהרה כאן:" && !panel, {label, panel});
+    await p.click("#oComments"); await p.fill("#cmText", "255"); s = await ui(p);
+    check("an answer written: \"שלח\"", s.main === "שלח|" && s.mainOn, s);
+    await p.click("#oApprove"); await p.clock.runFor(300);
+    const fl = await at("plan2cad/job/floors/p1", p), ws = await sent(p); s = await ui(p);
+    check("sent as the outline's comments, the question stays on screen", fl.outline.status === "comments" && fl.outline.feedback?.text === "255" && ws.some(w => /: outline:comments \[p1\] /.test(w)) && s.note === "נדרשת הבהרה: " + Q[0].text, {o: fl.outline.status, ws, note: s.note});
+    await fake(p, "merge", "plan2cad/job/floors/p1", {outline: {status: "updated", answers: {"VR:2": "VR:2=255"}, chat: {status: "summarized", summary: "255 לפי הלקוח", text: null, at: new Date(T0).toISOString()}}});
+    await p.clock.runFor(300); s = await ui(p);
+    check("answered: \"סוכם בשיחה\", \"מאשר\" opens", s.note === "סוכם בשיחה: 255 לפי הלקוח" && s.approve, s); return s;
   },
   async client_prefers_the_chat(b) { // on any stage that waits: the stage stays open for approval
     const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: WIN})}); await p.click("#oChat"); let s = await ui(p);
@@ -937,9 +952,9 @@ const scenarios = {
     await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {status: "auto_done", fixedAt: new Date(T0 + 60000).toISOString(), clientNote: null, eta: null});
     await p.clock.runFor(300); s = await ui(p); await shot(p, "55-notes-after-fix");
     check("fixed: the note is gone, a dot on the stage, the outline's note still waits", s.cls["חלונות"] === "fixed" && s.cmText === "" && s.act === "מחכה להערותיך" && s.nfix.join() === "false,true", s);
-    await p.click('#catList li[data-key="wall_ext"] button'); s = await ui(p); check("the dot stays until the stage is pressed", s.cls["חלונות"] === "fixed", s.cls);
+    await p.click('#catList li[data-key="wall_ext"] button'); s = await ui(p); check("the dot stays on another stage", s.cls["חלונות"] === "fixed", s.cls);
     await p.click('#catList li[data-key="window"] button'); await p.clock.runFor(200); s = await ui(p); w = await at("plan2cad/job/floors/p1/stages/window", p);
-    check("pressed: seen", s.cls["חלונות"] === "approved" && w.seenFixAt === w.fixedAt, {cls: s.cls["חלונות"], w});
+    check("pressed: the dot stays (Yaakov, 1.2.2)", s.cls["חלונות"] === "fixed" && w.seenFixAt === undefined, {cls: s.cls["חלונות"], w});
     await p.click("#nAll"); await p.clock.runFor(400); ws = await sent(p); const f2 = await at("plan2cad/job/floors/p1", p); s = await ui(p);
     check("fix all: one wake, every noted stage marked", ws.length === 2 && /: notes:fix_all \[p1\] /.test(ws[1]) && f2.outline.status === "fixing" && !!f2.outlineEta?.startedAt && s.cls["קונטור וחתכים"] === "fixing" && s.act === "מתקן", {ws, o: f2.outline.status}); return s;
   },
@@ -1002,7 +1017,7 @@ const scenarios = {
     check("the dot on the stages that were fixed", s.cls["עמודים"] === "fixed" && s.cls["קונטור וחתכים"] === "fixed", s.cls);
     await p.click('#catList li[data-key="column"] button'); await p.clock.runFor(200); s = await ui(p); await shot(p, "62-notes-fix-result");
     check("the stage picked: what the fix did, in Claude's line", s.sel === "עמודים" && s.note === "לפי הערתך: נספר שוב: 6, ללא שינוי", s.note);
-    check("the dot goes once pressed; the other stays", s.cls["עמודים"] === "approved" && s.cls["קונטור וחתכים"] === "fixed", s.cls);
+    check("pressed: both dots stay (Yaakov, 1.2.2)", s.cls["עמודים"] === "fixed" && s.cls["קונטור וחתכים"] === "fixed", s.cls);
     await p.click('#catList li[data-key="outline"] button'); s = await ui(p);
     check("stage 0: outline.fixResult", s.note === "לפי הערתך: חתך B נוסף", s.note);
     await p.click('#catList li[data-key="wall_ext"] button'); s = await ui(p);

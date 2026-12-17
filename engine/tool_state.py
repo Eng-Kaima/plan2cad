@@ -22,6 +22,9 @@ usage: python tool_state.py <db_dir> [--expect=approve] [--json]
   A read with out_dir saves each document's fields as they are; it never removes the file of a document that was deleted
   since — hence the new directory. (A single JSON file {"job": {...}, "floors": {...}, "stages": {"<plan id>": {...}}} is accepted too.)
 prints:  TOOL floor=<..> stage=<..> | shows="<text in the tool>" | approve=open|closed | verdict=<..> [| fix: <what to write>]
+         SAY: <the language of the chat line> ("say" with --json)
+         Before the plans are confirmed (job.step "upload") a job with no job.dwgReader is "inconsistent": the session has not
+         checked that the DWG reader went out with the tool (SKILL.md, "הפעלה" 4).
 exit 0  the tool waits for the client or is finished (verdict waiting_approval / waiting_client / done)
 exit 1  the tool still shows work in progress, or a state the client cannot leave (verdict busy / inconsistent):
         write what is missing and run again, or report an error — never "ממתין לאישורך"
@@ -150,8 +153,14 @@ def outline_blockers(o):
     for q in o.get("questions") or []:
         k = q.get("key")
         if choice.get(k) is None and k not in answers:
-            return "בחר תשובה בשאלות"
+            return "ענה על ההבהרה — בשיחה או בתיבה \"הבהרה כאן\""
     return ""
+
+
+def open_question(o):
+    """the first question of stage 0 the client has not answered (ui: openQ) — the tool shows it as a clarification"""
+    choice, answers = o.get("choice") or {}, o.get("answers") or {}
+    return next((q for q in o.get("questions") or [] if choice.get(q.get("key")) is None and q.get("key") not in answers), None)
 
 
 def current_stage(stages):
@@ -285,8 +294,12 @@ def view(job, floors=None, stages=None):
         if not L:
             r.update(verdict="inconsistent", fix="job.step='draw' בלי תוכניות מסומנות ב-job.sheet — כתוב את job.sheet (sheet.py write) או החזר job.step='upload'")
         elif st == "updated":   # waits for the client with the switch on too: in a run Claude approves the outline itself (--approve)
-            why = outline_blockers(o)
-            if why:
+            why, q = outline_blockers(o), open_question(o)
+            if q:   # a question of stage 0 is a clarification, as on a category: the client answers in the chat or in the note box
+                r.update(shows="מחכה לך בשיחה", verdict="waiting_client", question=q.get("text"),
+                         fix="הלקוח עונה בשיחה או בתיבה 'הבהרה כאן' (outline:comments): outline_stage.py write --prev=… "
+                             f"--answer={q.get('key')}=<ערך האפשרות> --chat-summary=\"<מה סוכם>\"")
+            elif why:
                 r.update(shows=why, verdict="waiting_client")
             else:
                 r.update(approve_open=True, verdict="waiting_approval")
@@ -335,6 +348,14 @@ def pending_patch(job, floors):
     return None
 
 
+# the language of every chat line — the rule at the top of SKILL.md was not enough (1.2.1 and 1.2.2 acceptance: English to a client
+# who wrote Hebrew); this check runs before every chat line, so the rule comes with it
+SAY = "שורת הצ'אט ללקוח — בשפה שבה הלקוח כתב (עברית → עברית, גם בשאלות ובהסברים בהמשך השיחה); לא כתב עדיין → עברית"
+DWG_FIX = ("job.dwgReader חסר: לא אומת שקורא ה-DWG פורסם עם הכלי — Artifact list/files (או list_files) על הכלי; "
+           "vendor/libredwg-web/wasm/libredwg-web.wasm חסר → פרסום נוסף עם הקבצים (SKILL.md, 'הפעלה' 4); "
+           "קיים → update של plan2cad/job: {dwgReader:{checkedAt:<עכשיו>}}")
+
+
 def line(r):
     s = (f'TOOL floor={r["floor"] or "-"} stage={r["stage"]} | shows="{r["shows"]}" | approve={"open" if r["approve_open"] else "closed"}'
          f' | verdict={r["verdict"]}')
@@ -360,7 +381,11 @@ def main(argv):
         r.update(approve_open=False, verdict="busy",
                  fix=f'העדכון {pp["asset"]} עוד לא נכתב ל-{pp["doc"]} (הכלי כותב אותו כשהוא פתוח) — קרא שוב בעוד 10 שניות, עד 2 דקות; '
                      'עדיין לא נכתב → שורה בצ\'אט: "פתח את הכלי כדי שהעדכון ייכנס" עם הקישור')
-    print(json.dumps(r, ensure_ascii=False) if opt.get("json") else line(r))
+    if job.get("step") in (None, "upload") and not job.get("dwgReader") and r["verdict"] not in ("busy", "inconsistent"):
+        # 1.2.1 and 1.2.2 acceptance: the tool went out without the DWG reader, and nothing said so until the client sent a DWG
+        r.update(verdict="inconsistent", fix=DWG_FIX)
+    r["say"] = SAY
+    print(json.dumps(r, ensure_ascii=False) if opt.get("json") else line(r) + "\n" + "SAY: " + SAY)
     if r["verdict"] in ("busy", "inconsistent"):
         return 1
     if opt.get("expect") == "approve" and not r["approve_open"]:

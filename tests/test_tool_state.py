@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TS = os.path.join(ROOT, "engine", "tool_state.py")
-JOB = {"step": "upload", "source": {"assetId": "a0", "name": "s.pdf", "sentAt": "2026-12-14T10:00:00Z"},
+JOB = {"step": "upload", "dwgReader": {"checkedAt": "2026-12-14T09:59:00Z"}, "source": {"assetId": "a0", "name": "s.pdf", "sentAt": "2026-12-14T10:00:00Z"},
        "sheet": {"status": "ready", "rev": 1, "items": [{"id": "p1", "kind": "plan", "name": "קרקע", "page": 1, "px": [0, 0, 9, 9]}]}}
 
 
@@ -140,6 +140,40 @@ def test_notes_outline_note():
 def test_notes_fixing_is_busy():
     code, r = run3({**DRAW, "step": "notes"}, {"p1": FINAL}, {"p1": auto(15, window={"status": "fixing", "clientNote": {"text": "x"}})})
     assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן" and "fixedAt" in r["fix"] and "fixResult" in r["fix"] and "p1/window" in r["fix"]
+
+
+# ---- 1.2.3 ----
+def test_dwg_reader_not_checked_is_inconsistent():
+    """before the plans are confirmed, a job with no job.dwgReader: the session has not checked that the DWG reader went out
+    with the tool (1.2.1 and 1.2.2 acceptance: index.html only) — not "ממתין לאישורך" until it is checked"""
+    job = {k: v for k, v in JOB.items() if k != "dwgReader"}
+    code, r = run(job)
+    assert code == 1 and r["verdict"] == "inconsistent" and "libredwg-web.wasm" in r["fix"] and "dwgReader" in r["fix"]
+    code, r = run({**DRAW})                                         # after the confirmation the check is not repeated
+    assert r["verdict"] != "inconsistent" or "dwgReader" not in (r["fix"] or "")
+
+
+def test_every_check_says_the_language():
+    """the chat line's language comes with every check (1.2.2 acceptance: English to a client who wrote Hebrew)"""
+    code, r = run(JOB)
+    assert "עברית" in r["say"]
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "state.json")
+        json.dump({"job": JOB, "floors": {}, "stages": {}}, open(f, "w", encoding="utf-8"), ensure_ascii=False)
+        out = subprocess.run([sys.executable, TS, f], capture_output=True, text=True, encoding="utf-8").stdout
+    assert out.splitlines()[-1].startswith("SAY: ")
+
+
+def test_stage0_question_is_a_clarification():
+    """a question of stage 0 waits in the chat or in the note box, like a category's clarify; the fix names --answer"""
+    o = {"status": "updated", "vertices": FINAL["outline"]["vertices"],
+         "questions": [{"key": "VR:2", "text": "שרשרת VR לא נסגרת", "options": [{"v": "VR:2=255", "label": "255"}]}]}
+    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
+    assert code == 0 and r["verdict"] == "waiting_client" and r["shows"] == "מחכה לך בשיחה" and not r["approve_open"]
+    assert "--answer=VR:2=" in r["fix"] and r["question"] == "שרשרת VR לא נסגרת"
+    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": {**o, "answers": {"VR:2": "VR:2=255"}}}}, {})
+    assert r["approve_open"] and r["verdict"] == "waiting_approval"
+
 
 
 if __name__ == "__main__":

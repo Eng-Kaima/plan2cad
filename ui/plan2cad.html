@@ -133,10 +133,6 @@ tr.off .newtag{border-color:var(--muted);color:var(--muted)}
 .angtag.bad{background:var(--redline);color:#fff;font-weight:600}
 .dimtag.c-likely:not(.edited){border-color:var(--warn);color:var(--warn)}
 .dimtag.c-est:not(.edited){border:1.5px dashed var(--redline);color:var(--redline)}
-.qbox{border-color:var(--redline)}
-.q{display:flex;flex-direction:column;gap:8px;font-size:.88rem}
-.qopt{display:flex;flex-direction:column;gap:4px}
-.qopt img{width:100%;height:auto;border:1px solid var(--line);border-radius:4px}
 .o-fill{fill:color-mix(in srgb,var(--accent) 7%,transparent);stroke:none}
 .o-line,.o-gap,.o-sec,.o-v,.o-sechit{vector-effect:non-scaling-stroke}
 .ofo{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
@@ -595,7 +591,6 @@ a.opt.off{opacity:.45;cursor:not-allowed}
           <div id="chgRows"></div>
         </div>
         <div class="oact" id="oact" hidden>
-          <div class="box qbox" id="qBox" hidden><div id="qList"></div></div>
         </div>
         <div class="act" id="act">
           <p class="actnote" id="actNote" hidden><b id="actNoteK"></b><span id="actNoteT"></span></p>
@@ -1223,7 +1218,7 @@ function renderTrace(){
   syncBgCtl();
   if(!o?.vertices?.length){ svg.innerHTML=""; fitBox=null; lastDrawn=""; empty.hidden=false;
     empty.textContent = st==="connecting" ? linkTxt : pendingWake ? HELD : stuckShown==="stuck" ? STUCK[1] : stuckShown==="checking" ? CHECKING[1] : "מנתח את התמונה…";
-    $("qBox").hidden=true; return; }
+    return; }
   empty.hidden=true;
   const g=geom(o);
   const secs = o.sections?.length ? o.sections : autoSections(g.P.slice(0,g.n));
@@ -1331,20 +1326,14 @@ function renderTrace(){
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]); tagAt([(a[0]+b[0])/2,(a[1]+b[1])/2],48,20,inp,Math.min(K,len*0.92/48)); }); }); // never wider than its segment — zoom in for the short ones
   if(ext[0]<0||ext[1]<0||ext[2]>W||ext[3]>H){ fitBox=[ext[0],ext[1],ext[2]-ext[0],ext[3]-ext[1]]; if(!vb||lastDrawn===sig) fit(); }
   if(oview.rooms) (o.gaps||[]).filter(x=>x.status==="bad").forEach(x=>{ const t=document.createElement("span"); t.className="gaptag"; t.textContent=x.t; t.title=`מרווח ${x.t} ס״מ בין שני חללים — קיר כפול או מידה שגויה?`; tagAt(S(x.at),40,18,t); });
-  // questions where the sources disagree
-  const qs=o.questions||[], ql=$("qList"); ql.innerHTML=""; $("qBox").hidden=!qs.length;
-  qs.forEach(q=>{ const d=document.createElement("div"); d.className="q"; const tt=document.createElement("b"); tt.textContent=q.text; d.appendChild(tt);
-    const cur=(o.choice||{})[q.key] ?? (o.answers||{})[q.key];
-    q.options.forEach(op=>{ const w=document.createElement("div"); w.className="qopt";
-      if(op.img){ const a=document.createElement("a"); a.href="/_blob/"+op.img; a.target="_blank"; a.rel="noopener"; const im=document.createElement("img"); im.alt=op.label; im.src="/_blob/"+op.img; a.appendChild(im); w.appendChild(a); }
-      const b=document.createElement("button"); b.type="button"; b.className="btn small"; b.textContent=op.label; b.setAttribute("aria-pressed",String(cur===op.v)); b.disabled=locked;
-      b.onclick=()=>saveFloor({outline:{...o, choice:{...(o.choice||{}), [q.key]:op.v}, status:"updated", dirty:true}});
-      w.appendChild(b); d.appendChild(w); });
-    ql.appendChild(d); });
 }
 // stage 0 actions (same three buttons as every category)
 function outlineBlock(o){ const g=geom(o); if(Math.hypot(g.gap[0],g.gap[1])>=0.5) return "הפוליגון לא נסגר — תקן מידה";
-  if((o.questions||[]).some(q=>((o.choice||{})[q.key] ?? (o.answers||{})[q.key])===undefined)) return "בחר תשובה בשאלות"; return ""; }
+  if(openQ(o)) return OPEN_Q; return ""; }
+// a question of stage 0 (the sources disagree) is a clarification, as on a category: the line on the stage, the answer in the chat
+// or in the note box ("הבהרה כאן"), "מאשר" closed until Claude writes the answer (outline_stage.py --answer) — no buttons of its own
+const OPEN_Q = "ענה על ההבהרה — בשיחה או בתיבה \"הבהרה כאן\"";
+const openQ = o => (o?.questions||[]).find(q=>((o.choice||{})[q.key] ?? (o.answers||{})[q.key])===undefined) || null;
 async function outlineAct(a, fb, fixed, told){
   const o=curOutline(), now=new Date().toISOString(), fid=activeFloorId(); if(!o || !fid) return;
   if(a==="approve"){ const why=outlineBlock(o); if(why){ toast(why); return; }
@@ -1569,10 +1558,12 @@ function renderDraw(){
     const o=curOutline(), ready = outCur && !viewing && ost==="updated", why = ready ? outlineBlock(o) : "";
     const amap={connecting:linkTxt, analyzing:"מנתח את התמונה…", updated:"מחכה לאישורך", update_requested:"מעדכן…", comments:o?.chat?.status==="fixing" ? CHAT_FIX : "מתקן לפי ההערות…",
       approve_requested:"מעדכן לפי השינויים שלך וממשיך…", self_fixed:"קורא את הקונטור מהקובץ שערכת…", final:"אושר — ממשיך לשרטוט…"};
-    title = !outCur ? "אושר" : why || amap[ost];                  // a mark that is missing is said instead of "waiting for your approval"
-    canApprove = ready && !why; canNote = ready;
+    const q = outCur && !viewing ? openQ(o) : null;                // Claude asks (a question of stage 0): as a clarification
+    title = !outCur ? "אושר" : q && ready ? "מחכה לך בשיחה" : why || amap[ost];   // a mark that is missing is said instead of "waiting for your approval"
+    canApprove = ready && !why; canNote = ready && !q; clar = ready && !!q;
     if(outCur && O_WORK.includes(ost)) eta = outlineRun(ost).eta;
-    if(outCur && o?.chat?.status==="summarized" && o.chat.summary) note=["סוכם בשיחה:", o.chat.summary];
+    if(q && (ready || ost==="comments")) note=["נדרשת הבהרה:", q.text];   // the question stays while the answer from the note box is fixed
+    else if(outCur && o?.chat?.status==="summarized" && o.chat.summary) note=["סוכם בשיחה:", o.chat.summary];
     else if(outCur || viewKey==="outline") note=outlineNote(o);   // Claude's line on the outline (walls placed by the image, what it assumed), as on a category
     renderTrace();
   } else {
@@ -1643,7 +1634,8 @@ function renderDraw(){
 // A note is the stage's clientNote ({text, at, images?}; stage 0: the floor's outline.clientNote), saved a moment after the
 // typing stops — no wake. "תקן הערות לשלב" / "סיימתי להעיר, תקן את הכול" mark the stages "fixing" and wake Claude; Claude fixes,
 // writes fixedAt, clears clientNote and gives the stage back its status. A stage fixed since the client last opened it carries a
-// blue dot until it is pressed (seenFixAt, written by the page). A stage with no note is right as it is.
+// blue dot that stays (Yaakov, 1.2.2 acceptance: a dot that went away on a press let a fix result be missed) — until the stage
+// gets a new note or is fixed again. A stage with no note is right as it is.
 let cmMode="draw";                       // what the note box holds: the draft of the drawing step, or a stage's note of the notes step
 const NKEYS=["outline", ...ROLES.map(r=>r.key)];
 const nSel={}, nPend={};                 // the stage picked on each floor; a note typed and not saved yet ("<plan id>:<key>")
@@ -1655,7 +1647,7 @@ const nLocal = (fid,k) => nPend[fid+":"+k] || nDoc(fid,k)?.clientNote || null;
 const notedKeys = fid => NKEYS.filter(k=>hasNote(nLocal(fid,k)));
 const isFixing = (fid,k) => nDoc(fid,k)?.status==="fixing";
 const fixingAny = () => floorList().some(f=>NKEYS.some(k=>isFixing(f.id,k)));
-const fixedUnseen = (fid,k) => { const d=nDoc(fid,k); return !!d?.fixedAt && !(d.seenFixAt && Date.parse(d.seenFixAt)>=Date.parse(d.fixedAt)); };
+const fixedUnseen = (fid,k) => !!nDoc(fid,k)?.fixedAt && !isFixing(fid,k);   // the name stays: the dot of a stage that was fixed
 const selKey = fid => nSel[fid] || notedKeys(fid)[0] || NKEYS.find(k=>isFixing(fid,k)) || "wall_ext";
 const nLabel = k => k==="outline" ? "קונטור וחתכים" : ROLE[k].label;
 // when the fix that runs now began: the earliest stage in "fixing"
@@ -1690,10 +1682,6 @@ async function noteImages(files){ const fid=curFid(), k=selKey(fid);
   for(const f of files){ if(!f.type.startsWith("image/") || !assets) continue;
     try{ const a=await assets.upload(f), cur=nLocal(fid,k)||{}; nPend[fid+":"+k]={text:cur.text||$("cmText").value||"", images:[...(cur.images||[]), a.id]}; await writeNote(fid,k); }
     catch(err){ toast("העלאת התמונה נכשלה: "+(err.message||err.code)); } } }
-async function markSeen(fid,k){ const d=nDoc(fid,k); if(!fixedUnseen(fid,k)) return; const at=d.fixedAt;
-  if(k==="outline"){ floors[fid]={...floors[fid], outline:{...d, seenFixAt:at}}; if(live) try{ await floorRef(fid).update({outline:{seenFixAt:at}}); }catch(e){} }
-  else{ d.seenFixAt=at; if(live) try{ await stRef(fid,k).update({seenFixAt:at}); }catch(e){} }
-  render(); }
 // the fix: the comment leaves inside the click, then the notes typed last are saved and the stages are marked "fixing"
 async function fixNotes(cmd, targets, el){
   if(!targets.length || fixingAny() || job.step!=="notes") return;
@@ -1741,7 +1729,7 @@ function renderNotes(){
     const b=document.createElement("button"); b.innerHTML=`<span class="ic" aria-hidden="true"></span><span class="nm"></span><span class="ly"></span>`;
     b.querySelector(".ic").textContent=ICON[cls]||""; b.querySelector(".nm").textContent=nLabel(k); b.querySelector(".ly").textContent = k==="outline" ? "A-FLOR-OTLN" : ROLE[k].nl[0];
     if(cls==="fixed") b.title="תוקן לפי ההערה שלך"; b.setAttribute("aria-current", k===sel ? "true" : "false");
-    b.onclick=()=>{ catsOpen=false; if(nSel[fid]!==k){ nSel[fid]=k; nOpen=null; } if(lastDrawn.startsWith?.("o:") || k==="outline") lastDrawn=""; markSeen(fid,k); render(); };
+    b.onclick=()=>{ catsOpen=false; if(nSel[fid]!==k){ nSel[fid]=k; nOpen=null; } if(lastDrawn.startsWith?.("o:") || k==="outline") lastDrawn=""; render(); };
     li.appendChild(b); ol.appendChild(li); });
   paintCats();
   // the drawing of the stage picked

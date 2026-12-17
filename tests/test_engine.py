@@ -1223,7 +1223,7 @@ def test_autopilot_assumes_instead_of_asking():
     R.solve(j)
     assert json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8"))["questions"]
     o = OS.write(os.path.join(j, "rooms.json"), os.path.join(j, "draw"), "J")["outline"]
-    assert T.outline_blockers(o) == "בחר תשובה בשאלות"                      # without --assume: waits for the client
+    assert T.outline_blockers(o).startswith("ענה על ההבהרה")                # without --assume: waits for the client
     p = OS.write(os.path.join(j, "rooms.json"), os.path.join(j, "draw"), "J", assumed=True)
     o = p["outline"]
     q = [x for x in o["questions"] if x.get("assumed")]
@@ -1237,6 +1237,31 @@ def test_autopilot_assumes_instead_of_asking():
     r = stage_run.main([d, "window", "c1", "--job-id=t", "--clarify=החלון בחדר השינה שורטט ברוחב 120", "--assume"])
     st = r["stages"]["window"]
     assert st["status"] == "ready" and st["note"].startswith("הנחה: החלון") and st["chat"] is None and r["assumptions"]
+
+
+def test_stage0_question_answered_like_a_clarification():
+    """a stage-0 question is a clarification (1.2.2 acceptance, Yaakov): the client answers in the chat or in the note box, and
+    --answer=<key>=<v> writes it — solved with at once, kept with "answer" (not "assumed"), "מאשר" opens; a key with no open
+    question stops the script"""
+    import json, tempfile, outline_stage as OS, read_plan as R, tool_state as T
+    from PIL import Image
+    j = tempfile.mkdtemp()
+    X = {"o0": 0, "i0": 20, "a": 620, "b": 630, "i1": 1222, "o1": 1242}
+    segs = [{"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "a", "v": 600}, {"from": "a", "to": "b", "v": 10},
+            {"from": "b", "to": "i1", "v": 592}, {"from": "i1", "to": "o1", "v": 20}]
+    _two_rooms(j, segs, 1264, X=X); Image.new("RGB", (700, 300), "white").save(os.path.join(j, "work.jpg"))
+    R.solve(j)
+    rooms, out = os.path.join(j, "rooms.json"), os.path.join(j, "out", "c1.json")
+    assert OS.main(["write", rooms, os.path.join(j, "draw"), "J", "--answer=T:0=T:0=1242", "--chat-summary=לפי סכום השרשרת 1242",
+                    f"--out={out}"]) == 0
+    o = json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
+    q = next(x for x in o["questions"] if x["key"] == "T:0")
+    assert q["answer"] == "T:0=1242" and "assumed" not in q and o["answers"]["T:0"] == "T:0=1242" and not T.outline_blockers(o)
+    assert abs(o["vertices"][1][0] - 1242) < 1 and o["chat"]["summary"] == "לפי סכום השרשרת 1242"
+    try:
+        OS.main(["write", rooms, os.path.join(j, "draw"), "J", "--answer=X:9=1"]); assert False
+    except SystemExit as e:
+        assert "no open question" in str(e)
 
 
 def test_stage0_note_is_for_the_client():
@@ -1254,7 +1279,9 @@ def test_publish_prep_names_the_dwg_reader():
     r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine", "publish_prep.py"), d],
                        capture_output=True, text=True)
     assert r.returncode == 0 and len(r.stdout.strip().splitlines()) == 1, r.stderr
-    o = json.loads(r.stdout); assert set(o) == {"root", "files"} and o["root"] == os.path.join(d, "p2c-ui")
+    o = json.loads(r.stdout); assert set(o) == {"root", "files", "publish_files"} and o["root"] == os.path.join(d, "p2c-ui")
+    pf = o["publish_files"]                                               # the same files for publish_files (1.2.2 acceptance)
+    assert pf[0]["as"] == "index.html" and {x["as"] for x in pf[1:]} == set(o["files"]) and all(os.path.isfile(x["path"]) for x in pf)
     f = o["files"]; W = "vendor/libredwg-web/wasm/libredwg-web.wasm"
     assert f[W] == {"from": W, "contentType": "application/wasm"}
     assert f["vendor/libredwg-web/LICENSE"] == {"from": "vendor/libredwg-web/LICENSE", "contentType": "text/plain"}
@@ -1323,7 +1350,7 @@ def test_fix_by_note_reports_the_result():
     json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
     assert "fixResult" not in stage_run.main([d, "window", "c1", "--job-id=t"])["stages"]["window"]
     st = stage_run.main([d, "window", "c2", "--job-id=t", "--from-note"])["stages"]["window"]
-    assert st["fixResult"] == stage_run.FIX_SAME and st["fixChanged"] is False and st["status"] == "ready"
+    assert st["fixResult"] == stage_run.FIX_SAME and st["fixChanged"] is False and st["status"] == "auto_done"   # the notes step: nothing waits
     st = stage_run.main([d, "window", "c3", "--job-id=t", "--from-note", "--result=נספרו שוב: 6 חלונות, ללא שינוי"])["stages"]["window"]
     assert st["fixResult"] == "נספרו שוב: 6 חלונות, ללא שינוי" and not st["fixChanged"]
     w = next(i for i, o in enumerate(ops) if o["type"] == "window"); ops[w] = {**ops[w], "s": ops[w]["s"] + 15, "e": ops[w]["e"] + 15}
@@ -1331,6 +1358,27 @@ def test_fix_by_note_reports_the_result():
     st = stage_run.main([d, "window", "c4", "--job-id=t", "--from-note"])["stages"]["window"]
     assert st["fixResult"] == stage_run.FIX_DONE and st["fixChanged"] is True
     assert json.load(open(os.path.join(d, "out", "c4.json"), encoding="utf-8"))["stages"]["window"]["fixResult"] == stage_run.FIX_DONE
+
+
+def test_autopilot_run_never_waits():
+    """--auto (the autopilot's run): every stage the script writes is "auto_done" — also a note to check, a question (taken as an
+    assumption) and the categories with no reading drawn with wall_ext; without it they are "ready" (1.2.2 acceptance: the
+    run stopped 27 minutes on wall_ext "לבדיקה", and asked for "מאשר" after an answer in the note box)"""
+    import json, shutil, tempfile, stage_run
+    R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
+    S = stage_run.main([d, "wall_ext", "a0", "--job-id=t"])["stages"]
+    assert {k: v["status"] for k, v in S.items()} == {"wall_ext": "ready", "dims": "ready", "text": "ready", "sections": "ready"}
+    S = stage_run.main([d, "wall_ext", "a1", "--job-id=t", "--auto"])["stages"]
+    assert all(v["status"] == "auto_done" for v in S.values()) and set(S) == {"wall_ext", "dims", "text", "sections"}
+    S = stage_run.main([d, "dims", "a2", "--job-id=t", "--approved=text"])["stages"]
+    assert set(S) == {"dims", "sections"}                           # wall_ext comes before, text is approved: left alone
+    json.dump(json.load(open(os.path.join(R_, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    S = stage_run.main([d, "window", "a3", "--job-id=t", "--auto", "--clarify=האם הפתח בסלון הוא דלת?"])
+    assert S["stages"]["window"]["status"] == "auto_done" and S["stages"]["door_ext"]["status"] == "auto_done"
+    assert S["stages"]["window"]["note"].startswith("הנחה:") and S["stages"]["window"]["chat"] is None and S["assumptions"]
+    S = stage_run.main([d, "window", "a4", "--job-id=t", "--clarify=האם הפתח בסלון הוא דלת?"])["stages"]
+    assert S["window"]["status"] == "clarify"
 
 
 if __name__ == "__main__":
@@ -1342,6 +1390,7 @@ if __name__ == "__main__":
               test_derived_value_is_never_a_dimension, test_only_written_text_goes_into_the_dxf, test_total_against_chain_question_says_which,
               test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
               test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
-              test_fix_by_note_reports_the_result]:
+              test_fix_by_note_reports_the_result, test_autopilot_run_never_waits,
+              test_stage0_question_answered_like_a_clarification]:
         t()
         print("ok", t.__name__)

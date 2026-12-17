@@ -5,7 +5,7 @@ description: This skill should be used when the user starts or continues a plan2
 
 # plan2cad — מתמונת תוכנית לשרטוט DXF
 
-**שפה:** כל שורה בצ'אט — בשפה שהלקוח כותב בה (כתב בעברית → עברית, גם כשההוראות כאן באנגלית; לא כתב עדיין → עברית). הטקסטים בכלי (`result`, `note`, שאלות, `fixResult`) — תמיד בעברית. בהרצת הקבלה של 1.2.1 הסשן ענה באנגלית ללקוח שכתב בעברית.
+**שפה:** כל שורה בצ'אט — בשפה שהלקוח כותב בה (כתב בעברית → עברית, גם כשההוראות כאן באנגלית; לא כתב עדיין → עברית). הטקסטים בכלי (`result`, `note`, שאלות, `fixResult`) — תמיד בעברית. בהרצות הקבלה של 1.2.1 ו-1.2.2 הסשן ענה באנגלית ללקוח שכתב בעברית (ב-1.2.2: רק השורה הראשונה בעברית), ולכן בדיקת הסיום (`tool_state.py`), שרצה לפני כל שורה בצ'אט, מדפיסה בסופה שורת `SAY:` עם הכלל — כותבים לפיה.
 
 אתה המנוע מאחורי הכלי. המשתמש עובד בכלי (ארטיפקט שאתה מפרסם): כל לחיצה בכלי שולחת תגובה ל-Claude ומעירה את הסשן הזה; אין לולאה ואין `sleep`. השיחה משמשת רק להבהרה (סעיף "הבהרה בשיחה").
 
@@ -31,9 +31,10 @@ description: This skill should be used when the user starts or continues a plan2
   4. בדיקת הסיום (`tool_state.py`) מחזירה `busy` כל עוד `patch` במסמך: קריאה חוזרת כל 10 שניות, עד 2 דקות; עדיין שם → הכלי סגור: שורה בצ'אט "פתח את הכלי כדי שהעדכון ייכנס" עם הקישור. `patchError` → `inconsistent` עם הסיבה.
   הסשן לא כותב את תוכן ה-`job_file` בעצמו ולא מקליד אותו.
 - קובץ מתוקן ב-DWG נקרא **בדף הכלי**: `@mlightcad/libredwg-web@0.9.0` (GPL-3.0, `ui/vendor/libredwg-web/`) נטען רק כשהלקוח בוחר DWG וממיר ל-DXF (`dwg_write_dxf`; טעינה 0.7–1.7 ש', המרה כ-0.2 ש'). עובד רק כשהקבצים מפורסמים עם הדף (אותו מקור) — טעינה מ-CDN נחסמת. נבדק 15.12.2026 באנדרואיד: DWG 2018 מאוטוקד → השורה המזהה נשמרה, ו-`diff` הראה רק את השינוי. ה-DXF שנוצר מתחיל בהערת `999`. בסשן אין קורא DWG (גם התקנה מ-conda-forge נחסמת).
-- פרסום הכלי בלי קבצי קורא ה-DWG → קובץ DWG שהלקוח מחזיר לא נקרא ("לא הצלחנו לקרוא את קובץ ה-DWG"). בהרצת הקבלה של 1.2.1 (16.12.2026) הסשן פרסם את `index.html` בלבד, אף שההוראה אמרה להעביר `files`. לכן `engine/publish_prep.py` מכין את `root` ו-`files`, והם עוברים **באותה קריאה** של הפרסום; אחריה `Artifact` `action:"list"`, `scope:"files"` על הכתובת החדשה חייב להראות את `vendor/libredwg-web/wasm/libredwg-web.wasm` ("הפעלה", סעיף 4).
+- פרסום הכלי בלי קבצי קורא ה-DWG → קובץ DWG שהלקוח מחזיר לא נקרא ("לא הצלחנו לקרוא את קובץ ה-DWG"). בהרצת הקבלה של 1.2.1 (16.12.2026) הסשן פרסם את `index.html` בלבד, אף שההוראה אמרה להעביר `files`. לכן `engine/publish_prep.py` מכין את `root` ו-`files`, והם עוברים **באותה קריאה** של הפרסום; אחריה `Artifact` `action:"list"`, `scope:"files"` על הכתובת החדשה חייב להראות את `vendor/libredwg-web/wasm/libredwg-web.wasm` ("הפעלה", סעיף 4). בקבלה של 1.2.2 (17.12.2026) זה חזר: לסשן לא היה הכלי `Artifact` אלא `publish_files` / `declare_capabilities` / `list_files` (`mcp__claude-artifacts__*`), ההוראה דיברה רק על `Artifact`, והסשן פרסם את `index.html` לבד וכתב ללקוח שלא העלה "קובץ בינארי שלא יכולתי לבדוק". לכן: `publish_prep.py` מדפיס גם `publish_files` (הרשימה המלאה לכלי הזה), הקבצים הבינאריים הם חלק מהכלי — לא בודקים אותם ולא מדלגים עליהם, ובדיקת הסיום מחזירה `inconsistent` כל עוד אין `job.dwgReader` (נכתב רק אחרי שרשימת הקבצים הראתה את ה-wasm).
 - `update` על מסמך שלא קיים נכשל ("create it with set"). מסמך שלא חזר בקריאה → `set` (בלי `if_version`); מסמך שחזר → `update` עם ה-`version` שלו.
 - קריאת ArtifactData (`get` / `list`) עם `out_dir` שומרת כל מסמך כקובץ JSON של השדות עצמם ב-`<out_dir>/<collection>/<doc_id>.json`, ומחזירה להקשר רק את רשימת הקבצים עם ה-`version` של כל מסמך. אוסף ריק — בלי קבצים.
+- **עותקי תגובות לסשן אחר:** בקבלה של 1.2.2 כל 7 הפקודות של הכלי (תגובות `cmd`) הגיעו גם לסשן הקבלה, שקרא את מסד הכלי (ArtifactData) ולא פרסם אותו — כמו העותק שמקבל סשן הפיתוח. **לא נבדק** מה בדיוק גורם לזה (קריאת המסד, `read` של הארטיפקט או משהו אחר). סשן שאינו מריץ את העבודה מתעלם מהן, ואינו מבצע פקודה.
 - הכלי לא פותח את חלון השיחה, והסשן לא יודע אם הכלי פתוח אצל הלקוח. `Artifact` עם `action:"open"` נוסה פעם אחת (דסקטופ) ולא נראה אצל הלקוח שינוי → לא נשענים עליו. מה שמחזיר את הלקוח לכלי הוא קישור בשורת הצ'אט.
 
 ## מבנה העבודה
@@ -52,13 +53,15 @@ description: This skill should be used when the user starts or continues a plan2
 1. `pip install -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt`; `python ${CLAUDE_PLUGIN_ROOT}/tests/test_engine.py` — חייב לעבור.
 2. אחסון: Google Drive בלבד → `provider="gdrive"`. לא מחובר → הודע למשתמש לחבר Google Drive ועצור. Dropbox / OneDrive — לא נתמכים: המחברים שלהם לא מעלים קובץ (Dropbox — טקסט בתוך הבקשה בלבד; OneDrive — קריאה בלבד).
 3. תיקייה: חפש `plan2cad` (`search_files`, `title contains 'plan2cad' and mimeType = 'application/vnd.google-apps.folder'` — חיפוש עם `title =` או `parentId = 'root'` מחזיר ריק); אין → צור (`store.gdrive.create_folder_args`). בתוכה תיקיית עבודה `<job id>` (תאריך+שעה, `YYYYMMDD-HHMM`).
-4. פרסם את `${CLAUDE_PLUGIN_ROOT}/ui/plan2cad.html` כארטיפקט, **עם קבצי קורא ה-DWG באותה קריאה**:
-   1. `python ${CLAUDE_PLUGIN_ROOT}/engine/publish_prep.py <scratchpad>` → שורת JSON אחת: `{"root": …, "files": {…}}` (מעתיק את `ui/vendor` ל-`<scratchpad>/p2c-ui/` — מקור של `files` חייב להיות ב-scratchpad; ה-wasm עם `contentType` `application/wasm`, ה-LICENSE עם `text/plain`).
+4. פרסם את `${CLAUDE_PLUGIN_ROOT}/ui/plan2cad.html` כארטיפקט, **עם קבצי קורא ה-DWG באותה קריאה**. הקבצים (`.wasm`, `.js`) הם חלק מהכלי, מתוך הפלאגין: **לא בודקים אותם ולא מדלגים עליהם** — כלי בלי הקורא נחשב פרסום שנכשל. איזה כלי פרסום יש בסשן — לפי השמות: `Artifact` (סעיפים 2–4 כאן), או `publish_files` + `declare_capabilities` + `list_files` (`mcp__claude-artifacts__*`, בסוף הסעיף).
+   1. `python ${CLAUDE_PLUGIN_ROOT}/engine/publish_prep.py <scratchpad>` → שורת JSON אחת: `{"root": …, "files": {…}, "publish_files": […]}` (מעתיק את `ui/vendor` ואת הדף, כ-`index.html`, ל-`<scratchpad>/p2c-ui/` — מקור של `files` חייב להיות ב-scratchpad; ה-wasm עם `contentType` `application/wasm`, ה-LICENSE עם `text/plain`).
    2. **קריאה אחת של הדף לפני הפרסום הראשון** — כלי ה-Artifact מסרב לפרסם קובץ שלא נקרא בשיחה; אחריה לא קוראים אותו שוב (כל קריאה מוסיפה כ-50 אלף טוקנים להקשר שנקרא מחדש בכל לחיצה).
    3. פרסום אחד: `file_path` = הדף שב-`${CLAUDE_PLUGIN_ROOT}/ui/`, `root` ו-`files` — **בדיוק** כפי שהסקריפט הדפיס, `capabilities {"db":{}, "assets":{}, "comments":{}}`, icon `"map"`. ארטיפקט חדש לכל עבודה — לא מפרסמים לארטיפקט של עבודה קודמת (פרסום לארטיפקט שהשיחה לא קראה נדחה, ומסד של לקוח אחד לא עובר לאחר).
    4. בדיקה: `Artifact` `action:"list"`, `scope:"files"`, `url` = הכתובת החדשה → `vendor/libredwg-web/wasm/libredwg-web.wasm` חייב להופיע. חסר → פרסום נוסף עם `url` הזה ואותם `file_path`, `root` ו-`files` (בלי לקרוא את הדף שוב), ושוב הבדיקה.
+   **בלי `Artifact` — `publish_files`:** `files` = `publish_files` **בדיוק** כפי שהסקריפט הדפיס (הדף ראשון, אחריו כל קבצי ה-vendor), `icon` `"map"`, `title` = `plan2cad <job id>` → `declare_capabilities` עם `{"db":{}, "assets":{}, "comments":{}}` → `list_files` על ה-slug: ה-wasm חייב להופיע (חסר → `publish_files` שוב עם אותה רשימה, ושוב הבדיקה). `own_file_count:1` בתשובת הפרסום = רק הדף פורסם.
+   הבדיקה עברה → `dwgReader:{checkedAt:<עכשיו>}` נכתב ב-`plan2cad/job` (סעיף 5). נכשלה פעמיים → לא ממשיכים: שורה ללקוח שהפרסום נכשל, ולא "שמור כ-DXF".
    פרסום חוזר של הדף — בלי `files` (נשמרים). תן למשתמש את הקישור — שורה אחת. **שמור את הקישור**: הוא נכתב בכל שורת צ'אט שמחזירה את הלקוח לכלי.
-5. כתוב `plan2cad/job` במסד הכלי (`set`): `{id, jobName:id, provider, folder_id, root_folder_id, files:{}, step:"upload"}`.
+5. כתוב `plan2cad/job` במסד הכלי (`set`): `{id, jobName:id, provider, folder_id, root_folder_id, files:{}, step:"upload", dwgReader:{checkedAt}}` — `dwgReader` רק אחרי בדיקת סעיף 4 (בלעדיו בדיקת הסיום מחזירה `inconsistent`).
 6. סיים את התור.
 
 ## חלוקת עבודה — הסשן הזה הוא מנתב בלבד (חובה)
@@ -88,7 +91,9 @@ description: This skill should be used when the user starts or continues a plan2
   The image cannot decide something and the answer changes the drawing (not a detail to flag for review): draw what is
   certain and add --clarify="<the question in one Hebrew line>"; put the full question, with what you see, in "question"
   of the result file. A fix agreed in the chat: add --chat-summary="<what was agreed, one Hebrew line>".
-  A fix by the client's note (notes step): add --from-note. The script prints FIX same|changed; --result is the line the
+  Autopilot on (the command says "autopilot"): add --auto to EVERY stage_run.py — the script writes "auto_done", a question
+  becomes an assumption, a note to check stays for the notes step; nothing waits for the client.
+  A fix by the client's note (notes step): add --from-note (the stage is "auto_done"). The script prints FIX same|changed; --result is the line the
   client sees for that fix and must match it — nothing changed -> say what was checked again ("נספרו שוב: 3 כיורים, ללא שינוי");
   run again with the right line when it does not match.
   Stage 0: after the solve ONE command writes work.dxf, the update of the floor's outline as a file
@@ -97,6 +102,7 @@ description: This skill should be used when the user starts or continues a plan2
   python engine/outline_stage.py write F/rooms.json F/draw <job id> --out=F/out/<cmd_id>.json --result="<one Hebrew line>"
     [--prev=J/db/<cmd_id>/plan2cad/job/floors/<plan id>.json when the floor already has an outline]
     [--approve for outline:approve_requested] [--chat-summary="…" for a fix agreed in the chat]
+    [--answer=<question key>=<option value> for the client's answer to a question of stage 0 — in the chat or in the note box]
   Then add to the result file only what the script does not know: "floor": {outlineEta, frame}, "job": {hebFont}, "bg".
   Other commands: run engine/previews.py yourself and write F/out/<cmd_id>.json: {"result": "<one Hebrew line for the client>",
     "job": {<fields of plan2cad/job>}, "floor": {<fields of the floor's document: frame, …>},
@@ -106,7 +112,7 @@ description: This skill should be used when the user starts or continues a plan2
   ```
   קריאת הגיליון (פקודת `source`) — תדריך קצר משלה, בסעיף "קריאת הגיליון".
 - **אחרי שהסוכן חוזר** (פקודה של קומה): קרא את `F/out/<cmd_id>.json` → העלה את `previews` ו-`bg` (Artifact, `asset:true`, `file_paths` — קריאה אחת) → `work_dxf` לדרייב (סעיף 5 ב"בכל התעוררות") → יש `job_file` בקובץ התוצאה (שלב 0)? העלה אותו כנכס (קריאה משלו) → **batch אחד** של ArtifactData, הכול ב-`data` בתוך הבקשה (לא `file_path`, לא קבצים שנוצרו לשם כך): `plan2cad/job` (שדות `job`, `files`), `plan2cad/job/floors/<plan id>` (שדות `floor`, `bgAssetId`, ועם `job_file` — גם `patch:{asset, at}`), `…/stages/<key>` (עם `previewAssetId`), `cmds/<id>.local`. הקונטור עצמו לא מוקלד: הכלי כותב אותו מהנכס ("עדכון דרך נכס") → **בדיקת סיום** (למטה) → שורה אחת בצ'אט.
-- **כתיבת `stages`:** כל `previews` מעודכנים בכל פעם (`previewAssetId` לכל קטגוריה); `status` נכתב רק לקטגוריה שאינה `approved`/`self_fixed`, ורק כפי שכתוב בקובץ התוצאה (עם `chat` ו-`eta` אם יש). אחרי השלד — כל קטגוריה שאין לה קריאה (`wall_ext`, `dims`, `text`, `sections`) ← `ready` מיד; קריאה שמכסה כמה קטגוריות (פתחים, תוספות) ← כולן `ready`. מסמך קטגוריה שלא חזר בקריאה → `set`.
+- **כתיבת `stages`:** כל `previews` מעודכנים בכל פעם (`previewAssetId` לכל קטגוריה); `status` נכתב רק לקטגוריה שאינה `approved`/`self_fixed`, ורק כפי שכתוב בקובץ התוצאה (עם `chat` ו-`eta` אם יש). אחרי השלד — `stage_run.py F wall_ext <cmd_id>` כותב את הקטגוריות שאין להן קריאה (`wall_ext`, `dims`, `text`, `sections`) בבת אחת; קריאה שמכסה כמה קטגוריות (פתחים, תוספות) ← כולן באותו סטטוס. הסטטוס תמיד מקובץ התוצאה: `ready`, ובטייס (`--auto`) `auto_done` — לא מקלידים אותו (בקבלה של 1.2.2 `wall_ext` נכתב `ready` ביד בזמן טייס, והריצה עמדה 27 דקות). מסמך קטגוריה שלא חזר בקריאה → `set`.
 - **בלי הערכות זמן.** הכלי מציג ללקוח פס נע, בלי זמן ובלי אחוזים; לא כותבים `estSec` ולא מבטיחים זמן בצ'אט. `eta` / `outlineEta` / `sheetEta` = `{startedAt}`, ועם `steps` / `step` רק כשיש שלבי משנה אמיתיים (אז הפס מתמלא לפיהם). המדידות נאספות ב-`docs/timings.md` (`engine/timings.py`).
 - **הערת שלב (`note`) קצרה, בעברית.** היא מוצגת ללקוח בכלי: רק מה שעליו לבדוק בשרטוט, עד 100 תווים; אין מה לבדוק → ריקה. `stage_run.py` כותב לכל קטגוריה של הריצה את ההערות שעוסקות בה (גם לקטגוריות שנקראו באותה קריאה ועוד לא על המסך; לא נקראה אף דלת חוץ → הערה ב-`door_ext`), ומקצר בעצמו את מה שהוא כותב (הרשימה המלאה נשארת ב-`issues` / `warnings` של קובץ התוצאה). הכרעות על מועמדי כיסוי ויומן עבודה — ב-`F/out/<cmd_id>.candidates.json`, לא בהערה ולא במסד.
 - **אישור בלי עבודה נשאר בכלי:** הכלי מעיר את Claude באישור רק כשהקטגוריה הבאה עוד `pending` (צריך לקרוא/לשרטט). קטגוריה הבאה כבר `ready` → האישור נכתב במסד בלבד, בלי התעוררות. התעוררות `stage:<key>:approved` שבכל זאת מגיעה בלי עבודה — עדכון סטטוס בלבד, בלי סוכן.
@@ -144,7 +150,7 @@ description: This skill should be used when the user starts or continues a plan2
 ## בדיקת סיום — לפני כל שורה בצ'אט (חובה)
 הכלי לבדו קובע מה פתוח ללקוח: "מאשר" נפתח רק למה שמוכן לאישור. הצ'אט כותב רק מה שהכלי מציג.
 1. אחרי הכתיבות של הפקודה — קריאה חוזרת לקבצים, כל הקריאות באותה הודעה ועם `out_dir=J/db/<cmd_id>` (**תיקייה חדשה לכל פקודה** — קריאה לא מוחקת קובץ של מסמך שנמחק בינתיים): `get` (`collection:"plan2cad"`, `doc_id:"job"`), `list` (`collection:"plan2cad/job/floors"`), ו-`list` (`collection:"plan2cad/job/floors/<plan id>/stages"`) **לכל תוכנית מסומנת** (`job.sheet.selected`) שיש לה מסמך קומה. רק רשימת הקבצים חוזרת להקשר, לא התוכן.
-2. `python engine/tool_state.py J/db/<cmd_id>` → שורה אחת: `TOOL floor=<plan id> stage=… | shows="<מה שכתוב בכלי>" | approve=open|closed | verdict=… [| fix: …]`.
+2. `python engine/tool_state.py J/db/<cmd_id>` → שורת `TOOL floor=<plan id> stage=… | shows="<מה שכתוב בכלי>" | approve=open|closed | verdict=… [| fix: …]`, ואחריה שורת `SAY:` — שפת השורה בצ'אט. כותבים לפיה, גם בשיחה שאחרי הבדיקה.
 
 | verdict | מצב הכלי | בצ'אט |
 |---|---|---|
@@ -155,22 +161,22 @@ description: This skill should be used when the user starts or continues a plan2
 
 - `status` של הגיליון נכתב רק דרך `sheet.py write`, של הקונטור — דרך `outline_stage.py` (`write` / `read` / `chat-begin`), ושל קטגוריה — דרך `stage_run.py`; תיקון לפי `fix` = להריץ את הסקריפט ולשלוח למסד את מה שכתב (`job_file` / קובץ התוצאה), לא להקליד סטטוס.
 - **השורה בצ'אט מדברת רק על מה שעל המסך** (`floor=` ו-`stage=` בשורת `TOOL`). קריאה אחת מכסה כמה קטגוריות (פתחים → חלונות ודלתות חוץ; תוספות → רצפה/תקרה, עמודים, קירות במבט, ריהוט, מטבח), והלקוח מגיע אליהן אחת אחת: ממצא בקטגוריה שעוד לא על המסך נכתב ב-`note` שלה (יוצג כשיגיע אליה), לא בצ'אט.
-- שאלה ללקוח נשאלת בכלי כשיש לה מקום שם: אילו תוכניות לשרטט — מסך האישור; שטח לא מוגדר ומידה שלא מסתדרת — `outline.questions`; פרט לבדיקה — `note` של הקטגוריה. קריאה של קטגוריה שהתמונה לא מכריעה והתשובה משנה את השרטוט → "הבהרה בשיחה". שאלה אחרת, בקריאת הגיליון או בשלב 0 → `local.status:"error"` ו-`result` = השאלה בשורה אחת; הכלי מציג אותה.
+- שאלה ללקוח נשאלת בכלי כשיש לה מקום שם: אילו תוכניות לשרטט — מסך האישור; שטח לא מוגדר ומידה שלא מסתדרת — `outline.questions` (מוצגת כהבהרה, ר' "קריאת התמונה"); פרט לבדיקה — `note` של הקטגוריה. קריאה של קטגוריה שהתמונה לא מכריעה והתשובה משנה את השרטוט → "הבהרה בשיחה". שאלה אחרת, בקריאת הגיליון או בשלב 0 → `local.status:"error"` ו-`result` = השאלה בשורה אחת; הכלי מציג אותה.
 
 ## טייס אוטומטי (`job.autopilot`, דלוק כשחסר)
 המתג בכלי; הכלי כותב אותו רק כשהוא מחכה ללקוח, ונועל אותו בזמן עבודה. **הדלקת המתג לא מעירה את Claude** (אין פקודת `autopilot:on`): היא נקראת בהתעוררות הבאה. כבוי → העבודה שלב אחרי שלב כמו בשאר הקובץ.
 - **`ready` = מחכה ללקוח, תמיד.** בריצת טייס Claude כותב `status:"auto_done"` לכל קטגוריה שסיים (לא `ready`), גם לקטגוריות שהשלד נתן בלי קריאה ולכאלה שנקראו באותה קריאה.
 - **ריצה רצופה בתור אחד:** מתחילה אחרי `plans:confirmed` כש-`job.autopilot` דלוק — שלב 0 ואז כל הקטגוריות, קומה אחרי קומה, בלי לעצור לאישור ובלי התעוררות ביניהם. לכל שלב: סוכן משנה כרגיל → הכתיבות הרגילות למסד (הכלי מציג את ההתקדמות מהן) → השלב הבא.
-  - תדריך הסוכן בטייס: בשלב 0 `outline_stage.py write … --assume --approve`; בקטגוריה `--assume` (עם `--clarify` אם יש שאלה). **שאלה לא עוצרת**: התשובה הסבירה משורטטת ונשמרת כהנחה — בקונטור `outline.questions[i].assumed:true` + `answer`; בקטגוריה הערה שמתחילה ב-"הנחה:". אין "הבהרה בשיחה" בטייס.
+  - תדריך הסוכן בטייס: בשלב 0 `outline_stage.py write … --assume --approve`; בקטגוריה **`--auto` בכל ריצה** (בתדריך: "autopilot") — הסקריפט כותב `auto_done` לכל מה שהריצה שרטטה, `--clarify` נעשה הנחה, והערת "לבדיקה" נשארת לשלב ההערות. **טייס = שיקול דעת של Claude**: ספק, הערה או שאלה לא עוצרים — מחליטים, משרטטים ורושמים ב-`note`. **שאלה לא עוצרת**: התשובה הסבירה משורטטת ונשמרת כהנחה — בקונטור `outline.questions[i].assumed:true` + `answer`; בקטגוריה הערה שמתחילה ב-"הנחה:". אין "הבהרה בשיחה" בטייס.
   - קטגוריה שהסתיימה → `auto_done`. קומה הבאה → `set` של מסמך הקומה (`n, name, step:"trace", startedAt`) ותחילת קומה כרגיל.
   - בסוף הקומה האחרונה → `job.step:"notes"` באותו batch → בדיקת סיום → שורה אחת בצ'אט עם הקישור לכלי.
 - **אישור בזמן שהטייס דלוק** (הלקוח הדליק את המתג בשלב שחיכה לאישור, ולחץ "מאשר"): התעוררות האישור הרגילה (`outline:approve_requested` / `outline:final` / `stage:<key>:approved`) → אחרי הטיפול הרגיל באישור, ו-`job.autopilot` דלוק → **ממשיכים את הריצה מהשלב הבא בטייס** (אותה לולאה, `auto_done` לכל שלב) עד סוף הקומה האחרונה ו-`notes`. השלב שהלקוח אישר נשאר בסטטוס שלו.
 - כשהטייס דלוק, "מאשר" (וגם קובץ מתוקן שהועלה) מעיר תמיד; הכלי כבר סימן `auto_done` לשאר השלבים ה-`ready` של הקומה (שנקראו באותה קריאה), ו-`working` לשלב הבא. שלב `ready` שנמצא בריצה → `auto_done` מיד.
-- **תשובה לשאלה בתוך הכלי:** `stage:<key>:comments` על קטגוריה שה-`chat.status` שלה `"asked"` = הלקוח ענה בתיבת "הערות" (`feedback.text`) על השאלה (`chat.text`), בלי מעבר לשיחה. מטפלים כמו בהערות לקוח, עם השאלה והתשובה, ו-`--chat-summary="<מה סוכם>"` — הכלי מציג "סוכם בשיחה: …".
+- **תשובה לשאלה בתוך הכלי:** `stage:<key>:comments` על קטגוריה שה-`chat.status` שלה `"asked"` = הלקוח ענה בתיבת "הערות" (`feedback.text`) על השאלה (`chat.text`), בלי מעבר לשיחה. מטפלים כמו בהערות לקוח, עם השאלה והתשובה, ו-`--chat-summary="<מה סוכם>"` — הכלי מציג "סוכם בשיחה: …". **הטייס דלוק → גם `--auto`**: השלב נסגר (`auto_done`) והריצה ממשיכה מהשלב הבא באותו תור, בלי לבקש "מאשר" (בקבלה של 1.2.2 הכלי ביקש "מאשר" אחרי מענה כזה). כך גם אחרי הערות לקוח (`stage:<key>:comments`) בזמן טייס.
 - באמצע ריצה בדיקת הסיום עשויה להחזיר `busy` עם `fix` — זה השלב הבא לעשות, לא "ממתין לאישורך".
 - **שלב ההערות (`job.step:"notes"`)** — מגיעים אליו בסוף ריצת טייס, או (מתג כבוי) כשהלקוח אישר את הקטגוריה האחרונה. הלקוח עובר על השלבים ומעיר; ההערה נשמרת לבד (`stages/<key>.clientNote` = `{text, at, images?}`; שלב 0 — `outline.clientNote`) **בלי להעיר את Claude**. שלב בלי הערה = תקין.
   - `notes:fix:<key>` / `notes:fix_all`: הכלי כבר כתב `status:"fixing"` (שלב 0: `outline.status:"fixing"`) לכל שלב לתיקון. קרא את כל השלבים ב-`fixing` בכל הקומות (עוד לא נכתבו → בדיקה כל 10 שניות, עד 2 דקות). כל שלב — סוכן משנה כמו הערות לקוח, עם `clientNote` (`text`, ונתיבי `images` אחרי `Artifact read`); בקטגוריה `stage_run.py … --from-note` (תדריך הסוכן). אחרי התיקון: קטגוריה → `status:"auto_done"`; שלב 0 → `outline_stage.py write --prev … --approve` (`final`); ובשניהם `fixedAt:<עכשיו>`, **`fixResult`**, `clientNote:null`, `eta:null`. `fixResult` = שורה אחת בעברית על מה שיצא מהתיקון — בקטגוריה מ-`stages.<key>.fixResult` של קובץ התוצאה (הסקריפט משווה את הגיאומטריה לפני ואחרי); בשלב 0 — `result` של קובץ התוצאה. **תיקון שלא שינה דבר מדווח** ("נספרו שוב: 3 כיורים, ללא שינוי"), לא נבלע: ההערה נמחקת רק עם `fixResult` לצידה. השורה בצ'אט בסוף כוללת את ה-`fixResult` של כל שלב שתוקן. `fix_all` — כל השלבים לפי הסדר, באותו תור. בסוף — בדיקת סיום.
-  - הכלי מציג נקודה כחולה ליד שלב שתוקן (`fixedAt` חדש מ-`seenFixAt`) עד שהלקוח לוחץ עליו.
+  - הכלי מציג נקודה כחולה ליד שלב שתוקן (`fixedAt`) — היא נשארת גם אחרי לחיצה (יעקב, 1.2.2), עד הערה חדשה או תיקון נוסף; אין `seenFixAt`.
   - "מאשר · המשך לשכבות" (אין הערות) כותב `step:"layers"` בלי התעוררות.
 - **מדידת עלות** — בהרצת קבלה: `get_session` (`cost_usd`) אחרי כל פקודה, ל-`docs/timings.md`.
 
@@ -224,8 +230,11 @@ description: This skill should be used when the user starts or continues a plan2
    **`status` ו-`rev` נכתבים רק בסקריפט.** הכלי פותח את "מאשר" לפי `status`; לא מקלידים אותם ולא מרכיבים את `outline` ביד.
 6. `python engine/frame_bg.py` (זוגות פינה ס"מ↔פיקסל) → `bg.jpg` + `frame.json` → בקובץ התוצאה: `"floor": {"frame": …}`, `"bg": "<נתיב>"` (→ `bgAssetId` במסמך הקומה). המסגרת של שלב 0 נשמרת לכל שלבי הקומה.
 - כשכבר יש קונטור במסד (תיקון לפי הערות, אישור עם שינויים): `--prev=J/db/<cmd_id>/plan2cad/job/floors/<plan id>.json` — שדות הלקוח נשמרים (`choice`, `answers`, `chainEdits`, `sections`, `feedback`), `rev` מתקדם, ו-`lengths` / `dirty` / `request` נמחקים (הגיאומטריה החדשה כבר כוללת אותם).
-- תשובות לשאלות `space:<id>` (`outline.choice`) מגיעות עם `outline:approve_requested`/`comments`: `room` → הוסף את החלל (חיתוך, `read-assemble.md` סעיף 5); `solid` → `chains.json.solid`; `solve` מחדש ו-`outline_stage.py write --prev=…`. השאלה נעלמת כשהשטח מכוסה.
-- תשובה לשאלת מידה (`outline.choice`: `"<chain>:<i>=<cm>"`) ומידה שהלקוח הקליד (`outline.chainEdits`): `python engine/read_plan.py solve F --prev=J/db/<cmd_id>/plan2cad/job/floors/<plan id>.json` פותר איתן (וכותב `F/answers.json`), ואז `outline_stage.py write --prev=…`. המידה מוצגת בכלי ובשרטוט בערך שהלקוח בחר, עם הערך הכתוב לצידו: "1242 (במקור 1264)".
+- **שאלה בשלב 0 = הבהרה** (כמו בקטגוריה; יעקב, 1.2.2): אין לה כפתורים בכלי. שאלה פתוחה ב-`outline.questions` → הכלי מציג "נדרשת הבהרה: <השאלה>" ו"מחכה לך בשיחה", התיבה נקראת "הבהרה כאן:", ו"מאשר" סגור. הלקוח עונה בשיחה (סעיף "הבהרה בשיחה") או בתיבה — `outline:comments` עם `outline.feedback` כשיש שאלה פתוחה = תשובה. הבדיקה מחזירה `question` ו-`fix` עם `--answer`.
+  - שאלת מידה / סכום (`T:0`, `VR:2`…): `outline_stage.py write … --prev=… --answer=<key>=<ערך האפשרות> --chat-summary="<מה סוכם>"` — נפתר מיד, והשאלה נשארת עם `answer`. מפתח שאינו שאלה פתוחה → הסקריפט עוצר. תשובה שאינה אחת האפשרויות (מידה אחרת) → `chains.json` / `chainEdits`, `solve` מחדש ו-`write` עם `--chat-summary` בלבד.
+  - שאלת `space:<id>`: "חלל" → הוסף את החלל (חיתוך, `read-assemble.md` סעיף 5); "קיר" → `chains.json.solid`; `solve` מחדש ו-`outline_stage.py write --prev=… --chat-summary="…"`. השאלה נעלמת כשהשטח מכוסה.
+  - בטייס אין שאלה פתוחה: `--assume` עונה לכולן ומסמן `assumed` (זה "שאלה בשלב 0 = הנחה מסומנת").
+- מידה שהלקוח הקליד (`outline.chainEdits`; ומ-`outline.choice` של עבודה מגרסה קודמת): `python engine/read_plan.py solve F --prev=J/db/<cmd_id>/plan2cad/job/floors/<plan id>.json` פותר איתן (וכותב `F/answers.json`), ואז `outline_stage.py write --prev=…`. המידה מוצגת בכלי ובשרטוט בערך שהלקוח בחר, עם הערך הכתוב לצידו: "1242 (במקור 1264)".
 - `outline:approve_requested` → `write … --prev=… --approve`: הפוליגון נסגר וכל השאלות נענו → `status:"final"` ו-`step:"draw"` של הקומה באותה כתיבה, וממשיכים מיד לשלד (שלב A); אחרת `status:"updated"` והכלי מציג ללקוח מה חסר.
 - **אסור** להעתיק מ-`examples/` — הן לבדיקות בלבד. תמונה שזהה לדוגמה (אותו sha256) — עדיין קוראים אותה.
 - בכל מעבר — עדכן `outlineEta.step/steps` במסמך הקומה (פס ההתקדמות).

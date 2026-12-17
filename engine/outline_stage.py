@@ -4,6 +4,7 @@ HERE and never typed by hand: send the file to the store as it is: upload it as 
 
 usage: python outline_stage.py write <rooms.json | outline.json> <out_dir> [job_id]
                                      [--prev=<floor.json | outline.json>] [--approve] [--assume] [--note=TEXT] [--chat-summary=TEXT]
+                                     [--answer=<question key>=<option value> ...]
                                      [--out=<floor folder>/out/<cmd_id>.json] [--result=TEXT]
        python outline_stage.py read  <work.dxf> <model.json> [--prev=...] [--out=...] [--result=TEXT] [--note=TEXT]
        python outline_stage.py chat-begin --chat-summary=TEXT --out=<floor folder>/out/<cmd_id>.json
@@ -21,6 +22,11 @@ write -> work.dxf + model.json + the update of the floor document: {"outline": {
          floor folder, when rooms.json sits there beside chains.json and work.jpg) — and stays in outline.questions with
          "assumed": true and "answer": <the option>; the answer is in outline.answers, so the outline is ready for approval
          (status "updated"; with --approve, "final") and the notes screen shows each assumption.
+         --answer=<key>=<v> (repeatable): the client answered a question of stage 0 — in the chat, or in the note box
+         ("הבהרה כאן", outline:comments with outline.feedback) — the tool asks it as a clarification, like a category's, not
+         as buttons. <v> is the option's value (q.options[].v; a dimension answer "<chain>:<i>=<cm>" is solved with at once,
+         as with --assume). The question stays in outline.questions with "answer"; outline.answers carries it. A key with no
+         open question stops the script. With --chat-summary the tool shows "סוכם בשיחה: …".
          outline.note: what the client must check on stage 0, in Hebrew (the reader's warnings that concern the client);
          --note replaces it.
          The update is saved as <out_dir>/outline_update.json and, with --out, as <out>/<cmd_id>.job.json, named in
@@ -168,10 +174,12 @@ def default_answer(q):
     return q.get("default") or ((q.get("options") or [{}])[0].get("v"))
 
 
-def assume(o, outline_path, prev=None, rounds=3):
+def assume(o, outline_path, prev=None, rounds=3, given=None):
     """autopilot: every question the client has not answered gets its default answer. A dimension answer ("<chain>:<i>=<cm>")
     is solved with at once when the outline is a floor's rooms.json (chains.json and work.jpg beside it), so the drawing
-    follows the assumption. -> (the outline with every question marked "assumed": true and "answer", {key: answer})"""
+    follows the assumption. -> (the outline with every question marked "assumed": true and "answer", {key: answer})
+    given={key: answer}: the client's own answers (in the chat or in the note box, --answer): only those questions are
+    answered, marked "answer" without "assumed"; the others stay open."""
     import read_plan
     po = prev_outline(prev)
     done = {**(po.get("answers") or {}), **{k: v for k, v in (po.get("choice") or {}).items() if v is not None}}
@@ -179,11 +187,13 @@ def assume(o, outline_path, prev=None, rounds=3):
     can_solve = (job / "chains.json").exists() and (job / "work.jpg").exists() and Path(outline_path).name == "rooms.json"
     got, asked = {}, {}
     for _ in range(rounds):
-        new = [q for q in o.get("questions") or [] if q.get("key") not in done and q.get("key") not in got and default_answer(q) is not None]
+        pick = (lambda q: given.get(q.get("key"))) if given is not None else default_answer
+        new = [q for q in o.get("questions") or [] if (given is not None or q.get("key") not in done) and q.get("key") not in got
+               and pick(q) is not None]
         if not new:
             break
         for q in new:
-            got[q["key"]] = default_answer(q); asked[q["key"]] = q
+            got[q["key"]] = pick(q); asked[q["key"]] = q
         dims = [v for v in got.values() if isinstance(v, str) and "=" in v and ":" in v.split("=")[0]]
         if not (dims and can_solve):
             break
@@ -192,16 +202,23 @@ def assume(o, outline_path, prev=None, rounds=3):
         o = read_plan.solve(str(job), ans)
     keep = [q for q in o.get("questions") or [] if q.get("key") not in got]
     o = dict(o)
-    o["questions"] = keep + [{**q, "assumed": True, "answer": got[k]} for k, q in asked.items()]
+    o["questions"] = keep + [{**q, **({} if given is not None else {"assumed": True}), "answer": got[k]} for k, q in asked.items()]
     return o, got
 
 
-def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=None, out=None, result=None, chat_summary=None, assumed=False):
+def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=None, out=None, result=None, chat_summary=None, assumed=False,
+          answers=None):
     import cad
     o = json.load(open(outline_path, encoding="utf-8")); od = Path(od); od.mkdir(parents=True, exist_ok=True)
     got = {}
+    if answers:   # the client answered a question of stage 0 in the chat or in the note box — the same way as a category's
+        o, got = assume(o, outline_path, prev, given=answers)
+        missing = sorted(set(answers) - set(got))
+        if missing:
+            raise SystemExit(f"--answer: no open question {missing} in this outline — keys: {[q.get('key') for q in o.get('questions') or []]}")
     if assumed:
-        o, got = assume(o, outline_path, prev)
+        o, more = assume(o, outline_path, prev)
+        got = {**got, **more}
     upd = update(o, prev_outline(prev), note=note, chat_summary=chat_summary)
     if got:
         upd["answers"] = {**(upd.get("answers") or {}), **got}
@@ -221,7 +238,7 @@ def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=No
     print("work.dxf", e.dxf.handle, len(secs), "sections")
     print("OUTLINE", f"status={upd['status']}", f"rev={upd['rev']}", f"step={patch.get('step', '-')}", "job_file", jf)
     for k, v in got.items():
-        print("ASSUMED", k, v)
+        print("ANSWERED" if answers and k in answers else "ASSUMED", k, v)
     return patch
 
 
@@ -260,7 +277,8 @@ def main(argv):
         print(__doc__); return 64
     if pos[0] == "write":
         write(pos[1], pos[2], pos[3] if len(pos) > 3 else "plan2cad", prev=s("prev"), approve=bool(opt.get("approve")),
-              note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"), assumed=bool(opt.get("assume")))
+              note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"), assumed=bool(opt.get("assume")),
+              answers=dict(a[len("--answer="):].split("=", 1) for a in argv if a.startswith("--answer=")) or None)   # a dimension answer keeps its own "="
     else:
         read(pos[1], pos[2], prev=s("prev"), out=s("out"), result=s("result"), note=s("note"))
     return 0

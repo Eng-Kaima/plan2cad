@@ -3,7 +3,7 @@ reading JSON (px) -> cm + check image, skeleton with every reading that exists, 
 Idempotent: fix the reading JSON and run it again.
 usage: python stage_run.py <job> <category> <cmd_id> [--job-id=ID] [--heb=unicode|miryl] [--result=TEXT] [--no-draw]
                            [--clarify=TEXT [--assume]] [--chat-summary=TEXT] [--chat-begin] [--approved=<key,key,...>]
-                           [--from-note]
+                           [--from-note] [--auto]
 <job> is the floor's own folder (<job folder>/<plan id>) — every floor is drawn in its own folder.
 prints the check image(s), WARN lines and coverage CANDIDATEs (ink nothing drawn covers) to look at, then the path of out/<cmd_id>.json.
 
@@ -17,6 +17,10 @@ The status of the category is written HERE and never typed by hand:
   --chat-summary=TEXT  what was agreed in the chat, one line; with a normal run the stage is "ready" and the tool shows "סוכם בשיחה: …"
   --assume             (autopilot, with --clarify) the question is not asked: the most likely reading is drawn (the reading JSON
                        holds it), the status is "ready", and the note opens with "הנחה: <TEXT>"; also in "assumptions" of the result
+  --auto               (autopilot on, job.autopilot) the run is the autopilot's: every stage it writes is "auto_done", never
+                       "ready" — nothing waits for the client, the stage is reviewed in the notes step. A --clarify is not asked:
+                       it is taken as --assume. Also after an answer in the note box and after a fix by a client's note. A note
+                       ("לבדיקה: …") does not stop the run either: it stays on the stage for the notes step.
   --from-note          the run fixes the category by the client's note (the notes step): the category's geometry is compared
                        before / after and the stage entry carries "fixResult" — one Hebrew line the tool shows on the fixed
                        stage: --result when given (say what was checked: "נספרו שוב: 3 כיורים, ללא שינוי"), else
@@ -41,6 +45,7 @@ import read_plan as rp  # noqa: E402
 READ = {"window": "openings", "door_ext": "openings", "wall_int": "partitions", "door_int": "doors-int",
         "stairs": "stairs", "sanitary": "fixtures", "column": "extras", "wall_view": "extras",
         "furniture": "extras", "kitchen": "extras", "slab": "extras"}
+NO_READ = ("wall_ext", "dims", "text", "sections")   # drawn by the skeleton alone: a run on one writes the ones after it
 EXTRAS = ("columns", "wall_view", "furniture", "kitchen", "balconies")
 # skeleton_stage.run keyword -> cm file in the job folder
 SK = {"openings": "openings_cm.json", "partitions": "partitions_cm.json", "doors_int": "doors_int_cm.json",
@@ -254,8 +259,9 @@ def main(argv):
                 o["type"] == "door" for o in json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))):
             warns = warns + ["דלת: " + NO_DOOR]   # a house with no exterior door: more likely a door that was not read
         notes = notes_for(cat, warns, m["issues"])
-        st = {"status": "ready", "note": notes[cat], "chat": None}
-        if s("clarify") and opt.get("assume"):   # autopilot: the most likely reading is drawn and said, nothing waits
+        done = "auto_done" if opt.get("auto") or opt.get("from-note") else "ready"   # the autopilot's run / the notes step: nothing waits
+        st = {"status": done, "note": notes[cat], "chat": None}
+        if s("clarify") and (opt.get("assume") or opt.get("auto")):   # autopilot: the most likely reading is drawn and said, nothing waits
             st["note"] = short_note([f"הנחה: {s('clarify')}"] + ([notes[cat]] if notes[cat] else []))
             res["assumptions"] = [s("clarify")]
         elif s("clarify"):
@@ -272,7 +278,14 @@ def main(argv):
         # furniture, kitchen): all of them are drawn now, so the page approves them without waking Claude
         for k, rd in READ.items():
             if k != cat and rd == READ.get(cat):
-                res["stages"][k] = {"status": "ready", "note": notes.get(k, "")}
+                res["stages"][k] = {"status": done, "note": notes.get(k, "")}
+        if cat in NO_READ and not opt.get("from-note") and not s("chat-summary"):
+            # the categories with no reading are drawn now too: their status comes from here, never typed — only the ones
+            # after this category in the tool's order that are not approved (a fix of one of them leaves the others alone)
+            appr = set(k.strip() for k in s("approved").split(",")) if s("approved") else set()
+            for k in NO_READ[NO_READ.index(cat) + 1:]:
+                if k not in appr and k not in res["stages"]:
+                    res["stages"][k] = {"status": done, "note": ""}
         # an approved category this run changed: said in its note, its status is the client's (no "status" here)
         res["touched"] = T
         for k, line in T.items():
