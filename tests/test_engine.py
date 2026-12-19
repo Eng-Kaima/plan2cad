@@ -1439,6 +1439,21 @@ def test_stage0_autopilot_comes_from_the_store():
     assert o["status"] == "final" and any(q.get("assumed") for q in o["questions"]), o.get("status")
 
 
+def test_published_page_is_the_small_copy_of_the_source():
+    """1.2.3 acceptance (failure 7): the session read the whole page (~92K tokens) before publishing — the publishing tools
+    require that read, so the published copy is small: ui/plan2cad.min.html, built from ui/plan2cad.html by tools/build_min.js
+    (its first line holds the source's sha256 — run the build again after every change of the page). The browser checks run on
+    it too (node tests/ui/run.js --page=ui/plan2cad.min.html)"""
+    import hashlib, json, re, tempfile, publish_prep
+    U = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui")
+    src, mn = open(os.path.join(U, "plan2cad.html"), "rb").read(), open(os.path.join(U, "plan2cad.min.html"), encoding="utf-8").read()
+    m = re.match(r"<!-- plan2cad\.min\.html from plan2cad\.html sha256:([0-9a-f]{64}) ", mn)
+    assert m and m.group(1) == hashlib.sha256(src).hexdigest(), "ui/plan2cad.min.html is older than the page: node tools/build_min.js"
+    assert len(mn.encode()) < 0.75 * len(src) and "<script" in mn
+    o = publish_prep.prep(tempfile.mkdtemp())
+    assert open(o["publish_files"][0]["path"], encoding="utf-8").read() == mn
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
@@ -1449,6 +1464,6 @@ if __name__ == "__main__":
               test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
               test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
               test_fix_by_note_reports_the_result, test_autopilot_run_never_waits,
-              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store]:
+              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store, test_published_page_is_the_small_copy_of_the_source]:
         t()
         print("ok", t.__name__)

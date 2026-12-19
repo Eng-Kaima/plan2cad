@@ -5,7 +5,7 @@ the working directory or the scratchpad, so the vendor folder is copied there fi
 usage: python engine/publish_prep.py <scratchpad dir>
   copies ui/vendor -> <scratchpad dir>/p2c-ui/vendor (and the page -> <scratchpad dir>/p2c-ui/index.html) and prints ONE JSON
   line: {"root": "<dir>/p2c-ui", "files": {...}, "publish_files": [...]}:
-  - `root` and `files`: exactly those arguments of the `Artifact` publish (`file_path` stays the page, ui/plan2cad.html);
+  - `root` and `files`: exactly those arguments of the `Artifact` publish (`file_path` = the published copy, ui/plan2cad.min.html);
   - `publish_files`: exactly the `files` argument of `publish_files` (mcp__claude-artifacts__publish_files — the tool a session
     has instead of `Artifact` in some clients: the 1.2.2 acceptance run, 17.12.2026, published index.html alone with it):
     [{"as": "index.html", "path": ...}, {"as": "vendor/...", "path": ...}, ...], the page first.
@@ -19,6 +19,7 @@ import sys
 UI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
 WASM = "vendor/libredwg-web/wasm/libredwg-web.wasm"
 TYPES = {".wasm": "application/wasm", "LICENSE": "text/plain"}
+PAGE = "plan2cad.min.html"   # the published copy: no comments, no indentation (tools/build_min.js) — the session reads it before publishing
 
 
 def prep(scratch, ui=UI):
@@ -35,7 +36,7 @@ def prep(scratch, ui=UI):
             files[rel] = {"from": rel, "contentType": ct} if ct else rel
     if WASM not in files:
         raise SystemExit(f"{WASM} is missing in {ui}/vendor — the plugin is incomplete")
-    shutil.copyfile(os.path.join(ui, "plan2cad.html"), os.path.join(root, "index.html"))
+    shutil.copyfile(os.path.join(ui, PAGE), os.path.join(root, "index.html"))
     pf = [{"as": "index.html", "path": os.path.join(root, "index.html")}] + [
         {"as": rel, "path": os.path.join(root, rel)} for rel in sorted(files)]
     return {"root": root, "files": dict(sorted(files.items())), "publish_files": pf}
