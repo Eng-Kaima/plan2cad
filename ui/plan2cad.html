@@ -1,4 +1,10 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}/* ---- 1.2.4: test mode (job.test) — a banner that says what to press, and the button it means ---- */
+#tGuide{position:sticky;top:0;z-index:60;background:#fff4b8;border-bottom:2px solid #e0b000;padding:8px 14px;font:600 .95rem var(--f-body);color:#4a3a00;display:flex;gap:10px;align-items:center}
+#tGuide[hidden]{display:none}
+#tGuide .n{background:#e0b000;color:#fff;border-radius:10px;padding:1px 8px;font-size:.8rem;white-space:nowrap}
+.tg-on{outline:3px solid #e0b000 !important;outline-offset:2px;box-shadow:0 0 0 6px rgba(224,176,0,.25) !important}
+</style></head><body>
+<div id="tGuide" role="status" hidden><span class="n" id="tgN"></span><span id="tgT"></span></div>
 <title>תוכנית ישנה ל-DWG</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="plan2cad: כלי שהופך תוכנית אדריכלית סרוקה לשרטוט DXF לפי המידות הכתובות. מעלים תמונה או PDF, מסמנים אילו תוכניות בגיליון לשרטט, ואז מאשרים כל שלב שרטוט — קונטור, קירות, פתחים, מידות — ומעבירים לשכבות של המשרד. A scanned floor plan to CAD tool with step-by-step review.">
@@ -1958,7 +1964,40 @@ if(!demo) (async()=>{
     if(live && visStep()!=="layers") render();
   }, ()=>{ cmdsKnown=true; });
 })();
+// ---- 1.2.4: test mode (job.test, SKILL.md "מצב בדיקה"): the tool says what to press next, read from the screen itself, and
+// marks the button. The readings are canned (engine/testmode.py), so every stage takes seconds; the wakes, the store and the
+// session are the real ones. Nothing here changes what a button does, and without job.test nothing shows.
+const TG = {upload:[1,"העלה תמונה כלשהי (למשל 5288n1.jpg)"], send:[2,"לחץ \"שלח ל-Claude\""], plans:[3,"לחץ \"מאשר\" (המתג כבוי)"],
+  answer:[4,"לחץ \"הבהרה כאן\", כתוב 1242 ולחץ \"שלח\""], outline:[5,"לחץ \"מאשר\""], sw:[6,"הדלק את המתג \"טייס אוטומטי\""],
+  ok:[7,"לחץ \"הערות\", כתוב \"בסדר\" ולחץ \"שלח\""], run:[8,"Claude משרטט לבד עד שלב ההערות — לא לוחצים"],
+  note:[9,"בחר \"כלים סניטריים\", כתוב \"לספור שוב את הכיורים\" ולחץ \"תקן הערות לשלב\""], fixing:[10,"Claude מתקן — לא לוחצים"],
+  layers:[11,"לחץ \"מאשר · המשך לשכבות\""], finish:[12,"לחץ \"העבר לשכבות וסיים\""], wait:[0,"Claude עובד — לא לוחצים"], done:[13,"הבדיקה הסתיימה ✓ — כתוב ל-Claude \"הבדיקה הסתיימה\""]};
+const tgUsable = el => !!el && !el.disabled && !el.hidden && el.offsetParent!==null;
+function tgStep(){
+  const st=stepOf(), retry=["upRetry","cfRetry","retry"].map($).find(tgUsable);
+  if(retry) return ["send", retry.querySelector("button")];
+  if(st==="upload"){ if(tgUsable($("upWrap"))) return ["upload",$("upWrap")]; if(tgUsable($("cfApprove"))) return ["plans",$("cfApprove")]; return ["wait"]; }
+  if(st==="layers"){ if(job.layersStatus==="applied") return ["done"]; return tgUsable($("layersNext")) ? ["finish",$("layersNext")] : ["wait"]; }
+  if(st==="notes"){ if(fixingAny()) return ["fixing"];
+    const fid=curFid(), san=stOf(fid).sanitary||{};
+    if(!san.fixResult) return ["note", hasNote(nLocal(fid,"sanitary")) ? $("nFix") : document.querySelector('#catList li[data-key="sanitary"] button')];
+    return tgUsable($("oApprove")) ? ["layers",$("oApprove")] : ["wait"]; }
+  const typed=$("oMainT").textContent==="שלח" && tgUsable($("oApprove"));   // a note typed: the main button sends it
+  if($("oComments").querySelector("b").textContent==="הבהרה כאן:") return ["answer", typed ? $("oApprove") : $("oComments")];
+  if(!tgUsable($("oApprove")) && !typed) return [autoOn() && job.step==="draw" ? "run" : "wait"];
+  if(F().step!=="draw") return ["outline",$("oApprove")];
+  if(!autoOn()) return ["sw",$("sw")];
+  return ["ok", typed ? $("oApprove") : $("oComments")];
+}
+function paintGuide(){
+  document.querySelectorAll(".tg-on").forEach(e=>e.classList.remove("tg-on"));
+  const g=$("tGuide"); g.hidden=!job.test; if(!job.test) return;
+  const [k,el]=tgStep(), [n,t]=TG[k]; $("tgN").textContent = n ? "בדיקה · "+n+"/13" : "בדיקה"; $("tgT").textContent=t; g.dataset.k=k;
+  if(el) el.classList.add("tg-on"); }
+{ const r0=render; render=function(){ r0.apply(this, arguments); paintGuide(); }; }
+document.addEventListener("input", ()=>setTimeout(paintGuide,0)); document.addEventListener("click", ()=>setTimeout(paintGuide,0));   // a note typed changes the main button without a render
 })();
+
 </script>
 
 </body></html>

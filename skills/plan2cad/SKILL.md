@@ -278,5 +278,16 @@ description: This skill should be used when the user starts or continues a plan2
 - **סריקה נטויה:** `sheet.py crop` מיישר סטייה של 0.2°–5° (`deskew_deg` ב-`F/floor.json`). בבדיקת הפתחים (`open_<edge>.png`) הקו האדום = קיר המודל; סוטה מקיר התמונה → הערה ללקוח, לא תיקון הפתח.
 - **דלת הזזה חיצונית:** סוג `"slide"` ב-`door_ext` (`prompts/read-openings.md`).
 
+## מצב בדיקה (`job.test`) — בדיקת קבלה קצרה
+הלקוח (או המפתח) כותב "plan2cad בדיקה" / "plan2cad test" → עבודה רגילה לכל דבר (הפעלה, פרסום, מסד, דרייב, התעוררויות, בדיקת סיום), עם שלושה הבדלים:
+1. בכתיבה הראשונה של `plan2cad/job` (הפעלה, סעיף 5) גם `test:true`, ו-`title` של הארטיפקט `plan2cad בדיקה <job id>`. הכלי מציג פס צהוב עם הצעד הבא ומסמן את הכפתור.
+2. **אין סוכן משנה ואין קריאת תמונה.** במקום הסוכן — פקודה אחת בסשן הראשי, עם אותן אפשרויות שהיו עוברות לסקריפט הרגיל, וקובץ התוצאה נכתב למסד בדרך הרגילה:
+   - `source` → `python ${CLAUDE_PLUGIN_ROOT}/engine/testmode.py sheet J <cmd_id>` (הקובץ שהועלה לא נקרא; תוכנית אחת).
+   - שלב 0 של קומה → `sheet.py crop J <plan id>`, ואז `python …/engine/testmode.py outline F <cmd_id> --job-id=<job id> [--prev=… --answer=… --chat-summary=… --approve]` (בלי `frame_bg`). התוכנית: שני חדרים, והמידה הכוללת (1264) לא מתאימה לשרשרת (1242) → שאלה `T:0`. תשובת הלקוח בתיבה "1242" → `--answer=T:0=T:0=1242 --chat-summary="המידה הכוללת 1242 לפי הלקוח"`.
+   - קטגוריה → `python …/engine/testmode.py stage F <category> <cmd_id> --job-id=<job id> [האפשרויות של stage_run]` (גם `--from-note --result=…` בשלב ההערות). `door_int` נשאל ב-`--clarify` ו-`stairs` מקבל הערת "לבדיקה" — בטייס הם לא עוצרים.
+   - שכבות — כרגיל.
+3. בסוף (`layersStatus:"applied"`): קריאה חוזרת עם `out_dir`, ואז `python …/engine/testcheck.py J/db/<cmd_id>` → טבלת ✓/✕ — מדביקים אותה בצ'אט כפי שהיא.
+התסריט שהפס מוביל (13 צעדים, כחצי דקה של לחיצות): העלאה → "מאשר" (מתג כבוי) → תשובה "1242" בתיבה → "מאשר" לשלב 0 → הדלקת המתג → "בסדר" בהערות על קירות חוץ → ריצת טייס עד שלב ההערות → הערה "לספור שוב את הכיורים" + "תקן הערות לשלב" → "מאשר · המשך לשכבות" → "העבר לשכבות וסיים".
+
 ## בדיקת קבלה
 `examples/run3/`: `rooms.py` על `chains.json` + `corr.json` → זהה ל-`rooms.json` (8 חללים). רץ ב-`tests/test_engine.py::test_run3_rooms`.

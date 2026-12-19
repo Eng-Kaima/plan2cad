@@ -425,6 +425,38 @@ const scenarios = {
     await fake(p, "merge", "plan2cad/job/floors/p1", {step: "draw", outline: a}); await p.clock.runFor(300); s = await ui(p);
     check("switch on, assumed by the run: nothing waits on stage 0", s.act !== "מחכה לך בשיחה" && !s.ask, s); return s;
   },
+  async test_mode_guide(b) { // 1.2.4: job.test — a banner says what to press, read from the screen, and marks the button
+    const g = async p => p.evaluate(() => { const t = document.getElementById("tGuide"), on = document.querySelector(".tg-on");
+      return {shown: !t.hidden, k: t.dataset.k || "", n: document.getElementById("tgN").textContent, on: on ? (on.id || on.closest("li")?.dataset.key || on.className) : ""}; });
+    const T = {test: true};
+    let p = await open(b, {docs: docs({...JOB, ...T})}); let s = await g(p);
+    check("upload", s.shown && s.k === "upload" && s.on === "upWrap" && s.n === "בדיקה · 1/13", s);
+    p = await open(b, {docs: docs({...JOB, ...T, source: SRC, sheet: SHEET1})}); s = await g(p);
+    check("plans: \"מאשר\" marked", s.k === "plans" && s.on === "cfApprove", s);
+    const Q = [{key: "T:0", kind: "total", text: "?", options: [{v: "T:0=1264", label: "1264"}, {v: "T:0=1242", label: "1242"}]}];
+    p = await open(b, {docs: docs({...DRAW(), ...T}, {p1: FLOOR({outline: {...OUTLINE, status: "updated", questions: Q}})}, {})}); s = await g(p);
+    check("stage 0 question: the note box", s.k === "answer" && s.on === "oComments", s);
+    await p.click("#oComments"); await p.fill("#cmText", "1242"); s = await g(p);
+    check("... typed: \"שלח\" marked", s.k === "answer" && s.on === "oApprove", s);
+    p = await open(b, {docs: docs({...DRAW(), ...T}, {p1: FLOOR({outline: {...OUTLINE, status: "updated"}})}, {})}); s = await g(p);
+    check("stage 0 ready: \"מאשר\"", s.k === "outline" && s.on === "oApprove", s);
+    p = await open(b, {docs: docs({...DRAW(), ...T}, {p1: FINAL}, {p1: {wall_ext: {status: "ready", history: []}}})}); s = await g(p);
+    check("a stage waits, switch off: the switch marked", s.k === "sw" && s.on === "sw", s);
+    await p.click("#sw"); await p.clock.runFor(300); s = await g(p);
+    check("switch on: the note box", s.k === "ok" && s.on === "oComments", s);
+    p = await open(b, {docs: docs({...auto(DRAW()), ...T}, {p1: FINAL}, {p1: {...AUTO(3), window: {status: "working", eta: {startedAt: ago(5)}, history: []}}}, open1)}); s = await g(p);
+    check("the run: nothing to press", s.k === "run" && !s.on, s);
+    p = await open(b, {docs: docs({...NOTES(), ...T}, {p1: FINAL}, {p1: AUTO(15)})}); s = await g(p);
+    check("notes: the sanitary stage marked", s.k === "note" && s.on === "sanitary", s);
+    p = await open(b, {docs: docs({...NOTES(), ...T}, {p1: FINAL}, {p1: {...AUTO(15), sanitary: {status: "auto_done", fixResult: "נספרו שוב", fixedAt: ago(5), history: []}}})}); s = await g(p);
+    check("fixed: on to the layers", s.k === "layers" && s.on === "oApprove", s);
+    p = await open(b, {docs: docs({...NOTES(), ...T, step: "layers"}, {p1: FINAL}, {p1: AUTO(15)})}); s = await g(p);
+    check("layers: the finish button", s.k === "finish" && s.on === "layersNext", s);
+    p = await open(b, {docs: docs({...NOTES(), ...T, step: "layers", layersStatus: "applied"}, {p1: FINAL}, {p1: AUTO(15)})}); s = await g(p);
+    check("done", s.k === "done", s);
+    p = await open(b, {docs: docs({...DRAW()}, {p1: FINAL}, {p1: {wall_ext: {status: "ready", history: []}}})}); s = await g(p);
+    check("without job.test: nothing shows", !s.shown && !s.on, s); return s;
+  },
   async client_prefers_the_chat(b) { // on any stage that waits: the stage stays open for approval
     const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: WIN})}); await p.click("#oChat"); let s = await ui(p);
     check("line shown, approval still open", s.chatLine && s.approve && !s.ask && (await sent(p)).length === 0, s);

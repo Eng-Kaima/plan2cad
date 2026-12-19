@@ -1454,6 +1454,40 @@ def test_published_page_is_the_small_copy_of_the_source():
     assert open(o["publish_files"][0]["path"], encoding="utf-8").read() == mn
 
 
+def test_test_mode_run_and_its_check():
+    """test mode (job.test): the canned run goes from the sheet to every category in seconds — a question on stage 0, a
+    question on door_int and a note to check on stairs; with the switch on in the store none of them stops it. testcheck.py
+    passes a finished run and fails the 1.2.3 acceptance's state"""
+    import json, tempfile, time, testmode, testcheck, sheet as SH
+    J = tempfile.mkdtemp(); F = os.path.join(J, "p1")
+    testmode.sheet(J, "c1"); SH.crop(J, "p1") if hasattr(SH, "crop") else SH.main(["crop", J, "p1"])
+    t0 = time.time()
+    o = json.load(open(json.load(open(testmode.outline(F, "c2", ["--job-id=T"]), encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
+    assert o["status"] == "updated" and [q["key"] for q in o["questions"]] == ["T:0"]
+    o = json.load(open(json.load(open(testmode.outline(F, "c3", ["--job-id=T", "--answer=T:0=T:0=1242", "--chat-summary=1242", "--approve"]),
+                                     encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
+    assert o["status"] == "final"
+    p = os.path.join(J, "db", "c3", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w"))
+    time.sleep(0.05)
+    S = {}
+    for cat in ("wall_ext", "window", "wall_int", "door_int", "stairs", "sanitary", "column"):
+        S.update(testmode.stage(F, cat, "s_" + cat, ["--job-id=T"])["stages"])
+    assert all(v["status"] == "auto_done" for v in S.values()) and len(S) == 15, {k: v["status"] for k, v in S.items()}
+    assert S["door_int"]["note"].startswith("הנחה:") and "לא כתוב" in S["stairs"]["note"] and time.time() - t0 < 120
+    # the check: a finished run passes, the 1.2.3 acceptance's state does not
+    job = {"step": "layers", "layersStatus": "applied", "autopilot": True, "source": {"at": "x"}, "sheet": {"status": "confirmed", "selected": ["p1"],
+           "items": [{"id": "p1", "kind": "plan", "name": "t", "page": 1, "px": [0, 0, 1, 1]}]}}
+    fl = {"p1": {"n": 1, "step": "draw", "outline": {**o, "chat": {"status": "summarized"}}}}
+    st = {k: {**v} for k, v in S.items()}
+    st["wall_ext"]["history"] = [{"action": "comments", "text": "בסדר"}]
+    st["sanitary"].update(history=[{"action": "note", "text": "לספור שוב את הכיורים"}], fixResult="נספרו שוב")
+    R = testcheck.rows(job, fl, {"p1": st}, ["השרטוט מוכן", "Tests pass. Now Google Drive folder."])
+    bad = [r for r in R if not r[1]]
+    assert len(bad) == 1 and bad[0][0].startswith("3 "), bad                      # only the English line fails
+    st["wall_ext"]["status"] = "ready"; st["stairs"]["status"] = "ready"
+    assert {r[0][:2] for r in testcheck.rows(job, fl, {"p1": st}) if not r[1]} >= {"1 ", "2 "}
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
@@ -1464,6 +1498,6 @@ if __name__ == "__main__":
               test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
               test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
               test_fix_by_note_reports_the_result, test_autopilot_run_never_waits,
-              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store, test_published_page_is_the_small_copy_of_the_source]:
+              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store, test_published_page_is_the_small_copy_of_the_source, test_test_mode_run_and_its_check]:
         t()
         print("ok", t.__name__)
