@@ -203,6 +203,17 @@ def autopilot(job):
     return job.get("autopilot") is not False
 
 
+def in_run(job, at):
+    """the switch is on and the thing written at time `at` was written during the run (job.autopilotAt: when the page turned the
+    switch on; missing = on from the start). No time = written by hand, not by the script (1.2.3: "ready" typed during a run)."""
+    on = job.get("autopilotAt")
+    return autopilot(job) and (not on or not at or str(at) >= str(on))
+
+
+RUN_FIX = ("טייס אוטומטי דלוק: {w} — בריצה שלב שהסתיים הוא של הריצה. כתוב floors/{f}/stages/{k}.status='auto_done' "
+           "(stage_run.py כותב אותו לבד כשהטייס דלוק — לא מקלידים 'ready'), והמשך את הריצה מהשלב הבא באותו תור, עד שלב ההערות")
+
+
 def _has_note(n):
     return isinstance(n, dict) and (bool(str(n.get("text") or "").strip()) or bool(n.get("images")))
 
@@ -276,6 +287,14 @@ def view(job, floors=None, stages=None):
                  fix=f"הקובץ שהלקוח העלה לא נשלח ל-Claude. אם הסשן קורא אותו בלי הלחיצה (\"בדוק מצב\", או עבודה שהתחילה בשיחה) — "
                      f"כתוב קודם {where}.sentAt=<עכשיו>, אחרת הכלי ממשיך להציג \"שלח ל-Claude\"; ואז טפל בו כמו בפקודת self_fixed")
         return r
+    for p in L:   # a corrected file Claude read during the run is the run's (Yaakov, 19.12.2026): auto_done, the run goes on
+        for k, _ in ROLES:
+            st = (stages.get(p.get("id")) or {}).get(k) or {}
+            fx = st.get("fixed") or {}
+            if st.get("status") == "self_fixed" and fx.get("sentAt") and in_run(job, fx.get("at") or fx.get("sentAt")):
+                r.update(floor=p.get("id"), stage=k, status="self_fixed", shows="", verdict="inconsistent",
+                         fix=RUN_FIX.format(w=f"הקובץ המתוקן של {k} נקרא והשלב נשאר 'self_fixed'", f=p.get("id"), k=k))
+                return r
     act = next((p for p in L if not floor_done(stages.get(p.get("id")) or {})), None)
     if L and act is None:   # every floor is drawn and approved: the main button moves on to the notes step
         if autopilot(job):
@@ -333,6 +352,8 @@ def view(job, floors=None, stages=None):
     else:
         r.update(verdict="inconsistent",
                  fix=f"הקטגוריה הנוכחית floors/{fid}/stages/{k} במצב '{s}' — ללקוח אין מה ללחוץ: שרטט וכתוב 'ready', או 'skip' לקטגוריה שהמנוע לא משרטט")
+    if s in ("ready", "clarify") and in_run(job, st.get("doneAt")):   # written during the run: the page shows it, but the run stood (1.2.3)
+        r.update(verdict="inconsistent", fix=RUN_FIX.format(w=f"השלב נכתב '{s}' בזמן הריצה", f=fid, k=k))
     return r
 
 

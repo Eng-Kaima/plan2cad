@@ -735,7 +735,7 @@ const scenarios = {
     check("a DXF never loads the DWG library", !(await p.evaluate(() => window.__fake.dwgLoads)));
     const g = await open(b, {docs: kept()}); s = await pick(g, dwg(good), "work_1_v4.dwg"); const gw = await stage(g), gt = await g.evaluate(() => window.__fake.texts.asset1 || "");
     check("a DWG: converted, the DXF uploaded, the stage closed with it as from a DWG", Buffer.from(gt, "base64").equals(good) && !s.fix && gw.status === "self_fixed" && gw.fixed.assetId === "asset1"
-      && gw.fixed.name === "work_1_v4.dxf" && gw.fixed.from === "dwg" && gw.fixed.size === good.length && gw.fixed.enc === "base64" && /: stage:window:self_fixed \[p1\] /.test((await sent(g))[0] || "")
+      && gw.fixed.name === "work_1_v4.dwg" && gw.fixed.from === "dwg" && gw.fixed.size === good.length && gw.fixed.enc === "base64" && /: stage:window:self_fixed \[p1\] /.test((await sent(g))[0] || "")
       && (await g.evaluate(() => window.__fake.dwgLoads)) === 1, {fix: s.fix, fixed: gw.fixed});
     const gv = await open(b, {docs: kept()}); s = await pick(gv, dwg(dxf("20261209-1200", "work_1", 3)), "old.dwg");
     check("a DWG of an older version: the same check as a DXF, nothing uploaded", s.fix === "זה קובץ של גרסה 3. הגרסה האחרונה היא 4: הורד אותה מהכלי וערוך אותה." && (await gv.evaluate(() => window.__fake.uploads)) === 0, s.fix);
@@ -759,7 +759,7 @@ const scenarios = {
       && !!fl.outline.fixed.sentAt, {st: fl.outline.status, fixed: fl.outline.fixed, so});
     const od = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "updated"}, edit: {key: "outline", v: 1, at: ago(30)}})})});
     await pick(od, Buffer.concat([Buffer.from("AC1032"), dxf("20261209-1200", "work", 1)]), "work_v1.dwg"); fl = await floor(od);
-    check("stage 0: a DWG is read the same way", fl.outline.status === "self_fixed" && fl.outline.fixed.from === "dwg" && fl.outline.fixed.name === "work_v1.dxf" && /: outline:self_fixed \[p1\] /.test((await sent(od))[0] || ""), fl.outline);
+    check("stage 0: a DWG is read the same way", fl.outline.status === "self_fixed" && fl.outline.fixed.from === "dwg" && fl.outline.fixed.name === "work_v1.dwg" && /: outline:self_fixed \[p1\] /.test((await sent(od))[0] || ""), fl.outline);
     const ho = await open(b, {docs: docs({...DRAW(), files: {work: [{...W(1), title: "work_v1.dxf"}]}}, {p1: FLOOR({outline: {...OUTLINE, status: "self_fixed", fixed: {...FX, v: 1}}})})});
     await settle(ho); s = await ui(ho); check("stage 0: an uploaded file that was not sent waits the same way", s.retry === LINE && s.act === "הקובץ הועלה" && !s.stuck && !s.moving && !/working/.test(s.stage0), s);
     await ho.click("#retry [data-retry]"); await settle(ho); s = await ui(ho); const ofl = await floor(ho), osent = await sent(ho);
@@ -878,7 +878,7 @@ const scenarios = {
     await p.click("#cfSw"); await p.clock.runFor(200); s = await ui(p); let job = await at("plan2cad/job", p);
     check("switched off: written, no wake", job.autopilot === false && s.sw === "off|עוצר אחרי כל שלב לאישורך או הערותיך" && (await sent(p)).length === 0, {sw: s.sw, job: job.autopilot});
     await p.click("#cfSw"); await p.clock.runFor(200); await p.click("#cfApprove"); await p.clock.runFor(400); job = await at("plan2cad/job", p); const w = await sent(p);
-    check("on again, then \"מאשר\": the usual wake, the switch written with the plans", job.autopilot === true && job.step === "draw" && w.length === 1 && /: plans:confirmed \[p1\] /.test(w[0]), {w, job: job.autopilot});
+    check("on again, then \"מאשר\": the usual wake, the switch written with the plans", !!job.autopilotAt && job.autopilot === true && job.step === "draw" && w.length === 1 && /: plans:confirmed \[p1\] /.test(w[0]), {w, job: job.autopilot});
     s = await ui(p); check("then all is locked", s.screen === "draw" && s.sw.startsWith("on:x|") && !s.mainOn && s.main === "מאשר|בסוף, בשלב ההערות", s);
     const q = await open(b, {docs: docs({...auto(UP3), sheet: {...SHEET1, items: SHEET1.items.map(i => ({...i, unreadable: true}))}})});
     check("no plan to draw: the switch does not move", (await ui(q)).sw.startsWith("on:x|"), (await ui(q)).sw); return s;
@@ -902,6 +902,7 @@ const scenarios = {
     check("off and open while the stage waits", s.sw === "off|עוצר אחרי כל שלב לאישורך או הערותיך" && s.approve, s);
     await p.click("#sw"); await p.clock.runFor(300); s = await ui(p); let w = await sent(p); const job = await at("plan2cad/job", p);
     check("on: written, no wake, the stage still waits", job.autopilot === true && w.length === 0 && s.act === "מחכה לאישורך" && s.approve && s.sw.startsWith("on|"), {w, a: job.autopilot, s});
+    check("on: the time it went on is written (autopilotAt) — a stage that waited before it is the client's", !!job.autopilotAt && !isNaN(Date.parse(job.autopilotAt)), job.autopilotAt);
     await p.click("#oApprove"); await p.clock.runFor(300); s = await ui(p); w = await sent(p);
     check("\"מאשר\": the usual approval wakes Claude, who goes on with the run", w.length === 1 && /: stage:window:approved \[p1\] /.test(w[0]) && s.act === "משרטט" && !s.mainOn && s.sw.startsWith("on:x|"), {w, s});
     // the next stages are drawn already (one read covers them): the switch on → they are the run's, and Claude is woken all the same
@@ -948,6 +949,11 @@ const scenarios = {
     check("back on the stage: its note in the box", s.cmText === "החלון בחדר השינה ברוחב 120, לא 150" && s.cm && s.saved, s);
     await p.click("#nFix"); await p.clock.runFor(400); s = await ui(p); w = await at("plan2cad/job/floors/p1/stages/window", p); let ws = await sent(p); await shot(p, "54-notes-fixing");
     check("fix one stage: the wake names it", ws.length === 1 && /: notes:fix:window \[p1\] /.test(ws[0]) && w.status === "fixing" && !!w.eta?.startedAt, {ws, w});
+    check("fix one stage: the note is kept in the stage's history (1.2.3: the sanitary note was found only in the command)",
+      (w.history || []).some(h => h.action === "note" && h.text === "החלון בחדר השינה ברוחב 120, לא 150" && !!h.at), w.history);
+    await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {clientNote: null});   // Claude clears the note after the fix ...
+    w = await at("plan2cad/job/floors/p1/stages/window", p);
+    check("... and the history still holds it", (w.history || []).some(h => h.action === "note" && h.text === "החלון בחדר השינה ברוחב 120, לא 150"), w.history);
     check("fixing: same screen, locked, spinner on the stage", s.act === "מתקן" && s.meta === "חלונות" && s.moving && s.cmOff && s.nfix.join() === "false,false" && !s.btns[2] && s.cls["חלונות"] === "fixing" && s.tabs[0] === "קומת קרקע/מתקן on", s);
     await fake(p, "merge", "cmds/" + Object.keys(await p.evaluate(() => Object.fromEntries(window.__fake.list("cmds").map(c => [c.id, 1]))))[0], {local: {status: "working"}});
     await fake(p, "merge", "plan2cad/job/floors/p1/stages/window", {status: "auto_done", fixedAt: new Date(T0 + 60000).toISOString(), clientNote: null, eta: null});

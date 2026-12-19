@@ -17,7 +17,8 @@ The status of the category is written HERE and never typed by hand:
   --chat-summary=TEXT  what was agreed in the chat, one line; with a normal run the stage is "ready" and the tool shows "סוכם בשיחה: …"
   --assume             (autopilot, with --clarify) the question is not asked: the most likely reading is drawn (the reading JSON
                        holds it), the status is "ready", and the note opens with "הנחה: <TEXT>"; also in "assumptions" of the result
-  --auto               (autopilot on, job.autopilot) the run is the autopilot's: every stage it writes is "auto_done", never
+  --auto               (autopilot on, job.autopilot — read by the script itself from the newest J/db/<cmd>/plan2cad/job.json,
+                       so it is on without the option too) the run is the autopilot's: every stage it writes is "auto_done", never
                        "ready" — nothing waits for the client, the stage is reviewed in the notes step. A --clarify is not asked:
                        it is taken as --assume. Also after an answer in the note box and after a fix by a client's note. A note
                        ("לבדיקה: …") does not stop the run either: it stays on the stage for the notes step.
@@ -229,9 +230,24 @@ def notes_for(cat, warns, issues):
     return {k: short_note(list(dict.fromkeys(v))) for k, v in by.items()}
 
 
+def store_autopilot(floor_dir):
+    """job.autopilot from the newest re-read of the store (J/db/<cmd>/plan2cad/job.json, J = the floor folder's parent), or None
+    when there is none. 1.2.3: the session forgot --auto and the run stood — the script no longer depends on being told."""
+    J = os.path.dirname(os.path.abspath(floor_dir))
+    snaps = glob.glob(os.path.join(J, "db", "*", "plan2cad", "job.json"))
+    for f in sorted(snaps, key=os.path.getmtime, reverse=True):
+        try:
+            return json.load(open(f, encoding="utf-8")).get("autopilot") is not False
+        except (ValueError, OSError):
+            continue
+    return None
+
+
 def main(argv):
     job, cat, cmd_id = argv[:3]
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv[3:] if a.startswith("--")}
+    if not opt.get("auto") and store_autopilot(job):   # the switch is on in the store: the run is the autopilot's
+        opt["auto"] = True
     s = lambda k: opt[k] if isinstance(opt.get(k), str) and opt[k].strip() else None  # an option given without "=value" carries nothing
     if opt.get("chat-begin"):
         if not s("chat-summary"):
@@ -260,7 +276,8 @@ def main(argv):
             warns = warns + ["דלת: " + NO_DOOR]   # a house with no exterior door: more likely a door that was not read
         notes = notes_for(cat, warns, m["issues"])
         done = "auto_done" if opt.get("auto") or opt.get("from-note") else "ready"   # the autopilot's run / the notes step: nothing waits
-        st = {"status": done, "note": notes[cat], "chat": None}
+        at = _now()   # doneAt: when the script wrote the status — tool_state tells a stage of the run from one drawn before the switch
+        st = {"status": done, "note": notes[cat], "chat": None, "doneAt": at}
         if s("clarify") and (opt.get("assume") or opt.get("auto")):   # autopilot: the most likely reading is drawn and said, nothing waits
             st["note"] = short_note([f"הנחה: {s('clarify')}"] + ([notes[cat]] if notes[cat] else []))
             res["assumptions"] = [s("clarify")]
@@ -278,14 +295,14 @@ def main(argv):
         # furniture, kitchen): all of them are drawn now, so the page approves them without waking Claude
         for k, rd in READ.items():
             if k != cat and rd == READ.get(cat):
-                res["stages"][k] = {"status": done, "note": notes.get(k, "")}
+                res["stages"][k] = {"status": done, "note": notes.get(k, ""), "doneAt": at}
         if cat in NO_READ and not opt.get("from-note") and not s("chat-summary"):
             # the categories with no reading are drawn now too: their status comes from here, never typed — only the ones
             # after this category in the tool's order that are not approved (a fix of one of them leaves the others alone)
             appr = set(k.strip() for k in s("approved").split(",")) if s("approved") else set()
             for k in NO_READ[NO_READ.index(cat) + 1:]:
                 if k not in appr and k not in res["stages"]:
-                    res["stages"][k] = {"status": done, "note": ""}
+                    res["stages"][k] = {"status": done, "note": "", "doneAt": at}
         # an approved category this run changed: said in its note, its status is the client's (no "status" here)
         res["touched"] = T
         for k, line in T.items():

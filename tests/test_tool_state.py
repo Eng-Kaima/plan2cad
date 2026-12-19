@@ -71,10 +71,50 @@ def test_autopilot_working_is_busy():
     assert code == 1 and r["verdict"] == "busy" and r["shows"] == "משרטט" and r["stage"] == "window"
 
 
+ON = "2026-12-18T18:02:34Z"                                         # job.autopilotAt: when the switch went on (1.2.4)
+
+
 def test_autopilot_ready_stage_waits_for_the_client():
-    # 1.2.2: "ready" always waits for the client — in a run Claude writes "auto_done"; the switch alone moves nothing
-    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "ready"})})
+    # a stage drawn BEFORE the switch went on waits for the client — the switch alone moves nothing (1.2.2)
+    code, r = run3({**DRAW, "autopilotAt": ON}, {"p1": FINAL}, {"p1": auto(3, window={"status": "ready", "doneAt": "2026-12-18T17:59:00Z"})})
     assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"] and r["shows"] == "מחכה לאישורך" and not r["fix"]
+
+
+def test_autopilot_ok_comment_left_ready_is_inconsistent():
+    """1.2.3 acceptance (failure 1): the switch on at 18:02:34, the note "בסדר" on door_int at 18:02:51; the session wrote
+    "ready" + "לאישור: לחץ מאשר" by hand and the run stood 14 minutes. A stage done during the run is the run's: auto_done."""
+    st = {"status": "ready", "note": "ההערה \"בסדר\" התקבלה — לא התבקש שינוי. לאישור: לחץ \"מאשר\"",
+          "history": [{"at": "2026-12-18T18:02:51Z", "action": "comments", "text": "בסדר"}]}
+    code, r = run3({**DRAW, "autopilot": True, "autopilotAt": ON}, {"p1": FINAL},
+                   {"p1": auto(7, door_int=st)})
+    assert code == 1 and r["verdict"] == "inconsistent" and r["stage"] == "door_int" and "auto_done" in r["fix"]
+    code, r = run3({**DRAW, "autopilot": True}, {"p1": FINAL}, {"p1": auto(7, door_int=st)})   # no autopilotAt (on from the start)
+    assert code == 1 and r["verdict"] == "inconsistent"
+
+
+def test_autopilot_review_note_left_ready_is_inconsistent():
+    """1.2.3 acceptance (failure 2): stairs written "ready" with a note to check, during the run — the run stood"""
+    st = {"status": "ready", "note": "מדרגות: מספר השלחים נספר מהתמונה (לא כתוב)", "doneAt": "2026-12-18T18:20:58Z"}
+    code, r = run3({**DRAW, "autopilot": True, "autopilotAt": ON}, {"p1": FINAL},
+                   {"p1": auto(8, stairs=st)})
+    assert code == 1 and r["verdict"] == "inconsistent" and r["stage"] == "stairs" and "auto_done" in r["fix"]
+
+
+def test_autopilot_read_upload_left_self_fixed_is_inconsistent():
+    """1.2.3 acceptance (failure 4): wall_int stayed self_fixed after Claude read the DWG. Yaakov (19.12): a corrected file
+    read during the run -> auto_done (reviewed in the notes step), and the run goes on"""
+    fx = {"assetId": "a9", "name": "work_1_v5.dwg", "from": "dwg", "at": "2026-12-18T17:50:05Z", "sentAt": "2026-12-18T17:50:05Z"}
+    code, r = run3({**DRAW, "autopilot": True, "autopilotAt": "2026-12-18T17:40:00Z"}, {"p1": FINAL},
+                   {"p1": auto(6, wall_int={"status": "self_fixed", "fixed": fx}, door_int={"status": "working"})})
+    assert code == 1 and r["verdict"] == "inconsistent" and r["stage"] == "wall_int" and "auto_done" in r["fix"]
+    # the switch off: the client's own file is their approval
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": FINAL},
+                   {"p1": auto(6, wall_int={"status": "self_fixed", "fixed": fx}, door_int={"status": "ready", "doneAt": "x"})})
+    assert r["verdict"] == "waiting_approval" and r["stage"] == "door_int"
+    # uploaded before the switch went on: the client's
+    code, r = run3({**DRAW, "autopilot": True, "autopilotAt": "2026-12-18T18:00:00Z"}, {"p1": FINAL},
+                   {"p1": auto(6, wall_int={"status": "self_fixed", "fixed": fx}, door_int={"status": "working"})})
+    assert r["verdict"] == "busy" and r["stage"] == "door_int"
 
 
 def test_autopilot_after_the_approval_claude_goes_on():
@@ -85,8 +125,12 @@ def test_autopilot_after_the_approval_claude_goes_on():
 
 
 def test_autopilot_clarify_waits_for_the_client():
-    code, r = run3(DRAW, {"p1": FINAL}, {"p1": auto(3, window={"status": "clarify", "chat": {"status": "asked", "text": "?"}})})
+    # asked before the switch went on: waits; asked during the run: a question never stops the run (taken as an assumption)
+    st = {"status": "clarify", "chat": {"status": "asked", "text": "?"}}
+    code, r = run3({**DRAW, "autopilotAt": ON}, {"p1": FINAL}, {"p1": auto(3, window={**st, "doneAt": "2026-12-18T17:00:00Z"})})
     assert code == 0 and r["verdict"] == "waiting_client" and r["shows"] == "מחכה לך בשיחה" and not r["approve_open"]
+    code, r = run3({**DRAW, "autopilotAt": ON}, {"p1": FINAL}, {"p1": auto(3, window={**st, "doneAt": "2026-12-18T18:10:00Z"})})
+    assert code == 1 and r["verdict"] == "inconsistent" and "auto_done" in r["fix"] and r["shows"] == "מחכה לך בשיחה"
 
 
 def test_answer_from_the_note_box_is_claudes():

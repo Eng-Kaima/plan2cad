@@ -1393,6 +1393,30 @@ def test_fonts_on_any_computer():
     assert fonts.visual("abc") == "abc" and fonts.text_args("12")[1] == {}
 
 
+def test_autopilot_comes_from_the_store():
+    """1.2.3 acceptance (failures 1, 2): the session did not pass --auto (a "בסדר" note, a stage with a note to check) and the
+    run stood. The script reads job.autopilot itself from the newest re-read of the store (J/db/<cmd>/plan2cad/job.json),
+    so --auto cannot be forgotten; every status it writes carries doneAt (tool_state tells a stage of the run from one before)"""
+    import json, shutil, tempfile, time, stage_run
+    R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
+    J = tempfile.mkdtemp(); F = os.path.join(J, "p1"); os.makedirs(F); shutil.copy(os.path.join(R_, "rooms.json"), F)
+    def snap(cmd, job):
+        p = os.path.join(J, "db", cmd, "plan2cad"); os.makedirs(p, exist_ok=True)
+        json.dump(job, open(os.path.join(p, "job.json"), "w", encoding="utf-8")); time.sleep(0.05)
+    S = stage_run.main([F, "wall_ext", "b0", "--job-id=t"])["stages"]          # no re-read yet: the switch is unknown -> "ready"
+    assert S["wall_ext"]["status"] == "ready" and S["wall_ext"]["doneAt"]
+    snap("c1", {"step": "draw", "autopilot": False})
+    assert stage_run.main([F, "wall_ext", "b1", "--job-id=t"])["stages"]["wall_ext"]["status"] == "ready"
+    snap("c2", {"step": "draw"})                                                # on when missing
+    S = stage_run.main([F, "wall_ext", "b2", "--job-id=t"])["stages"]
+    assert all(v["status"] == "auto_done" and v["doneAt"] for v in S.values()), S
+    S = stage_run.main([F, "wall_ext", "b3", "--job-id=t", "--clarify=כמה שלחים?"])["stages"]   # a question is an assumption
+    assert S["wall_ext"]["status"] == "auto_done" and S["wall_ext"]["note"].startswith("הנחה:")
+    snap("c3", {"step": "draw", "autopilot": False})                            # the client turned it off: the newest re-read wins
+    assert stage_run.main([F, "wall_ext", "b4", "--job-id=t"])["stages"]["wall_ext"]["status"] == "ready"
+    assert stage_run.main([F, "wall_ext", "b5", "--job-id=t", "--auto"])["stages"]["wall_ext"]["status"] == "auto_done"
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
@@ -1403,6 +1427,6 @@ if __name__ == "__main__":
               test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
               test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
               test_fix_by_note_reports_the_result, test_autopilot_run_never_waits,
-              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer]:
+              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store]:
         t()
         print("ok", t.__name__)
