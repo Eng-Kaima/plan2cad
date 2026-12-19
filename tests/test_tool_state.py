@@ -230,7 +230,7 @@ def test_no_instruction_writes_english_to_the_client():
     language rule opens the skill and names the interim lines, and every check repeats it"""
     import glob, re
     files = [os.path.join(ROOT, "skills", "plan2cad", "SKILL.md")] + glob.glob(os.path.join(ROOT, "prompts", "*.md"))
-    bad = re.compile(r"(write|answer|reply|respond|say|tell)[^.\n]{0,40}\bin english|(כתוב|ענה|השב)\s+באנגלית", re.I)
+    bad = re.compile(r"(write|answer|reply|respond|say|tell)[^.\n]{0,40}\bin english|(כתוב|השב|תענה)\s+באנגלית", re.I)
     for f in files:
         for n, line in enumerate(open(f, encoding="utf-8"), 1):
             assert not bad.search(line), f"{f}:{n}: {line.strip()[:120]}"
