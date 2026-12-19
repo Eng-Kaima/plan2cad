@@ -225,6 +225,22 @@ def test_stage0_question_is_a_clarification():
 
 
 
+def test_no_instruction_writes_english_to_the_client():
+    """1.2.3 acceptance (failure 3): interim chat lines in English. No text the session follows tells it to write English, the
+    language rule opens the skill and names the interim lines, and every check repeats it"""
+    import glob, re
+    files = [os.path.join(ROOT, "skills", "plan2cad", "SKILL.md")] + glob.glob(os.path.join(ROOT, "prompts", "*.md"))
+    bad = re.compile(r"(write|answer|reply|respond|say|tell)[^.\n]{0,40}\bin english|(כתוב|ענה|השב)\s+באנגלית", re.I)
+    for f in files:
+        for n, line in enumerate(open(f, encoding="utf-8"), 1):
+            assert not bad.search(line), f"{f}:{n}: {line.strip()[:120]}"
+    body = open(files[0], encoding="utf-8").read().split("---", 2)[2].strip().splitlines()
+    first = next(l for l in body if l.strip() and not l.startswith("#"))
+    assert first.startswith("**Language") and "between tool calls" in first and "Hebrew" in first, first
+    code, r = run(JOB)
+    assert "ביניים" in r["say"] and "עברית" in r["say"]
+
+
 if __name__ == "__main__":
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0
