@@ -6,11 +6,12 @@
 //   --observe  print what the page shows, check nothing (to see how an older version behaves in the same states)
 // Every state that the store can be in is also given to engine/tool_state.py: the page and the script must agree on
 // whether "מאשר" is open and on the text the client sees.
-const {chromium} = require("playwright");
+let {chromium} = (() => { try { return require("playwright"); } catch(e) { return require("playwright-core"); } })();   // PW_CHROME=<path> → a Chrome already on the computer
 const path = require("path"), fs = require("fs"), os = require("os"), cp = require("child_process");
 
 const arg = k => { const a = process.argv.find(x => x.startsWith("--" + k)); return a ? (a.includes("=") ? a.split("=").slice(1).join("=") : true) : null; };
 const ROOT = path.resolve(__dirname, "..", ".."), PAGE = path.resolve(arg("page") || path.join(ROOT, "ui", "plan2cad.html"));
+const PY = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 const FAKE = path.join(__dirname, "fake_claude.js"), SHOTS = arg("shots"), ONLY = arg("only"), OBSERVE = !!arg("observe"), WIDTH = +arg("width") || 1280;
 const T0 = Date.UTC(2026, 11, 9, 12, 0, 0), ago = s => new Date(T0 - s * 1000).toISOString(), id = s => String(T0 - s * 1000);
 
@@ -746,7 +747,7 @@ const scenarios = {
     }
     // the line the engine writes (store/stamp.py) is the line the page reads: a file stamped by the engine itself, for a job whose id is not ASCII
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-stamp-")), real = path.join(tmp, "work.dxf"), jid = "עבודה-1";
-    const py = cp.spawnSync("python3", ["-c", "import sys, ezdxf; sys.path.insert(0, sys.argv[1]); from store import stamp; d = ezdxf.new('R2000'); d.modelspace().add_line((0, 0), (1, 0)); d.saveas(sys.argv[2]); stamp.stamp_dxf(sys.argv[2], sys.argv[3], 'work_1', 4)", ROOT, real, jid], {encoding: "utf8"});
+    const py = cp.spawnSync(PY, ["-c", "import sys, ezdxf; sys.path.insert(0, sys.argv[1]); from store import stamp; d = ezdxf.new('R2000'); d.modelspace().add_line((0, 0), (1, 0)); d.saveas(sys.argv[2]); stamp.stamp_dxf(sys.argv[2], sys.argv[3], 'work_1', 4)", ROOT, real, jid], {encoding: "utf8"});
     const e = await open(b, {docs: docs({...DRAW(SHEET3), id: jid, files: {work_1: [W(4)]}}, {p1: {...FINAL, edit: {key: "window", v: 4, at: ago(30)}}}, {p1: WIN})});
     s = await pick(e, fs.readFileSync(real));
     check("a file stamped by the engine is taken by the page", py.status === 0 && !s.fix && (await stage(e)).status === "self_fixed", {py: py.stderr.slice(-300), fix: s.fix});
@@ -1113,7 +1114,7 @@ async function crossCheck(b) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-"));
   for (const [name, job, floors, stages, cmds] of STATES) {
     const f = path.join(tmp, "s.json"); fs.writeFileSync(f, JSON.stringify({job, floors, stages}));
-    const r = cp.spawnSync("python3", [path.join(ROOT, "engine", "tool_state.py"), f, "--json"], {encoding: "utf8"});
+    const r = cp.spawnSync(PY, [path.join(ROOT, "engine", "tool_state.py"), f, "--json"], {encoding: "utf8"});
     let t; try { t = JSON.parse(r.stdout); } catch (e) { check("tool_state runs: " + name, false, r.stderr || r.stdout); continue; }
     const p = await open(b, {docs: docs(job, floors, stages, cmds)}), s = await ui(p); opened.length = 0; await p.context().close();
     check("approve — " + name, s.approve === t.approve_open, {page: s.approve, script: t});
@@ -1125,7 +1126,7 @@ async function crossCheck(b) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.PW_CHROME ? {executablePath: process.env.PW_CHROME} : {});
   for (const [name, fn] of Object.entries(scenarios)) {
     if (ONLY && name !== ONLY) continue;
     const before = failed; let s;

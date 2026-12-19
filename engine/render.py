@@ -117,13 +117,13 @@ def render(path, out, current, W=2200, pad=80, layers=None):
             if len(pts) > 1:
                 d.line(S(pts), fill=HI if hi else (90, 90, 90), width=2)
     # dimensions: draw their rendered geometry (lines, ticks, text)
-    from PIL import ImageFont
+    import fonts
     def draw_text(txt, x, y, h, rot, col):
         px = max(8, int(h * sc * 1.25))
-        f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", px, layout_engine=ImageFont.Layout.RAQM)
-        w = int(d.textlength(txt, font=f, direction="rtl" if any("\u0590" <= ch <= "\u05ff" for ch in txt) else None)) + 8
+        f = fonts.font(px); tx, kw = fonts.text_args(txt)
+        w = int(d.textlength(tx, font=f, **kw)) + 8
         tile = Image.new("RGBA", (w, px + 8), (0, 0, 0, 0)); td = ImageDraw.Draw(tile)
-        td.text((4, 2), txt, font=f, fill=col, direction="rtl" if any("\u0590" <= ch <= "\u05ff" for ch in txt) else None)
+        td.text((4, 2), tx, font=f, fill=col, **kw)
         tile = tile.rotate(rot, expand=True, resample=Image.BICUBIC)
         X, Y = S([(x, y)])[0]
         im.paste(tile, (int(X - tile.width / 2), int(Y - tile.height / 2)), tile)

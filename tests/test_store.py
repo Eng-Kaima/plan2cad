@@ -60,7 +60,7 @@ def test_every_uploaded_dxf_says_who_it_is():
     gdrive.create_file_args(p, store.plan_put(job, "work_2"))                    # the next version: the same line, replaced
     raw = open(p, "rb").read()
     assert stamp.read_stamp(raw)["v"] == 2 and raw.count(b"plan2cad|") == 1
-    assert stamp.read_stamp(raw.replace(b"\n", b"\r\n")) == {"job": job["id"], "kind": "work_2", "v": 2}   # as AutoCAD writes lines
+    assert stamp.read_stamp(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")) == {"job": job["id"], "kind": "work_2", "v": 2}   # as AutoCAD writes lines
     assert stamp.read_stamp(b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n") is None
 
 

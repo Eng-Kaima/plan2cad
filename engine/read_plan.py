@@ -39,10 +39,8 @@ GRID_FONT = None
 
 
 def _font(size):
-    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf"):
-        if os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return ImageFont.load_default()
+    import fonts
+    return fonts.font(size)
 
 
 def prep(image, job, rot=0, max_side=2400):

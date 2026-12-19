@@ -1,6 +1,7 @@
 """Straightened image of one module: source resampled into module coords (1 px = k cm), cm grid, approved geometry on top.
 usage: python straighten.py <inst M|L|R> <out.png> [x0 x1 y0 y1] [px_per_cm]"""
 import json, sys
+import fonts
 import numpy as np
 import ezdxf
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -21,7 +22,7 @@ def straighten(iid, out, x0=-880, x1=880, y0=-80, y1=1560, k=1.0, base="."):
     x0i, y0i = np.floor(xi).astype(int), np.floor(yi).astype(int); fx, fy = xi - x0i, yi - y0i
     v = (src[y0i, x0i] * (1 - fx) * (1 - fy) + src[y0i, x0i + 1] * fx * (1 - fy) + src[y0i + 1, x0i] * (1 - fx) * fy + src[y0i + 1, x0i + 1] * fx * fy)
     im = ImageOps.autocontrast(Image.fromarray(v.astype("uint8")), cutoff=1).convert("RGB")
-    d = ImageDraw.Draw(im); f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", int(14 * max(k, 1)))
+    d = ImageDraw.Draw(im); f = fonts.font(int(14 * max(k, 1)))
     S = lambda x, y: ((x - x0) * k, (y1 - y) * k)
     for gx in range(int(np.ceil(x0 / 50) * 50), int(x1), 50):
         c = (255, 120, 120) if gx % 100 == 0 else (255, 200, 200)

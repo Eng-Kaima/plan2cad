@@ -1,5 +1,6 @@
 """Stage 3 / exterior walls. usage: python walls_stage.py <approved_outline.json> <report.json> <source.jpg> <out_dir>"""
 import json, sys
+import fonts
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -35,7 +36,7 @@ def run(outline, report, src, od):
 
 
 def preview(V, inner, th, img, Hinv, src, od):
-    f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
+    f = fonts.font(22)
     # (a) clean drawing
     W = 1800; pad = 90
     allp = np.vstack([V, inner]); mn, mx = allp.min(0), allp.max(0)

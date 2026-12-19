@@ -1,5 +1,6 @@
 """Stage 3 / floor slab + balconies (A-FLOR-OTLN). usage: python slabs_stage.py <outline.json> <report.json> <source.jpg> <stage3_dir>"""
 import json, sys
+import fonts
 from pathlib import Path
 import numpy as np
 import ezdxf
@@ -63,7 +64,7 @@ def run(outline, report, src, od):
 
 
 def preview(V, inner, bs, Hinv, src, od):
-    f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
+    f = fonts.font(20)
     allp = np.vstack([V] + [np.array(b["poly"]) for b in bs]); mn, mx = allp.min(0), allp.max(0)
     W, pad = 1800, 70; sc = (W - 2 * pad) / (mx - mn)[0]; Hh = int((mx - mn)[1] * sc + 2 * pad)
     S = lambda p: (pad + (p[0] - mn[0]) * sc, pad + (mx[1] - p[1]) * sc)
