@@ -146,17 +146,20 @@ def test_autopilot_off_ready_waits_for_approval():
 
 
 def test_autopilot_outline_ready_waits_for_the_client():
-    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": {"status": "updated", "vertices": FINAL["outline"]["vertices"]}}}, {})
+    o = {"status": "updated", "vertices": FINAL["outline"]["vertices"], "doneAt": "2026-12-18T17:00:00Z"}   # before the switch went on
+    code, r = run3({**DRAW, "autopilotAt": ON}, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
     assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"] and r["shows"] == "מחכה לאישורך"
+    code, r = run3({**DRAW, "autopilotAt": ON}, {"p1": {"n": 1, "step": "trace", "outline": {**o, "doneAt": "2026-12-18T18:30:00Z"}}}, {})
+    assert code == 1 and r["verdict"] == "inconsistent" and "--assume --approve" in r["fix"]   # written during the run
 
 
 def test_outline_chat_fix_and_back():
     # the client wrote in the chat on stage 0 by their own choice: outline_stage.py chat-begin, then write --chat-summary
     o = {"vertices": FINAL["outline"]["vertices"], "status": "comments", "feedback": {"text": "x"}, "chat": {"status": "fixing", "summary": "x"}}
-    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
     assert code == 1 and r["verdict"] == "busy" and r["shows"] == "מתקן לפי מה שסוכם בשיחה…"
     o = {**o, "status": "updated", "chat": {"status": "summarized", "summary": "x"}}
-    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
     assert code == 0 and r["verdict"] == "waiting_approval" and r["approve_open"]
 
 
@@ -212,11 +215,13 @@ def test_stage0_question_is_a_clarification():
     """a question of stage 0 waits in the chat or in the note box, like a category's clarify; the fix names --answer"""
     o = {"status": "updated", "vertices": FINAL["outline"]["vertices"],
          "questions": [{"key": "VR:2", "text": "שרשרת VR לא נסגרת", "options": [{"v": "VR:2=255", "label": "255"}]}]}
-    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": {"n": 1, "step": "trace", "outline": o}}, {})
     assert code == 0 and r["verdict"] == "waiting_client" and r["shows"] == "מחכה לך בשיחה" and not r["approve_open"]
     assert "--answer=VR:2=" in r["fix"] and r["question"] == "שרשרת VR לא נסגרת"
-    code, r = run3(DRAW, {"p1": {"n": 1, "step": "trace", "outline": {**o, "answers": {"VR:2": "VR:2=255"}}}}, {})
+    code, r = run3({**DRAW, "autopilot": False}, {"p1": {"n": 1, "step": "trace", "outline": {**o, "answers": {"VR:2": "VR:2=255"}}}}, {})
     assert r["approve_open"] and r["verdict"] == "waiting_approval"
+    code, r = run3({**DRAW, "autopilotAt": ON}, {"p1": {"n": 1, "step": "trace", "outline": {**o, "doneAt": "2026-12-18T18:30:00Z"}}}, {})
+    assert r["verdict"] == "inconsistent" and r["shows"] == "מחכה לך בשיחה"   # the switch on: a question of the run is an assumption
 
 
 

@@ -41,6 +41,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import read_plan as rp  # noqa: E402
+import tool_state  # noqa: E402
 
 # category (ui key) -> reading step of read_plan
 READ = {"window": "openings", "door_ext": "openings", "wall_int": "partitions", "door_int": "doors-int",
@@ -230,23 +231,10 @@ def notes_for(cat, warns, issues):
     return {k: short_note(list(dict.fromkeys(v))) for k, v in by.items()}
 
 
-def store_autopilot(floor_dir):
-    """job.autopilot from the newest re-read of the store (J/db/<cmd>/plan2cad/job.json, J = the floor folder's parent), or None
-    when there is none. 1.2.3: the session forgot --auto and the run stood — the script no longer depends on being told."""
-    J = os.path.dirname(os.path.abspath(floor_dir))
-    snaps = glob.glob(os.path.join(J, "db", "*", "plan2cad", "job.json"))
-    for f in sorted(snaps, key=os.path.getmtime, reverse=True):
-        try:
-            return json.load(open(f, encoding="utf-8")).get("autopilot") is not False
-        except (ValueError, OSError):
-            continue
-    return None
-
-
 def main(argv):
     job, cat, cmd_id = argv[:3]
     opt = {a[2:].split("=", 1)[0]: (a.split("=", 1)[1] if "=" in a else True) for a in argv[3:] if a.startswith("--")}
-    if not opt.get("auto") and store_autopilot(job):   # the switch is on in the store: the run is the autopilot's
+    if not opt.get("auto") and tool_state.store_autopilot(job):   # the switch is on in the store: the run is the autopilot's
         opt["auto"] = True
     s = lambda k: opt[k] if isinstance(opt.get(k), str) and opt[k].strip() else None  # an option given without "=value" carries nothing
     if opt.get("chat-begin"):

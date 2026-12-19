@@ -1417,6 +1417,28 @@ def test_autopilot_comes_from_the_store():
     assert stage_run.main([F, "wall_ext", "b5", "--job-id=t", "--auto"])["stages"]["wall_ext"]["status"] == "auto_done"
 
 
+def test_stage0_autopilot_comes_from_the_store():
+    """stage 0 the same way: with the switch on in the store, outline_stage.py write assumes the question and approves by
+    itself (no --assume --approve to forget), and the outline carries doneAt"""
+    import json, tempfile, time, outline_stage as OS, read_plan as R
+    from PIL import Image
+    J = tempfile.mkdtemp(); j = os.path.join(J, "p1"); os.makedirs(j)
+    X = {"o0": 0, "i0": 20, "a": 620, "b": 630, "i1": 1222, "o1": 1242}
+    segs = [{"from": "o0", "to": "i0", "v": 20}, {"from": "i0", "to": "a", "v": 600}, {"from": "a", "to": "b", "v": 10},
+            {"from": "b", "to": "i1", "v": 592}, {"from": "i1", "to": "o1", "v": 20}]
+    _two_rooms(j, segs, 1264, X=X); Image.new("RGB", (700, 300), "white").save(os.path.join(j, "work.jpg")); R.solve(j)
+    def go(cmd):
+        out = os.path.join(j, "out", cmd + ".json")
+        OS.main(["write", os.path.join(j, "rooms.json"), os.path.join(j, "draw"), "J", "--out=" + out])
+        return json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
+    o = go("w0")
+    assert o["status"] == "updated" and not any(q.get("assumed") for q in o.get("questions") or []) and o["doneAt"]
+    p = os.path.join(J, "db", "c1", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w"))
+    time.sleep(0.05)
+    o = go("w1")
+    assert o["status"] == "final" and any(q.get("assumed") for q in o["questions"]), o.get("status")
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
@@ -1427,6 +1449,6 @@ if __name__ == "__main__":
               test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
               test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
               test_fix_by_note_reports_the_result, test_autopilot_run_never_waits,
-              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store]:
+              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store]:
         t()
         print("ok", t.__name__)

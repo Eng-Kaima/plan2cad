@@ -220,6 +220,7 @@ def write(outline_path, od, job_id="plan2cad", prev=None, approve=False, note=No
         o, more = assume(o, outline_path, prev)
         got = {**got, **more}
     upd = update(o, prev_outline(prev), note=note, chat_summary=chat_summary)
+    upd["doneAt"] = _now()   # when the script wrote it — tool_state tells an outline of the run from one written before the switch
     if got:
         upd["answers"] = {**(upd.get("answers") or {}), **got}
     patch = job_patch(upd, approve)
@@ -276,6 +277,8 @@ def main(argv):
     if len(pos) < 3 or pos[0] not in ("write", "read"):
         print(__doc__); return 64
     if pos[0] == "write":
+        if tool_state.store_autopilot(os.path.dirname(os.path.abspath(pos[1]))):   # the switch on in the store: the run's (1.2.4)
+            opt["assume"] = opt["approve"] = True
         write(pos[1], pos[2], pos[3] if len(pos) > 3 else "plan2cad", prev=s("prev"), approve=bool(opt.get("approve")),
               note=s("note"), out=s("out"), result=s("result"), chat_summary=s("chat-summary"), assumed=bool(opt.get("assume")),
               answers=dict(a[len("--answer="):].split("=", 1) for a in argv if a.startswith("--answer=")) or None)   # a dimension answer keeps its own "="

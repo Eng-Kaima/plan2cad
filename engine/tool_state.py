@@ -203,6 +203,19 @@ def autopilot(job):
     return job.get("autopilot") is not False
 
 
+def store_autopilot(floor_dir):
+    """job.autopilot from the newest re-read of the store (J/db/<cmd>/plan2cad/job.json, J = the floor folder's parent), or None
+    when there is none. 1.2.3: the session forgot --auto and the run stood — the script no longer depends on being told."""
+    J = os.path.dirname(os.path.abspath(floor_dir))
+    snaps = glob.glob(os.path.join(J, "db", "*", "plan2cad", "job.json"))
+    for f in sorted(snaps, key=os.path.getmtime, reverse=True):
+        try:
+            return json.load(open(f, encoding="utf-8")).get("autopilot") is not False
+        except (ValueError, OSError):
+            continue
+    return None
+
+
 def in_run(job, at):
     """the switch is on and the thing written at time `at` was written during the run (job.autopilotAt: when the page turned the
     switch on; missing = on from the start). No time = written by hand, not by the script (1.2.3: "ready" typed during a run)."""
@@ -324,6 +337,9 @@ def view(job, floors=None, stages=None):
                 r.update(approve_open=True, verdict="waiting_approval")
             if o.get("status") != "updated":
                 r["fix"] = "outline.status חסר או לא מוכר — הכלי מציג \"מחכה לאישורך\"; כתוב את הקונטור מה-job_file של outline_stage.py write"
+            elif in_run(job, o.get("doneAt")):   # written during the run: a question is an assumption, the outline is approved by Claude
+                r.update(verdict="inconsistent", fix=f"טייס אוטומטי דלוק: שלב 0 של {fid} נכתב 'updated' בזמן הריצה — "
+                         "outline_stage.py write --prev=… --assume --approve (הסקריפט עושה זאת לבד כשהטייס דלוק) ושלח את ה-job_file, והמשך לשלד")
         elif st == "final":
             r.update(verdict="inconsistent", fix=f"הקונטור אושר אבל floors/{fid}.step עדיין 'trace' — כתוב step='draw' והמשך לשלד")
         elif st == "analyzing":

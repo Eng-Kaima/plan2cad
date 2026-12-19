@@ -415,6 +415,16 @@ const scenarios = {
     await p.clock.runFor(300); s = await ui(p);
     check("answered: \"סוכם בשיחה\", \"מאשר\" opens", s.note === "סוכם בשיחה: 255 לפי הלקוח" && s.approve, s); return s;
   },
+  async outline_question_with_the_switch_on(b) { // 1.2.3 acceptance, item 4 not reached (no question was made): the same question with the switch on
+    const Q = [{key: "VR:2", kind: "total", text: "שרשרת VR לא נסגרת — 235 או 255?", options: [{v: "VR:2=235", label: "235"}, {v: "VR:2=255", label: "255"}]}];
+    const p = await open(b, {docs: docs({...DRAW(), autopilot: true, autopilotAt: ago(55)}, {p1: FLOOR({outline: {...OUTLINE, status: "updated", questions: Q}})}, {})}); let s = await ui(p);
+    const label = await p.evaluate(() => document.querySelector("#oComments b").textContent), panel = await p.evaluate(() => !!document.getElementById("qBox"));
+    check("switch on: \"נדרשת הבהרה\" on the stage, \"מאשר\" closed", s.act === "מחכה לך בשיחה" && s.note === "נדרשת הבהרה: " + Q[0].text && !s.approve && s.ask, s);
+    check("switch on: the box is the answer's, no panel", label === "הבהרה כאן:" && !panel, {label, panel});
+    const a = {status: "final", questions: [{...Q[0], assumed: true}], answers: {"VR:2": "VR:2=255"}, note: ""};   // the run: the question taken as an assumption
+    await fake(p, "merge", "plan2cad/job/floors/p1", {step: "draw", outline: a}); await p.clock.runFor(300); s = await ui(p);
+    check("switch on, assumed by the run: nothing waits on stage 0", s.act !== "מחכה לך בשיחה" && !s.ask, s); return s;
+  },
   async client_prefers_the_chat(b) { // on any stage that waits: the stage stays open for approval
     const p = await open(b, {docs: docs(DRAW(), {p1: FINAL}, {p1: WIN})}); await p.click("#oChat"); let s = await ui(p);
     check("line shown, approval still open", s.chatLine && s.approve && !s.ask && (await sent(p)).length === 0, s);
