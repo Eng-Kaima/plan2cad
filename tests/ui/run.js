@@ -159,6 +159,21 @@ const scenarios = {
     check("an asset that cannot be read is said in the document, the pointer stays", g.patch.asset === "j1" && g.patchError.asset === "j1" && /404/.test(g.patchError.message) && g.outline.rev === 1, g);
     return s;
   },
+  // 1.2.4 test run: the outline sent as an asset while the tool was open stayed unwritten (2 minutes, "open the tool")
+  async patch_when_the_store_is_quiet(b) {
+    const blob = {outline: {rev: 2, status: "updated", vertices: V, note: ""}};
+    const run = async (opt, cmd) => { const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR({outline: {...OUTLINE, status: "comments"}})}, {}, cmd), blobs: {j9: blob}, ...opt});
+      await p.clock.runFor(500); await fake(p, "merge", "plan2cad/job/floors/p1", {patch: {asset: "j9"}}); await p.clock.runFor(16000);
+      return p.evaluate(() => window.__fake.read("plan2cad/job/floors/p1")); };
+    const w = {[id(60)]: {cmd: "outline:comments", floor: "p1", t0: T0 - 5000, status: "sent", local: {status: "working"}}};
+    let f = await run({cachedCol: ["plan2cad/job/floors"]}, w);
+    check("a floor that comes fromCache is read again and written", !f.patch && f.outline.rev === 2, f);
+    f = await run({mute: ["plan2cad/job/floors"]}, w);
+    check("a listener gone quiet: the page finds the update itself while a command works", !f.patch && f.outline.rev === 2, f);
+    f = await run({mute: ["plan2cad/job/floors"]}, {});
+    check("no command at work: no reads every 15 s", f.patch && f.patch.asset === "j9", f);
+    return {};
+  },
   async quiet_command(b) { // a command at work and nothing changes for 5 minutes: the session may wait for a permission in the chat
     const p = await open(b, {docs: docs(DRAW(), {p1: FLOOR()}, {}, open1)}); await p.clock.runFor(4 * 60000); let s = await ui(p);
     check("4 minutes: work, no line", s.act === "מנתח את התמונה…" && s.note === "" && !s.stuck, s);

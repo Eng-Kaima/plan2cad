@@ -34,8 +34,9 @@
   const qsnap = (col, src, fromCache) => { const ds = [...src.keys()].filter(p => parent(p) === col).sort().map(p => dsnap(p, src, fromCache));
     return {docs: ds, size: ds.length, empty: !ds.length, docChanges: () => [], metadata: {fromCache: !!fromCache, hasPendingWrites: false}}; };
   const notify = path => {
-    (docL.get(path) || []).forEach(fn => setTimeout(() => fn(dsnap(path, docs, false)), 0));
-    (colL.get(parent(path)) || []).forEach(fn => setTimeout(() => fn(qsnap(parent(path), docs, false)), 0));
+    const mute = cfg.mute || [], cached = cfg.cachedCol || [];   // a listener that goes quiet / a collection whose docs come fromCache
+    if (!mute.includes(path)) (docL.get(path) || []).forEach(fn => setTimeout(() => fn(dsnap(path, docs, false)), 0));
+    if (!mute.includes(parent(path))) (colL.get(parent(path)) || []).forEach(fn => setTimeout(() => fn(qsnap(parent(path), docs, cached.includes(parent(path)))), 0));
   };
   const sub = (map, key, fn, make) => {
     if (!map.has(key)) map.set(key, new Set());

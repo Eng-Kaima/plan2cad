@@ -1919,10 +1919,15 @@ if(!demo) (async()=>{
   const isObj=v=>v!==null && typeof v==="object" && !Array.isArray(v);
   const mergeDoc=(a,b)=>{ const o={...(isObj(a)?a:{})}; for(const k of Object.keys(b)){ const v=b[k];
     if(isObj(v) && v.__delete__===true) delete o[k]; else if(isObj(v)) o[k]=mergeDoc(o[k],v); else o[k]=v; } return o; };
+  // 1.2.4 test run: the outline sent this way while the tool was open stayed unwritten for 2 minutes (a document of a
+  // collection can come marked fromCache, and a listener can go quiet) — such a copy is read again from the store itself,
+  // and while a command is at work the page looks for a waiting update every 15 s (patchCheck below).
   async function applyPatch(ref, snap){
-    if(snap.metadata?.fromCache || !snap.exists) return;
-    const d=snap.data(), a=aid(d?.patch?.asset); if(!a || patching[a]) return;
+    if(!snap.exists) return;
+    let d=snap.data(); const a=aid(d?.patch?.asset); if(!a || patching[a]) return;
     patching[a]=true;
+    if(snap.metadata?.fromCache){ let s=null; try{ s=await ref.get(); }catch(_){}
+      if(!s || !s.exists || s.metadata?.fromCache || aid(s.data()?.patch?.asset)!==a){ patching[a]=false; return; } d=s.data(); }
     try{ const r=await fetch("/_blob/"+a); if(!r.ok) throw new Error("HTTP "+r.status);
       const p=await r.json(); if(!isObj(p)) throw new Error("not a JSON object");
       const {patch, patchError, ...base}=d; await ref.set(mergeDoc(base,p)); }
@@ -1963,6 +1968,10 @@ if(!demo) (async()=>{
     cmdDocs=q.docs.map(doc=>({id:doc.id,...doc.data()})); cmdDocs.forEach(c=>{ if(CMD_END.includes(c.local?.status) && !cmdSeen[c.id]) cmdSeen[c.id]=now; });
     if(live && visStep()!=="layers") render();
   }, ()=>{ cmdsKnown=true; });
+  const patchCheck=async()=>{ if(document.visibilityState==="hidden" || !cmdDocs.some(c=>!CMD_END.includes(c.local?.status))) return;
+    for(const ref of [jobRef(), ...floorList().map(f=>floorRef(f.id))]){
+      try{ const s=await ref.get(); if(s.exists && !s.metadata?.fromCache) await applyPatch(ref, s); }catch(_){} } };
+  setInterval(patchCheck, 15000);
 })();
 // ---- 1.2.4: test mode (job.test, SKILL.md "מצב בדיקה"): the tool says what to press next, read from the screen itself, and
 // marks the button. The readings are canned (engine/testmode.py), so every stage takes seconds; the wakes, the store and the

@@ -210,9 +210,11 @@ def store_autopilot(floor_dir):
     snaps = glob.glob(os.path.join(J, "db", "*", "plan2cad", "job.json"))
     for f in sorted(snaps, key=os.path.getmtime, reverse=True):
         try:
-            return json.load(open(f, encoding="utf-8")).get("autopilot") is not False
+            job = json.load(open(f, encoding="utf-8"))
         except (ValueError, OSError):
             continue
+        if "autopilot" in job:   # the page writes the switch with the plans' confirmation; a re-read from before it
+            return job["autopilot"] is not False   # (no key) is not the run's (1.2.4 test run: stage 0 assumed "on" from it)
     return None
 
 

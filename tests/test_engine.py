@@ -1412,7 +1412,9 @@ def test_autopilot_comes_from_the_store():
     assert S["wall_ext"]["status"] == "ready" and S["wall_ext"]["doneAt"]
     snap("c1", {"step": "draw", "autopilot": False})
     assert stage_run.main([F, "wall_ext", "b1", "--job-id=t"])["stages"]["wall_ext"]["status"] == "ready"
-    snap("c2", {"step": "draw"})                                                # on when missing
+    snap("c2", {"step": "draw"})          # no key: a re-read from before the confirmation, not the run's -> the one before counts
+    assert stage_run.main([F, "wall_ext", "b1a", "--job-id=t"])["stages"]["wall_ext"]["status"] == "ready"
+    snap("c2b", {"step": "draw", "autopilot": True})
     S = stage_run.main([F, "wall_ext", "b2", "--job-id=t"])["stages"]
     assert all(v["status"] == "auto_done" and v["doneAt"] for v in S.values()), S
     S = stage_run.main([F, "wall_ext", "b3", "--job-id=t", "--clarify=כמה שלחים?"])["stages"]   # a question is an assumption
@@ -1438,6 +1440,12 @@ def test_stage0_autopilot_comes_from_the_store():
         return json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
     o = go("w0")
     assert o["status"] == "updated" and not any(q.get("assumed") for q in o.get("questions") or []) and o["doneAt"]
+    # 1.2.4 test run: the only re-read was from before the plans' confirmation (no "autopilot" in it) and stage 0 took the
+    # switch as on — approved 1264 by itself with the switch off. Such a re-read says nothing: the question is asked.
+    p = os.path.join(J, "db", "c0", "plan2cad"); os.makedirs(p); json.dump({"step": "plans", "sheet": {"status": "ready"}}, open(os.path.join(p, "job.json"), "w", encoding="utf-8"))
+    time.sleep(0.05)
+    o = go("w0b")
+    assert o["status"] == "updated" and not any(q.get("assumed") for q in o.get("questions") or []), o.get("status")
     p = os.path.join(J, "db", "c1", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w", encoding="utf-8"))
     time.sleep(0.05)
     o = go("w1")
