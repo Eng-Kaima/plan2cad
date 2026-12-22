@@ -240,8 +240,9 @@ def test_no_instruction_writes_english_to_the_client():
     body = open(files[0], encoding="utf-8").read().split("---", 2)[2].strip().splitlines()
     first = next(l for l in body if l.strip() and not l.startswith("#"))
     assert first.startswith("**Language") and "no interim messages" in first and "between tool calls" in first and "Hebrew" in first, first
+    assert "subagent runs in the background" in first and "NO text" in first, first   # 1.2.4 full run: 9 English lines while waiting
     code, r = run(JOB)
-    assert "בלי הודעות ביניים" in r["say"] and "עברית" in r["say"]
+    assert "בלי הודעות ביניים" in r["say"] and "עברית" in r["say"] and "סוכן משנה ברקע" in r["say"]
 
 
 if __name__ == "__main__":
