@@ -30,7 +30,7 @@ def run(outline, report, src, od):
                  "thickness": th}}}
     od.mkdir(parents=True, exist_ok=True)
     cad.save(doc, od / "work.dxf", model, od / "model.json")
-    json.dump({"thickness": th, "inner": np.round(inner, 1).tolist()}, open(od / "walls.json", "w"), indent=1)
+    json.dump({"thickness": th, "inner": np.round(inner, 1).tolist()}, open(od / "walls.json", "w", encoding="utf-8"), indent=1)
     preview(V, inner, th, img, Hinv, src, od)
     return th
 
@@ -66,7 +66,8 @@ def preview(V, inner, th, img, Hinv, src, od):
 
 
 if __name__ == "__main__":
-    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2], encoding="utf-8"))
     th = run(o, r, sys.argv[3], Path(sys.argv[4]))
     for i, x in enumerate(th):
         print(i, o["seg"][i].get("inst"), o["seg"][i].get("edge"), x)

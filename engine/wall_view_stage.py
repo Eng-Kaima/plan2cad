@@ -58,5 +58,6 @@ def run(report, od):
 
 
 if __name__ == "__main__":
-    r = json.load(open(sys.argv[1]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    r = json.load(open(sys.argv[1], encoding="utf-8"))
     ents = run(r, Path(sys.argv[2])); print(len(ents), "pieces")

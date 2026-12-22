@@ -17,7 +17,7 @@ def frame_from_pts(P, W=2200, pad=80):
 
 
 def main(outline, corr, source, out, fout, W=2200, pad=80):
-    o = json.load(open(outline)); pairs = json.load(open(corr))["pairs"]
+    o = json.load(open(outline, encoding="utf-8")); pairs = json.load(open(corr, encoding="utf-8"))["pairs"]
     mn, mx, sc, H = frame_from_pts(o["vertices"], W, pad)
     cm = np.array([p[0] for p in pairs], float); px = np.array([p[1] for p in pairs], float)
     Hm, _ = cv2.findHomography(cm, px, 0)  # plan cm -> image px
@@ -30,9 +30,10 @@ def main(outline, corr, source, out, fout, W=2200, pad=80):
                   borderMode=cv2.BORDER_CONSTANT, borderValue=255)
     Image.fromarray(a).save(out, quality=85)
     fr = {"mn": [round(float(x), 3) for x in mn], "mx": [round(float(x), 3) for x in mx], "sc": float(sc), "W": W, "H": H, "pad": pad}
-    json.dump(fr, open(fout, "w"))
+    json.dump(fr, open(fout, "w", encoding="utf-8"))
     print("frame", fr, "corr residual px max", round(float(np.abs(res).max()), 2))
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     main(*sys.argv[1:6])

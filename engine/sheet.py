@@ -387,4 +387,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     sys.exit(main(sys.argv[1:]))

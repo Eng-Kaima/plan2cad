@@ -17,7 +17,7 @@ def frame(doc, W=2200, pad=80):
     import os, json as _j
     fj = os.environ.get("PLAN2CAD_FRAME")  # job.frame (set at stage 0) keeps every preview in the frame of the background
     if fj and os.path.exists(fj):
-        f = _j.load(open(fj)); return np.array(f["mn"], float), np.array(f["mx"], float), f["sc"], f["H"]
+        f = _j.load(open(fj, encoding="utf-8")); return np.array(f["mn"], float), np.array(f["mx"], float), f["sc"], f["H"]
     P = np.vstack([np.array([p[:2] for p in e.get_points()]) for e in doc.modelspace().query("LWPOLYLINE") if e.dxf.layer in ("A-FLOR-OTLN", "A-WALL-PRHT", "A-WALL-EXTR")])
     mn, mx = P.min(0) - 120, P.max(0) + 120
     mn[1] -= 650; mx[1] += 300  # room for dimension chains and the title
@@ -29,7 +29,7 @@ def background(path, report, source, out, W=2200, pad=80):
     """the source image warped into the same frame as the previews (plan cm -> image px through H^-1)."""
     import json, geom
     doc = ezdxf.readfile(path); mn, mx, sc, H = frame(doc, W, pad)
-    Hinv = np.linalg.inv(np.array(json.load(open(report))["fit"]["H"]))
+    Hinv = np.linalg.inv(np.array(json.load(open(report, encoding="utf-8"))["fit"]["H"]))
     u, v = np.meshgrid(np.arange(W), np.arange(H))
     X = mn[0] + (u - pad) / sc; Y = mx[1] - (v - pad) / sc
     px = geom.apply_h(Hinv, np.c_[X.ravel(), Y.ravel()]).reshape(H, W, 2)
@@ -147,6 +147,7 @@ def render(path, out, current, W=2200, pad=80, layers=None):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     if sys.argv[1] == "--bg":
         background(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     else:

@@ -133,7 +133,8 @@ def run(outline, report, od):
 
 
 if __name__ == "__main__":
-    rep = run(json.load(open(sys.argv[1], encoding="utf-8")), json.load(open(sys.argv[2])), Path(sys.argv[3]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    rep = run(json.load(open(sys.argv[1], encoding="utf-8")), json.load(open(sys.argv[2], encoding="utf-8")), Path(sys.argv[3]))
     print("texts", rep["texts"], "sections", rep["sections"], "label issues", rep.get("label_issues"))
     for c in rep["chains"]:
         if c["inst"] == "M" or c["max_dev"] > 1:

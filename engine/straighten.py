@@ -10,7 +10,7 @@ from openings_stage import INST
 
 
 def straighten(iid, out, x0=-880, x1=880, y0=-80, y1=1560, k=1.0, base="."):
-    H = np.array(json.load(open(f"{base}/stage2/report.json"))["fit"]["H"]); Hinv = np.linalg.inv(H)
+    H = np.array(json.load(open(f"{base}/stage2/report.json", encoding="utf-8"))["fit"]["H"]); Hinv = np.linalg.inv(H)
     rot, pf, pt = INST[iid]
     W, Hh = int((x1 - x0) * k), int((y1 - y0) * k)
     xs = x0 + np.arange(W) / k; ys = y1 - np.arange(Hh) / k
@@ -67,6 +67,7 @@ def straighten(iid, out, x0=-880, x1=880, y0=-80, y1=1560, k=1.0, base="."):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     a = sys.argv
     lim = list(map(float, a[3:7])) if len(a) >= 7 else [-880, 880, -80, 1560]
     straighten(a[1], a[2], *lim, k=float(a[7]) if len(a) > 7 else 1.0)

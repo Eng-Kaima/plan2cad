@@ -54,7 +54,7 @@ DOOR_GAPS = [((-140, 473), (-140, 548)), ((140, 473), (140, 548))]  # approved e
 def run(report, od, insts=("M",)):
     U = report["fit"]["unknowns"]
     doc = ezdxf.readfile(od / "work.dxf"); msp = doc.modelspace()
-    V = np.array(json.load(open(od.parent / "stage2" / "outline.json"))["vertices"])
+    V = np.array(json.load(open(od.parent / "stage2" / "outline.json", encoding="utf-8"))["vertices"])
     taken = unary_union([Polygon([p[:2] for p in e.get_points()]) for e in msp.query('LWPOLYLINE[layer=="A-WALL-EXTR" | layer=="A-COLS"]')])
     shapes, recs = [], []
     for iid in insts:
@@ -113,5 +113,6 @@ def run(report, od, insts=("M",)):
 
 
 if __name__ == "__main__":
-    r = json.load(open(sys.argv[1])); insts = tuple(sys.argv[3].split(",")) if len(sys.argv) > 3 else ("M",)
+    import winio; winio.utf8()  # noqa: E401,E702
+    r = json.load(open(sys.argv[1], encoding="utf-8")); insts = tuple(sys.argv[3].split(",")) if len(sys.argv) > 3 else ("M",)
     hs, recs = run(r, Path(sys.argv[2]), insts); print(len(recs), "walls ->", len(hs), "outlines")

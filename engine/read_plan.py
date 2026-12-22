@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rooms  # noqa: E402
+import winio  # noqa: E402
 
 CHAINS_DOC = ("lines: {x:{name:[px_x, at_px_y]}, y:{name:[px_y, at_px_x]}} wall-face lines in work.jpg pixels; "
               "chains: [{id, axis:x|y, at_px, segs:[{from, to, v (cm), conf ok|likely|x, alt:[cm], note, derived}]}] written dimension chains between lines "
@@ -214,11 +215,11 @@ def solve(job, answers=None):
     if E:
         raise ValueError("chains.json: " + "; ".join(E))
     k0 = os.path.join(job, "corr0.json")
-    json.dump(corr0(d), open(k0, "w"), indent=1)
+    json.dump(corr0(d), open(k0, "w", encoding="utf-8"), indent=1)
     out = rooms.run(cp, k0, answers)
     for _ in range(2):
         k = os.path.join(job, "corr.json")
-        json.dump(corr_from_solution(d, out), open(k, "w"), indent=1)
+        json.dump(corr_from_solution(d, out), open(k, "w", encoding="utf-8"), indent=1)
         out = rooms.run(cp, k, answers)
     out["warnings"] = Wn
     out["solid"] = d.get("solid", [])
@@ -254,7 +255,7 @@ def overlay(job):
     import cv2
     d = json.load(open(os.path.join(job, "chains.json"), encoding="utf-8"))
     out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
-    pairs = json.load(open(os.path.join(job, "corr.json")))["pairs"]
+    pairs = json.load(open(os.path.join(job, "corr.json"), encoding="utf-8"))["pairs"]
     H, _ = cv2.findHomography(np.array([p[0] for p in pairs], float), np.array([p[1] for p in pairs], float), 0)  # cm -> px
     px = lambda P: [tuple(v) for v in cv2.perspectiveTransform(np.array([P], float), H)[0].tolist()]
     im = Image.open(os.path.join(job, "work.jpg")).convert("RGB")
@@ -293,7 +294,7 @@ def overlay(job):
 
 def _H(job):
     import cv2
-    pairs = json.load(open(os.path.join(job, "corr.json")))["pairs"]
+    pairs = json.load(open(os.path.join(job, "corr.json"), encoding="utf-8"))["pairs"]
     H, _ = cv2.findHomography(np.array([p[0] for p in pairs], float), np.array([p[1] for p in pairs], float), 0)  # cm -> px
     return H
 
@@ -335,7 +336,7 @@ def edges(job, pad_px=None, k=3, pad_cm=EDGE_PAD_CM):
         x0, x1 = sorted((pa[0], pb[0])); y0, y1 = sorted((pa[1], pb[1]))
         crop(job, f"edge_{i}", x0 - pad_px, y0 - pad_px, x1 + pad_px, y1 + pad_px, k=k)
         E.append({"edge": i, "a": a, "b": b, "len": round(L, 1), "inward": [round(n[0], 4), round(n[1], 4)], "a_px": [round(v) for v in pa], "b_px": [round(v) for v in pb]})
-    json.dump(E, open(os.path.join(job, "edges.json"), "w"), indent=1)
+    json.dump(E, open(os.path.join(job, "edges.json"), "w", encoding="utf-8"), indent=1)
     return E
 
 
@@ -346,7 +347,7 @@ def openings_cm(job):
     """openings.json (read in px: jambs) -> positions along each edge in cm. The written width wins: the measured jambs
     give the centre, a written width (if any) sets the size."""
     import cv2
-    E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json")))}
+    E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json"), encoding="utf-8"))}
     O = json.load(open(os.path.join(job, "openings.json"), encoding="utf-8"))
     Hi = np.linalg.inv(_H(job)); res = []
     for o in O:
@@ -377,7 +378,7 @@ def openings_check(job, pad_px=None, k=3, pad_cm=EDGE_PAD_CM):
     Claude compares each crop with the photo: every drawn opening sits on a symbol, every symbol has one, the red line on the wall.
     -> warnings, in Hebrew (they reach the client as the stage's note): an opening at a corner (no wall on one side), overlapping openings."""
     from PIL import ImageDraw as _D
-    E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json")))}
+    E = {e["edge"]: e for e in json.load(open(os.path.join(job, "edges.json"), encoding="utf-8"))}
     O = json.load(open(os.path.join(job, "openings_cm.json"), encoding="utf-8"))
     H = _H(job); im0 = Image.open(os.path.join(job, "work.jpg")).convert("RGB"); W = []
     pad_px = pad_px if pad_px is not None else edge_pad_px(job, pad_cm)
@@ -677,7 +678,7 @@ def coverage(job, dxf=None, min_cm=40, tol_cm=12):
     from shapely.geometry import Polygon
     dxf = dxf or os.path.join(job, "draw", "work.dxf")
     H = _H(job)
-    g = cv2.imread(os.path.join(job, "work.jpg"), cv2.IMREAD_GRAYSCALE)
+    g = winio.imread(os.path.join(job, "work.jpg"), cv2.IMREAD_GRAYSCALE)
     out = json.load(open(os.path.join(job, "rooms.json"), encoding="utf-8"))
     # px per cm from the homography (mean of two unit steps)
     o, x, y = _tf(H, [[0, 0], [100, 0], [0, 100]])
@@ -714,7 +715,7 @@ def coverage(job, dxf=None, min_cm=40, tol_cm=12):
         x0, y0, x1, y1 = c["bbox_px"]
         cv2.rectangle(im, (x0 - 3, y0 - 3), (x1 + 3, y1 + 3), (0, 0, 255), 1)
         cv2.putText(im, str(c["n"]), (x1 + 4, y0 + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 200), 1)
-    p = os.path.join(job, "coverage_check.jpg"); cv2.imwrite(p, im)
+    p = os.path.join(job, "coverage_check.jpg"); winio.imwrite(p, im)
     with open(os.path.join(job, "coverage.json"), "w", encoding="utf-8") as f:
         json.dump(C, f, ensure_ascii=False)
     return C, p
@@ -722,6 +723,7 @@ def coverage(job, dxf=None, min_cm=40, tol_cm=12):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     a = sys.argv[1:]
     if a[0] == "prep":
         rot = int(a[a.index("--rot") + 1]) if "--rot" in a else 0

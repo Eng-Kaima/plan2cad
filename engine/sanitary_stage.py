@@ -121,7 +121,8 @@ def run(outline, report, od, insts=("M",)):
 
 
 if __name__ == "__main__":
-    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2], encoding="utf-8"))
     insts = tuple(sys.argv[4].split(",")) if len(sys.argv) > 4 else ("M",)
     out, cl = run(o, r, Path(sys.argv[3]), insts)
     print(len(out), "fixtures; clashes:", cl)

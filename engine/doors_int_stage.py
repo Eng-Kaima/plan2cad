@@ -79,7 +79,7 @@ def run(outline, report, od, insts=("M",)):
         out.append({"id": f"{r['inst']}-{r['id']}", "kind": r["kind"], "width": r["width"], "src": r["src"], "handles": hs})
     doc.saveas(od / "work.dxf")
     # room access: free space = contour - every solid; each component must touch a door / passage / entrance / window wall
-    V = Polygon(json.load(open(od.parent / "stage2" / "outline.json"))["vertices"])
+    V = Polygon(json.load(open(od.parent / "stage2" / "outline.json", encoding="utf-8"))["vertices"])
     solids = unary_union([Polygon([p[:2] for p in e.get_points()]) for e in msp.query(
         'LWPOLYLINE[layer=="A-WALL-EXTR" | layer=="A-COLS" | layer=="A-WALL-PRHT"]')] + [new])
     free = V.difference(solids.buffer(0.5))
@@ -97,7 +97,8 @@ def run(outline, report, od, insts=("M",)):
 
 
 if __name__ == "__main__":
-    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2], encoding="utf-8"))
     insts = tuple(sys.argv[4].split(",")) if len(sys.argv) > 4 else ("M",)
     out, rooms, closed = run(o, r, Path(sys.argv[3]), insts)
     print(len(out), "doors;", len(rooms), "free areas >1 m²; without access:", closed)

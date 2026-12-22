@@ -1,4 +1,7 @@
 """store/ planning logic (no connector calls). run: python tests/test_store.py"""
+import sys as _s
+for _o in (_s.stdout, _s.stderr):
+    _o.reconfigure(encoding="utf-8")   # Hebrew on any console (1.2.4)
 import os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import store

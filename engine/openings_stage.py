@@ -77,7 +77,7 @@ NICHE = {"s0": 490, "s1": 865}  # kept for reference; the niche is built by nich
 def run(outline, report, od):
     U = report["fit"]["unknowns"]
     V = np.array(outline["vertices"], float)
-    walls = json.load(open(od / "walls.json"))
+    walls = json.load(open(od / "walls.json", encoding="utf-8"))
     inner = np.array(walls["inner"], float)
     band = Polygon(V).difference(Polygon(inner))
     cuts, adds, niches, ops_all = [], [], [], []
@@ -138,7 +138,8 @@ def run(outline, report, od):
 
 
 if __name__ == "__main__":
-    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2], encoding="utf-8"))
     ops, pieces = run(o, r, Path(sys.argv[3]))
     from collections import Counter
     print("openings", Counter(x["kind"] for x in ops), "wall pieces", len(pieces))

@@ -1,4 +1,7 @@
 """engine/tool_state.py — an update left as an asset (patch.asset) keeps the check from saying "ממתין לאישורך"."""
+import sys as _s
+for _o in (_s.stdout, _s.stderr):
+    _o.reconfigure(encoding="utf-8")   # Hebrew on any console (1.2.4)
 import json
 import os
 import subprocess
@@ -236,9 +239,9 @@ def test_no_instruction_writes_english_to_the_client():
             assert not bad.search(line), f"{f}:{n}: {line.strip()[:120]}"
     body = open(files[0], encoding="utf-8").read().split("---", 2)[2].strip().splitlines()
     first = next(l for l in body if l.strip() and not l.startswith("#"))
-    assert first.startswith("**Language") and "between tool calls" in first and "Hebrew" in first, first
+    assert first.startswith("**Language") and "no interim messages" in first and "between tool calls" in first and "Hebrew" in first, first
     code, r = run(JOB)
-    assert "ביניים" in r["say"] and "עברית" in r["say"]
+    assert "בלי הודעות ביניים" in r["say"] and "עברית" in r["say"]
 
 
 if __name__ == "__main__":

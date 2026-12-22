@@ -59,7 +59,7 @@ def run(outline, report, src, od):
     model = json.load(open(od / "model.json", encoding="utf-8"))
     model["categories"]["slab"] = {"status": "ready", "entities": ents, "balconies": bs}
     json.dump(model, open(od / "model.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    preview(V, json.load(open(od / "walls.json"))["inner"], bs, Hinv, src, od)
+    preview(V, json.load(open(od / "walls.json", encoding="utf-8"))["inner"], bs, Hinv, src, od)
     return bs
 
 
@@ -84,6 +84,7 @@ def preview(V, inner, bs, Hinv, src, od):
 
 
 if __name__ == "__main__":
-    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    o = json.load(open(sys.argv[1], encoding="utf-8")); r = json.load(open(sys.argv[2], encoding="utf-8"))
     for b in run(o, r, sys.argv[3], Path(sys.argv[4])):
         print(b["id"], b["hatch"])

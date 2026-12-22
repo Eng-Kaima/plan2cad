@@ -1,4 +1,7 @@
 """Synthetic tests with known answers. run: python test_engine.py"""
+import sys as _s
+for _o in (_s.stdout, _s.stderr):
+    _o.reconfigure(encoding="utf-8")   # Hebrew on any console (1.2.4)
 import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
 import numpy as np
@@ -256,7 +259,7 @@ def test_file_handed_back_by_the_client():
     open(asset, "wb").write(raw)                                        # the DXF's own text is taken as it is
     assert upload_read.check(asset, out, job, "work_2")["ok"]
     jf = os.path.join(d, "job.json"); json.dump(job, open(jf, "w", encoding="utf-8"), ensure_ascii=False)
-    run = lambda kind: subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(upload_read.__file__)), "upload_read.py"), "check", asset, out, jf, kind], capture_output=True, text=True)
+    run = lambda kind: subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(upload_read.__file__)), "upload_read.py"), "check", asset, out, jf, kind], capture_output=True, text=True, encoding="utf-8")
     ok = run("work_2"); assert ok.returncode == 0 and json.loads(ok.stdout)["ok"]
     bad = run("work_1"); assert bad.returncode == 1 and json.loads(bad.stdout)["why"] == upload_read.OTHER_FLOOR
     # a newer version exists: the file in hand is an older one
@@ -303,7 +306,7 @@ def test_timings_from_the_store():
             "2": {"cmd": "source", "t0": t0, "local": {"status": "error", "t_done": t0 + 60000}},      # an error is not a measurement of the stage
             "3": {"cmd": "stage:window:approved", "floor": "p1", "t0": t0, "local": {"status": "working"}}}
     for k, v in docs.items():
-        json.dump(v, open(os.path.join(d, "cmds", k + ".json"), "w"))
+        json.dump(v, open(os.path.join(d, "cmds", k + ".json"), "w", encoding="utf-8"))
     assert timings.rows(d) == [{"date": "2026-12-11", "cmd": "plans:confirmed", "floor": "p1", "min": 49.2}]
 
 
@@ -324,7 +327,7 @@ def test_rooms_solver():
          "rooms": [{"id": "A", "name": "a", "x": ["i0", "a"], "y": ["bot_i", "top_i"]}, {"id": "B", "name": "b", "x": ["b", "i1"], "y": ["bot_i", "top_i"]}],
          "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
     cp, kp = os.path.join(tmp, "c.json"), os.path.join(tmp, "k.json")
-    json.dump(d, open(cp, "w")); json.dump(corr, open(kp, "w"))
+    json.dump(d, open(cp, "w", encoding="utf-8")); json.dump(corr, open(kp, "w", encoding="utf-8"))
     out = rooms.run(cp, kp)
     assert out["questions"] and out["questions"][0]["options"][0]["v"] == "H:1=300"
     ok = rooms.run(cp, kp, {"vals": {"H:1": 300}})
@@ -442,7 +445,7 @@ def test_openings_run3_reference():
     d = tempfile.mkdtemp(); m = K.run(out, d, "t", openings=ops)
     assert m["counts"]["windows"] == 6 and m["counts"]["doors_ext"] == 2
     msp = ezdxf.readfile(os.path.join(d, "work.dxf")).modelspace()
-    ref = json.load(open(os.path.join(ex, "openings_ref.json")))
+    ref = json.load(open(os.path.join(ex, "openings_ref.json"), encoding="utf-8"))
     for dr in ref["doors"]:
         arc = min(msp.query('ARC[layer=="A-DOOR-EXTR"]'), key=lambda a: math.dist((a.dxf.center.x, a.dxf.center.y), dr["hinge"]))
         assert math.dist((arc.dxf.center.x, arc.dxf.center.y), dr["hinge"]) < 2 and abs(arc.dxf.radius - dr["width"]) < 1.5
@@ -456,7 +459,7 @@ def test_previews_cumulative_transparent():
     out = json.load(open(os.path.join(ex, "run3", "rooms.json"), encoding="utf-8"))
     d = tempfile.mkdtemp(); K.run(out, d, "t")
     fr = os.path.join(d, "frame.json")
-    json.dump({"H": 1947, "W": 2200, "mn": [-120, -770], "mx": [1782.3, 896.9], "pad": 80, "sc": 1.0723860589812333}, open(fr, "w"))
+    json.dump({"H": 1947, "W": 2200, "mn": [-120, -770], "mx": [1782.3, 896.9], "pad": 80, "sc": 1.0723860589812333}, open(fr, "w", encoding="utf-8"))
     res = previews.main(os.path.join(d, "work.dxf"), os.path.join(d, "pv"), fr)
     assert set(res) == {k for k, _ in previews.CATS}
     ink = {k: (np.asarray(Image.open(f))[..., 3] > 0).sum() for k, f in res.items()}
@@ -473,7 +476,7 @@ def test_ui_script_parses():
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", "plan2cad.html"), encoding="utf-8").read()
     for i, js in enumerate(re.findall(r"<script>(.*?)</script>", html, re.S)):
         f = os.path.join(tempfile.mkdtemp(), f"s{i}.js"); open(f, "w", encoding="utf-8").write(js)
-        r = subprocess.run(["node", "--check", f], capture_output=True, text=True)
+        r = subprocess.run(["node", "--check", f], capture_output=True, text=True, encoding="utf-8")
         assert r.returncode == 0, r.stderr
 
 
@@ -502,7 +505,7 @@ def test_openings_check_flags_corner():
         shutil.copy(os.path.join(ex, f), j)
     R.edges(j)
     ops = [{"edge": 4, "type": "window", "s": 360, "e": 444}, {"edge": 0, "type": "window", "s": 0, "e": 80}]
-    json.dump(ops, open(os.path.join(j, "openings_cm.json"), "w"))
+    json.dump(ops, open(os.path.join(j, "openings_cm.json"), "w", encoding="utf-8"))
     W = R.openings_check(j)
     assert len(W) == 1 and W[0].startswith("חלון 1 בקיר 0") and os.path.exists(os.path.join(j, "crops", "open_4.png"))
     import re
@@ -554,10 +557,10 @@ def test_wide_door_becomes_window():
     V = json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8"))["vertices"]; H = R._H(j)
     a, b = V[3], V[4]  # bottom edge, a -> b along -x
     L = abs(a[0] - b[0])
-    json.dump([{"edge": 3, "a": a, "b": b, "len": L, "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w"))
+    json.dump([{"edge": 3, "a": a, "b": b, "len": L, "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w", encoding="utf-8"))
     px = lambda s: R._tf(H, [[a[0] - s, a[1]]])[0]
     json.dump([{"edge": 3, "type": "door", "a_px": px(200), "b_px": px(470)}, {"edge": 3, "type": "door", "a_px": px(600), "b_px": px(690), "swing": "out"},
-               {"edge": 3, "type": "door", "a_px": px(800), "b_px": px(890)}], open(os.path.join(j, "openings.json"), "w"))
+               {"edge": 3, "type": "door", "a_px": px(800), "b_px": px(890)}], open(os.path.join(j, "openings.json"), "w", encoding="utf-8"))
     res = R.openings_cm(j)
     assert [o["type"] for o in res] == ["window", "door", "door"] and "רחב מדלת ציר" in res[0]["note"]
     assert [o["swing"] for o in res[1:]] == ["out", "in"]          # the side a door opens to, as read; inward when nothing was read
@@ -586,7 +589,7 @@ def test_written_wall_thickness_is_not_flagged():
              "rooms": [{"id": "A", "name": "a", "x": ["i0", "a"], "y": ["bot_i", "top_i"]}, {"id": "B", "name": "b", "x": ["b", "i1"], "y": ["bot_i", "top_i"]}],
              "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
         cp, kp = os.path.join(tmp, "c.json"), os.path.join(tmp, "k.json")
-        json.dump(d, open(cp, "w")); json.dump(corr, open(kp, "w"))
+        json.dump(d, open(cp, "w", encoding="utf-8")); json.dump(corr, open(kp, "w", encoding="utf-8"))
         return rooms.run(cp, kp)["gaps"][0]
     S = lambda *v: [{"from": a, "to": b, "v": x} for (a, b), x in zip([("o0", "i0"), ("i0", "a"), ("a", "b"), ("b", "i1"), ("i1", "o1")], v)]
     g = solve({"o0": 0, "i0": 20, "a": 320, "b": 342, "i1": 612, "o1": 632}, S(20, 300, 22, 270, 20), 632)
@@ -609,10 +612,10 @@ def test_notes_are_hebrew_and_go_to_their_category():
     j = tempfile.mkdtemp(); R.prep(os.path.join(ex, "source_rot.jpg"), j, 0)
     for f in ("corr.json", "rooms.json"):
         shutil.copy(os.path.join(ex, f), j)
-    R.edges(j); E = json.load(open(os.path.join(j, "edges.json"))); H = R._H(j)
+    R.edges(j); E = json.load(open(os.path.join(j, "edges.json"), encoding="utf-8")); H = R._H(j)
     e = E[0]; a, b = e["a"], e["b"]; u = [(b[0] - a[0]) / e["len"], (b[1] - a[1]) / e["len"]]
     px = lambda s: R._tf(H, [[a[0] + u[0] * s, a[1] + u[1] * s]])[0]
-    json.dump([{"edge": e["edge"], "type": "window", "a_px": px(2), "b_px": px(82)}], open(os.path.join(j, "openings.json"), "w"))   # a window at the corner, no door
+    json.dump([{"edge": e["edge"], "type": "window", "a_px": px(2), "b_px": px(82)}], open(os.path.join(j, "openings.json"), "w", encoding="utf-8"))   # a window at the corner, no door
     r = SR.main([j, "window", "c1", "--job-id=t"])
     w, d = r["stages"]["window"]["note"], r["stages"]["door_ext"]["note"]
     assert "בפינת הקיר" in w and w.startswith("חלון") and SR.NO_DOOR in d, (w, d)
@@ -730,11 +733,11 @@ def test_stage_run_one_command():
     R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     d = tempfile.mkdtemp()
     shutil.copy(os.path.join(R, "rooms.json"), d)
-    json.dump(json.load(open(os.path.join(R, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    json.dump(json.load(open(os.path.join(R, "openings_truth.json"), encoding="utf-8"))["openings"], open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     r = stage_run.main([d, "window", "c1", "--job-id=t"])
     assert r["work_dxf"] and os.path.exists(r["work_dxf"]) and r["stages"]["window"]["status"] == "ready"
     assert r["counts"]["windows"] >= 7, r["counts"]
-    assert json.load(open(os.path.join(d, "out", "c1.json")))["counts"] == r["counts"]
+    assert json.load(open(os.path.join(d, "out", "c1.json"), encoding="utf-8"))["counts"] == r["counts"]
 
 
 def test_coverage_flags_missing_partition():
@@ -747,8 +750,8 @@ def test_coverage_flags_missing_partition():
     cv2.line(im, (310, 10), (310, 410), 0, 3)              # a partition at x=300 cm
     cv2.imwrite(os.path.join(d, "work.jpg"), im[::-1].copy())  # y up in cm -> flip rows
     json.dump({"pairs": [[[0, 0], [10, 410]], [[600, 0], [610, 410]], [[600, 400], [610, 10]], [[0, 400], [10, 10]]]},
-              open(os.path.join(d, "corr.json"), "w"))
-    json.dump(out, open(os.path.join(d, "rooms.json"), "w"))
+              open(os.path.join(d, "corr.json"), "w", encoding="utf-8"))
+    json.dump(out, open(os.path.join(d, "rooms.json"), "w", encoding="utf-8"))
     import ezdxf
     for name, part in (("a.dxf", False), ("b.dxf", True)):
         doc = ezdxf.new(); m = doc.modelspace()
@@ -782,7 +785,7 @@ def test_outline_status_written_by_script():
     prev = os.path.join(d, "job.json")
     json.dump({"step": "trace", "outline": {**o, "status": "comments", "dirty": True, "lengths": [1, 2, 3, 4, 5], "request": {"at": "t"},
                                              "choice": {"space:s0": "room"}, "chainEdits": {"H:0": 21}, "feedback": {"at": "t", "text": "x"},
-                                             "sections": [{"label": "A", "pts": [[0, 100], [500, 100]]}]}}, open(prev, "w"))
+                                             "sections": [{"label": "A", "pts": [[0, 100], [500, 100]]}]}}, open(prev, "w", encoding="utf-8"))
     o2 = OS.write(ex, dr, "J", prev=prev)["outline"]
     assert o2["status"] == "updated" and o2["rev"] == 2
     assert o2["choice"] == {"space:s0": "room"} and o2["chainEdits"] == {"H:0": 21} and o2["sections"][0]["label"] == "A" and "feedback" in o2
@@ -791,7 +794,7 @@ def test_outline_status_written_by_script():
     p3 = OS.write(ex, dr, "J", prev=prev, approve=True)
     assert p3["outline"]["status"] == "final" and p3["step"] == "draw" and p3["traceFinalAt"]
     q = json.load(open(ex, encoding="utf-8")); q["questions"] = [{"key": "space:s9", "kind": "space"}]
-    qp = os.path.join(d, "rooms_q.json"); json.dump(q, open(qp, "w"))
+    qp = os.path.join(d, "rooms_q.json"); json.dump(q, open(qp, "w", encoding="utf-8"))
     p4 = OS.write(qp, dr, "J", prev=prev, approve=True)
     assert p4["outline"]["status"] == "updated" and "step" not in p4
     # "ערכתי באוטוקד": the outline read back from the client's file is final
@@ -953,7 +956,7 @@ def test_sheet_pages_reading_and_crop():
     try: SH.crop(J, "s1"); assert False, "a section is not cropped"
     except SystemExit: pass
     # a second detection (the client wrote in the chat): rev advances and an earlier selection is replaced
-    prev = os.path.join(d, "job.json"); json.dump({"step": "upload", "sheet": {**u, "status": "confirmed", "selected": ["p1"]}}, open(prev, "w"))
+    prev = os.path.join(d, "job.json"); json.dump({"step": "upload", "sheet": {**u, "status": "confirmed", "selected": ["p1"]}}, open(prev, "w", encoding="utf-8"))
     u2 = SH.write(J, prev=prev)["sheet"]; assert u2["rev"] == 2 and u2["status"] == "ready" and u2["selected"] is None
     # readings that must be fixed: nothing is written
     def bad(items):
@@ -1027,7 +1030,7 @@ def test_stage_status_for_chat_written_by_script():
     R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     d = tempfile.mkdtemp()
     shutil.copy(os.path.join(R, "rooms.json"), d)
-    json.dump(json.load(open(os.path.join(R, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    json.dump(json.load(open(os.path.join(R, "openings_truth.json"), encoding="utf-8"))["openings"], open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     st = stage_run.main([d, "window", "c1", "--job-id=t"])["stages"]["window"]
     assert st["status"] == "ready" and st["chat"] is None                       # every run writes chat: null replaces an earlier one
     # a stage note is shown to the client: never more than 100 characters, and what was left out is counted
@@ -1054,10 +1057,10 @@ def test_stage_status_for_chat_written_by_script():
     assert json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8")) == p
     ex = os.path.join(R, "rooms.json"); dr = os.path.join(d, "draw0")
     o = OS.write(ex, dr, "J")["outline"]; assert o["chat"] is None
-    prev = os.path.join(d, "floor.json"); json.dump({"step": "trace", "outline": {**o, **p["outline"]}}, open(prev, "w"))
+    prev = os.path.join(d, "floor.json"); json.dump({"step": "trace", "outline": {**o, **p["outline"]}}, open(prev, "w", encoding="utf-8"))
     o2 = OS.write(ex, dr, "J", prev=prev, chat_summary="המידה 420 היא 402")["outline"]
     assert o2["status"] == "updated" and o2["rev"] == 2 and o2["chat"]["status"] == "summarized" and o2["chat"]["summary"].endswith("402")
-    json.dump({"step": "trace", "outline": o2}, open(prev, "w"))
+    json.dump({"step": "trace", "outline": o2}, open(prev, "w", encoding="utf-8"))
     assert OS.write(ex, dr, "J", prev=prev)["outline"]["chat"] is None          # a later revision does not keep the chat line
 
 
@@ -1074,7 +1077,7 @@ def _two_rooms(tmp, segs, total=620, rooms_=None, X=None):
          "rooms": rooms_ or [{"id": "A", "name": "a", "x": ["i0", "a"], "y": ["bot_i", "top_i"]}, {"id": "B", "name": "b", "x": ["b", "i1"], "y": ["bot_i", "top_i"]}],
          "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
     cp, kp = os.path.join(tmp, "chains.json"), os.path.join(tmp, "corr.json")
-    json.dump(d, open(cp, "w", encoding="utf-8"), ensure_ascii=False); json.dump(corr, open(kp, "w"))
+    json.dump(d, open(cp, "w", encoding="utf-8"), ensure_ascii=False); json.dump(corr, open(kp, "w", encoding="utf-8"))
     return cp, kp
 
 
@@ -1106,7 +1109,7 @@ def test_opening_crops_show_the_model_wall_and_a_whole_door():
     H = R._H(j); p = R._tf(H, [[0, 0], [100, 0]]); door_px = math.dist(*p)   # a 100 cm door, in work.jpg px
     assert R.edge_pad_px(j) >= door_px and R.edge_pad_px(j, 10) >= 45
     R.edges(j)
-    json.dump([{"edge": 4, "type": "window", "s": 360, "e": 444}], open(os.path.join(j, "openings_cm.json"), "w"))
+    json.dump([{"edge": 4, "type": "window", "s": 360, "e": 444}], open(os.path.join(j, "openings_cm.json"), "w", encoding="utf-8"))
     R.openings_check(j)
     a = np.asarray(Image.open(os.path.join(j, "crops", "open_4.png")).convert("RGB")).astype(int)
     red = (a[..., 0] > 200) & (a[..., 1] < 60) & (a[..., 2] < 60)
@@ -1123,9 +1126,9 @@ def test_exterior_sliding_door():
         shutil.copy(os.path.join(ex, f), j)
     V = json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8"))["vertices"]; H = R._H(j)
     a, b = V[3], V[4]
-    json.dump([{"edge": 3, "a": a, "b": b, "len": abs(a[0] - b[0]), "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w"))
+    json.dump([{"edge": 3, "a": a, "b": b, "len": abs(a[0] - b[0]), "inward": [0, 1]}], open(os.path.join(j, "edges.json"), "w", encoding="utf-8"))
     px = lambda s: R._tf(H, [[a[0] - s, a[1]]])[0]
-    json.dump([{"edge": 3, "type": "slide", "a_px": px(200), "b_px": px(440), "width_cm": 240}], open(os.path.join(j, "openings.json"), "w"))
+    json.dump([{"edge": 3, "type": "slide", "a_px": px(200), "b_px": px(440), "width_cm": 240}], open(os.path.join(j, "openings.json"), "w", encoding="utf-8"))
     res = R.openings_cm(j)
     assert res[0]["type"] == "slide" and res[0]["width"] == 240
     out = json.load(open(os.path.join(j, "rooms.json"), encoding="utf-8")); d = tempfile.mkdtemp()
@@ -1141,13 +1144,13 @@ def test_touched_approved_category_is_told():
     import json, shutil, tempfile, stage_run
     R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
-    ops = json.load(open(os.path.join(R_, "openings_truth.json")))["openings"]
-    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    ops = json.load(open(os.path.join(R_, "openings_truth.json"), encoding="utf-8"))["openings"]
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     r = stage_run.main([d, "window", "c1", "--job-id=t"])
     assert r["touched"] == {}                                              # first drawing of the openings: the wall cuts are its own
     r = stage_run.main([d, "door_ext", "c2", "--job-id=t"]); assert r["touched"] == {}   # nothing changed
     w = next(i for i, o in enumerate(ops) if o["type"] == "window"); ops[w] = {**ops[w], "s": ops[w]["s"] + 15, "e": ops[w]["e"] + 15}
-    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     r = stage_run.main([d, "door_ext", "c3", "--job-id=t"])            # the door fix moved a window (approved before it)
     assert list(r["touched"]) == ["window"] and "status" not in r["stages"]["window"], r["stages"]["window"]
     assert r["stages"]["window"]["note"] == r["touched"]["window"] and "דלתות חוץ" in r["touched"]["window"]
@@ -1233,7 +1236,7 @@ def test_autopilot_assumes_instead_of_asking():
     # a category: the question becomes an assumption, the stage is ready
     R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
-    json.dump(json.load(open(os.path.join(R_, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    json.dump(json.load(open(os.path.join(R_, "openings_truth.json"), encoding="utf-8"))["openings"], open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     r = stage_run.main([d, "window", "c1", "--job-id=t", "--clarify=החלון בחדר השינה שורטט ברוחב 120", "--assume"])
     st = r["stages"]["window"]
     assert st["status"] == "ready" and st["note"].startswith("הנחה: החלון") and st["chat"] is None and r["assumptions"]
@@ -1277,7 +1280,7 @@ def test_publish_prep_names_the_dwg_reader():
     import json, os, subprocess, tempfile
     d = tempfile.mkdtemp()
     r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine", "publish_prep.py"), d],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0 and len(r.stdout.strip().splitlines()) == 1, r.stderr
     o = json.loads(r.stdout); assert set(o) == {"root", "files", "publish_files"} and o["root"] == os.path.join(d, "p2c-ui")
     pf = o["publish_files"]                                               # the same files for publish_files (1.2.2 acceptance)
@@ -1290,7 +1293,7 @@ def test_publish_prep_names_the_dwg_reader():
         assert os.path.isfile(os.path.join(o["root"], v["from"] if isinstance(v, dict) else v)), k
     assert os.path.getsize(os.path.join(o["root"], W)) == os.path.getsize(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui", W))
     r2 = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine", "publish_prep.py"), d],
-                        capture_output=True, text=True)
+                        capture_output=True, text=True, encoding="utf-8")
     assert json.loads(r2.stdout) == o                                     # run again: the same
 
 
@@ -1303,18 +1306,20 @@ def test_client_started_chat_on_stage0():
     d = tempfile.mkdtemp(); ex = os.path.join(R, "rooms.json"); dr = os.path.join(d, "draw")
     o = OS.write(ex, dr, "J")["outline"]; assert o["chat"] is None
     prev = os.path.join(d, "floor.json"); json.dump({"step": "trace", "outline": o}, open(prev, "w", encoding="utf-8"), ensure_ascii=False)
-    run = lambda *a: subprocess.run([sys.executable, E, *a], capture_output=True, text=True)
+    run = lambda *a: subprocess.run([sys.executable, E, *a], capture_output=True, text=True, encoding="utf-8")
     out = os.path.join(d, "out", "c1.json")
     r = run("chat-begin", "--chat-summary=הקיר הצפוני ישר", f"--out={out}"); assert r.returncode == 0, r.stderr
     jf = json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8"))
     assert jf["outline"]["status"] == "comments" and jf["outline"]["chat"]["status"] == "fixing" and jf["outline"]["chat"]["summary"] == "הקיר הצפוני ישר"
-    before = open(os.path.join(dr, "work.dxf"), "rb").read()
+    import ezdxf                                # the drawing, not the bytes: the header's save time changes the file's length
+    ents = lambda: sorted((e.dxftype(), e.dxf.layer) for e in ezdxf.readfile(os.path.join(dr, "work.dxf")).modelspace())
+    before = ents()
     out2 = os.path.join(d, "out", "c2.json")                              # the reply changes nothing: write runs all the same
     r = run("write", ex, dr, "J", f"--prev={prev}", "--chat-summary=הקיר הצפוני ישר", f"--out={out2}", "--result=אין שינוי בשרטוט")
     assert r.returncode == 0, r.stderr
     jf = json.load(open(json.load(open(out2, encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
     assert jf["chat"]["status"] == "summarized" and jf["chat"]["summary"] == "הקיר הצפוני ישר" and jf["status"] == "updated" and jf["rev"] == 2
-    assert jf["vertices"] == o["vertices"] and len(open(os.path.join(dr, "work.dxf"), "rb").read()) == len(before)
+    assert jf["vertices"] == o["vertices"] and ents() == before
 
 
 def test_summary_of_the_client_change():
@@ -1346,15 +1351,15 @@ def test_fix_by_note_reports_the_result():
     import json, shutil, tempfile, stage_run
     R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "run3")
     d = tempfile.mkdtemp(); shutil.copy(os.path.join(R_, "rooms.json"), d)
-    ops = json.load(open(os.path.join(R_, "openings_truth.json")))["openings"]
-    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    ops = json.load(open(os.path.join(R_, "openings_truth.json"), encoding="utf-8"))["openings"]
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     assert "fixResult" not in stage_run.main([d, "window", "c1", "--job-id=t"])["stages"]["window"]
     st = stage_run.main([d, "window", "c2", "--job-id=t", "--from-note"])["stages"]["window"]
     assert st["fixResult"] == stage_run.FIX_SAME and st["fixChanged"] is False and st["status"] == "auto_done"   # the notes step: nothing waits
     st = stage_run.main([d, "window", "c3", "--job-id=t", "--from-note", "--result=נספרו שוב: 6 חלונות, ללא שינוי"])["stages"]["window"]
     assert st["fixResult"] == "נספרו שוב: 6 חלונות, ללא שינוי" and not st["fixChanged"]
     w = next(i for i, o in enumerate(ops) if o["type"] == "window"); ops[w] = {**ops[w], "s": ops[w]["s"] + 15, "e": ops[w]["e"] + 15}
-    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w"))
+    json.dump(ops, open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     st = stage_run.main([d, "window", "c4", "--job-id=t", "--from-note"])["stages"]["window"]
     assert st["fixResult"] == stage_run.FIX_DONE and st["fixChanged"] is True
     assert json.load(open(os.path.join(d, "out", "c4.json"), encoding="utf-8"))["stages"]["window"]["fixResult"] == stage_run.FIX_DONE
@@ -1373,7 +1378,7 @@ def test_autopilot_run_never_waits():
     assert all(v["status"] == "auto_done" for v in S.values()) and set(S) == {"wall_ext", "dims", "text", "sections"}
     S = stage_run.main([d, "dims", "a2", "--job-id=t", "--approved=text"])["stages"]
     assert set(S) == {"dims", "sections"}                           # wall_ext comes before, text is approved: left alone
-    json.dump(json.load(open(os.path.join(R_, "openings_truth.json")))["openings"], open(os.path.join(d, "openings_cm.json"), "w"))
+    json.dump(json.load(open(os.path.join(R_, "openings_truth.json"), encoding="utf-8"))["openings"], open(os.path.join(d, "openings_cm.json"), "w", encoding="utf-8"))
     S = stage_run.main([d, "window", "a3", "--job-id=t", "--auto", "--clarify=האם הפתח בסלון הוא דלת?"])
     assert S["stages"]["window"]["status"] == "auto_done" and S["stages"]["door_ext"]["status"] == "auto_done"
     assert S["stages"]["window"]["note"].startswith("הנחה:") and S["stages"]["window"]["chat"] is None and S["assumptions"]
@@ -1433,7 +1438,7 @@ def test_stage0_autopilot_comes_from_the_store():
         return json.load(open(json.load(open(out, encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
     o = go("w0")
     assert o["status"] == "updated" and not any(q.get("assumed") for q in o.get("questions") or []) and o["doneAt"]
-    p = os.path.join(J, "db", "c1", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w"))
+    p = os.path.join(J, "db", "c1", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w", encoding="utf-8"))
     time.sleep(0.05)
     o = go("w1")
     assert o["status"] == "final" and any(q.get("assumed") for q in o["questions"]), o.get("status")
@@ -1467,7 +1472,7 @@ def test_test_mode_run_and_its_check():
     o = json.load(open(json.load(open(testmode.outline(F, "c3", ["--job-id=T", "--answer=T:0=T:0=1242", "--chat-summary=1242", "--approve"]),
                                      encoding="utf-8"))["job_file"], encoding="utf-8"))["outline"]
     assert o["status"] == "final"
-    p = os.path.join(J, "db", "c3", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w"))
+    p = os.path.join(J, "db", "c3", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w", encoding="utf-8"))
     time.sleep(0.05)
     S = {}
     for cat in ("wall_ext", "window", "wall_int", "door_int", "stairs", "sanitary", "column"):
@@ -1488,6 +1493,76 @@ def test_test_mode_run_and_its_check():
     assert {r[0][:2] for r in testcheck.rows(job, fl, {"p1": st}) if not r[1]} >= {"1 ", "2 "}
 
 
+def test_hebrew_folder_and_console():
+    """1.2.4 test run: a Windows user folder named in Hebrew — OpenCV opened no image there (read_plan coverage) and the
+    console printed no Hebrew. winio reads and writes images through memory; every script sets UTF-8 first."""
+    import glob, tempfile, numpy as np, winio, cv2
+    d = os.path.join(tempfile.mkdtemp(), "קיימא תיקייה"); os.makedirs(d)
+    im = np.zeros((20, 30, 3), np.uint8); im[5:10, 5:20] = 255
+    p = os.path.join(d, "work.jpg")
+    assert winio.imwrite(p, im) and os.path.exists(p)
+    g = winio.imread(p, cv2.IMREAD_GRAYSCALE)
+    assert g is not None and g.shape == (20, 30) and g[7, 10] > 200
+    assert winio.imread(os.path.join(d, "none.jpg")) is None
+    eng = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine")
+    for f in glob.glob(os.path.join(eng, "*.py")):
+        src = open(f, encoding="utf-8").read()
+        assert "cv2.imread(" not in src and "cv2.imwrite(" not in src or f.endswith("winio.py"), f
+        if 'if __name__ == "__main__":' in src:
+            assert "winio.utf8()" in src.split('if __name__ == "__main__":', 1)[1].splitlines()[1], f
+    import re                                                                   # every text file opened as UTF-8, whatever the code page
+    for f in glob.glob(os.path.join(eng, "*.py")) + glob.glob(os.path.join(eng, "..", "store", "*.py")):
+        for n, line in enumerate(open(f, encoding="utf-8"), 1):
+            for m in re.finditer(r"(?<![\w.])open\(([^()]|\([^()]*\))*\)", line):
+                assert "encoding=" in m.group(0) or re.search(r"[\"'][rwax+]*b", m.group(0)), f"{f}:{n} {m.group(0)}"
+
+
+def test_session_tools_dbsave_and_drive_put():
+    """1.2.4 test run: the session wrote its own converter of as_file reads, its own drive script and its own autopilot loop.
+    dbsave.py, drive_put.py and testmode.py run do it, and SKILL.md sends the session to them."""
+    import json, tempfile, subprocess, dbsave, drive_put
+    T = tempfile.mkdtemp()
+    job_blob = os.path.join(T, "job.txt"); fl_blob = os.path.join(T, "fl.txt"); st_blob = os.path.join(T, "st.txt")
+    N = '{"notice":"data"}'
+    open(job_blob, "w", encoding="utf-8").write(json.dumps({"notice": "x", "data": {"step": "draw", "provider": "gdrive", "folder_id": "F1", "id": "J1"}}) + "\n")
+    open(fl_blob, "w", encoding="utf-8").write(N + "\n" + json.dumps({"notice": "x", "data": {"n": 1}, "id": "p1", "version": 2}) + "\n")
+    open(st_blob, "w", encoding="utf-8").write(json.dumps({"data": {"status": "auto_done"}, "id": "wall_ext"}) + "\n")
+    D = os.path.join(T, "db", "c9"); os.makedirs(os.path.join(D, "old")); open(os.path.join(D, "old", "x.json"), "w", encoding="utf-8").write("{}")
+    assert dbsave.main([D, "plan2cad/job=" + job_blob, "plan2cad/job/floors=" + fl_blob, "plan2cad/job/floors/p1/stages=" + st_blob]) == 0
+    assert json.load(open(os.path.join(D, "plan2cad", "job.json"), encoding="utf-8"))["step"] == "draw"
+    assert json.load(open(os.path.join(D, "plan2cad", "job", "floors", "p1.json"), encoding="utf-8")) == {"n": 1}
+    assert json.load(open(os.path.join(D, "plan2cad", "job", "floors", "p1", "stages", "wall_ext.json"), encoding="utf-8"))["status"] == "auto_done"
+    assert not os.path.exists(os.path.join(D, "old"))                                   # a new folder: nothing stale stays
+    jf = os.path.join(D, "plan2cad", "job.json"); dxf = os.path.join(T, "w.dxf")
+    import ezdxf; ezdxf.new().saveas(dxf)
+    eng = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine")
+    env = dict(os.environ, PYTHONIOENCODING="cp1255")                                  # a Hebrew-Windows console
+    r = subprocess.run([sys.executable, os.path.join(eng, "drive_put.py"), "plan", jf, "work", dxf], capture_output=True, env=env)
+    assert r.returncode == 0, r.stderr
+    args = json.loads(r.stdout.decode("utf-8").split("CREATE ", 1)[1])
+    assert args["title"] == "work_v1.dxf" and args["parentId"] == "F1" and args["base64Content"].endswith(dxf)
+    files = drive_put.record(json.load(open(jf, encoding="utf-8")), dxf, "FID")
+    assert files["work"][0]["file_id"] == "FID" and files["work"][0]["v"] == 1 and not os.path.exists(dxf + ".put.json")
+    sk = open(os.path.join(eng, "..", "skills", "plan2cad", "SKILL.md"), encoding="utf-8").read()
+    assert "engine/dbsave.py" in sk and "engine/drive_put.py" in sk and "testmode.py run" in sk
+
+
+def test_test_mode_one_round_with_the_switch():
+    """testmode.py run: one wake of the draw step — the command's stage, then with the switch on in the store every open
+    category, in one result file with one work_dxf"""
+    import json, tempfile, testmode, sheet as SH
+    J = tempfile.mkdtemp(); F = os.path.join(J, "p1")
+    testmode.sheet(J, "c1"); SH.crop(J, "p1")
+    testmode.outline(F, "c2", ["--job-id=T", "--answer=T:0=T:0=1242", "--chat-summary=1242", "--approve"])
+    p = os.path.join(J, "db", "c2", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": False}, open(os.path.join(p, "job.json"), "w", encoding="utf-8"))
+    r = testmode.run(F, "c3", ["--job-id=T"])
+    assert "wall_ext" in r["stages"] and len(r["stages"]) < 15, r["stages"].keys()      # switch off: the stage (and what it draws with it)
+    p = os.path.join(J, "db", "c3", "plan2cad"); os.makedirs(p); json.dump({"step": "draw", "autopilot": True}, open(os.path.join(p, "job.json"), "w", encoding="utf-8"))
+    r = testmode.run(F, "c4", ["--job-id=T", "--cat=wall_ext", "--chat-summary=בסדר"])
+    assert len(r["stages"]) == 15 and all(v["status"] == "auto_done" for v in r["stages"].values()) and os.path.exists(r["work_dxf"])
+    assert json.load(open(os.path.join(F, "out", "c4.json"), encoding="utf-8"))["result"].startswith("מצב בדיקה")
+
+
 if __name__ == "__main__":
     for t in [test_closure, test_angle, test_rectangle_and_L, test_fan_end_to_end, test_walls_inner_face_and_dxf, test_work_dxf_wall_corners_clean, test_no_dangling_partitions, test_layers_suggest_and_apply, test_layers_from_the_tool, test_file_handed_back_by_the_client, test_what_the_client_changed, test_timings_from_the_store, test_rooms_solver, test_chosen_dimension_is_shown_with_its_source, test_run3_rooms, test_read_solve_from_chains, test_read_check_catches_errors, test_skeleton_run3_run2, test_heb_miryl, test_openings_run3_reference, test_previews_cumulative_transparent, test_ui_script_parses, test_stage0_unassigned_space_is_a_question, test_openings_check_flags_corner, test_partitions_snap_and_dims, test_sections_never_along_a_wall, test_wide_door_becomes_window, test_door_swing_is_drawn_on_its_side, test_written_wall_thickness_is_not_flagged, test_notes_are_hebrew_and_go_to_their_category, test_doors_int_cut_and_drawn, test_stairs_equal_treads, test_fixtures_snap_and_standard, test_partitions_l_corner_and_measured_layer, test_columns_view_furniture_kitchen, test_balcony_group_and_stairs_clip, test_stage_run_one_command, test_coverage_flags_missing_partition,
               test_outline_status_written_by_script, test_tool_state_is_what_the_page_shows,
@@ -1498,6 +1573,6 @@ if __name__ == "__main__":
               test_autopilot_assumes_instead_of_asking, test_stage0_note_is_for_the_client,
               test_publish_prep_names_the_dwg_reader, test_client_started_chat_on_stage0, test_summary_of_the_client_change,
               test_fix_by_note_reports_the_result, test_autopilot_run_never_waits,
-              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store, test_published_page_is_the_small_copy_of_the_source, test_test_mode_run_and_its_check]:
+              test_stage0_question_answered_like_a_clarification, test_fonts_on_any_computer, test_autopilot_comes_from_the_store, test_stage0_autopilot_comes_from_the_store, test_published_page_is_the_small_copy_of_the_source, test_test_mode_run_and_its_check, test_hebrew_folder_and_console, test_session_tools_dbsave_and_drive_put, test_test_mode_one_round_with_the_switch]:
         t()
         print("ok", t.__name__)

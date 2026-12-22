@@ -15,7 +15,7 @@ WALLS = (7, 10, 15, 20, 25, 30, 40)  # 7 = thin block partition, common in old p
 
 
 def _hinv(corr):
-    pairs = json.load(open(corr))["pairs"]
+    pairs = json.load(open(corr, encoding="utf-8"))["pairs"]
     H, _ = cv2.findHomography(np.array([p[1] for p in pairs], float), np.array([p[0] for p in pairs], float), 0)  # px -> cm
     return lambda u, v: cv2.perspectiveTransform(np.array([[[u, v]]], float), H)[0, 0]
 
@@ -224,7 +224,8 @@ def run(chains_path, corr, answers=None):
 
 
 if __name__ == "__main__":
-    ans = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else {}
+    import winio; winio.utf8()  # noqa: E401,E702
+    ans = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 else {}
     out = run(sys.argv[1], sys.argv[2], ans)
     json.dump(out, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("maxres", out["maxres"], "questions", [(q["key"], [o["label"] for o in q["options"]]) for q in out["questions"]])

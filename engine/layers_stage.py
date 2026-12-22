@@ -133,6 +133,7 @@ def job_layers(client, source=""):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     if sys.argv[1] == "apply-job":
         client, mapping = from_job(json.load(open(sys.argv[2], encoding="utf-8")))
         b, a = apply(sys.argv[3], client, mapping, sys.argv[4])

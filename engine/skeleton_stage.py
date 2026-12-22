@@ -746,6 +746,7 @@ def run(out, od, job_id="plan2cad", sections=None, hebmode="unicode", openings=N
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     out = json.load(open(sys.argv[1], encoding="utf-8"))
     secs = json.load(open(sys.argv[4], encoding="utf-8")) if len(sys.argv) > 4 and not sys.argv[4].startswith("--") else None
     hm = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--heb=")), "unicode")

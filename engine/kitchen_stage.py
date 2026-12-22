@@ -54,5 +54,6 @@ def run(report, od):
 
 
 if __name__ == "__main__":
-    out, issues = run(json.load(open(sys.argv[1])), Path(sys.argv[2]))
+    import winio; winio.utf8()  # noqa: E401,E702
+    out, issues = run(json.load(open(sys.argv[1], encoding="utf-8")), Path(sys.argv[2]))
     print([(o["id"], o["area_m2"], len(o["handles"])) for o in out], "issues:", issues)

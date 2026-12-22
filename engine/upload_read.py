@@ -264,6 +264,7 @@ def summary(before, after, limit=100):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     if sys.argv[1] == "check":
         r = check(sys.argv[2], sys.argv[3], json.load(open(sys.argv[4], encoding="utf-8")), sys.argv[5])
         print(json.dumps(r, ensure_ascii=False))

@@ -387,7 +387,7 @@ def pending_patch(job, floors):
 
 # the language of every chat line — the rule at the top of SKILL.md was not enough (1.2.1 and 1.2.2 acceptance: English to a client
 # who wrote Hebrew); this check runs before every chat line, so the rule comes with it
-SAY = "כל הודעה בצ'אט ללקוח — גם הודעת ביניים קצרה בין קריאות כלים — בשפה שבה הלקוח כתב (עברית → עברית, גם בשאלות ובהסברים בהמשך השיחה); לא כתב עדיין → עברית"
+SAY = "בלי הודעות ביניים בין קריאות כלים; הודעה אחת בסוף הסבב, בשפה שבה הלקוח כתב (עברית → עברית, גם בשאלות ובהסברים בהמשך השיחה); לא כתב עדיין → עברית"
 DWG_FIX = ("job.dwgReader חסר: לא אומת שקורא ה-DWG פורסם עם הכלי — Artifact list/files (או list_files) על הכלי; "
            "vendor/libredwg-web/wasm/libredwg-web.wasm חסר → פרסום נוסף עם הקבצים (SKILL.md, 'הפעלה' 4); "
            "קיים → update של plan2cad/job: {dwgReader:{checkedAt:<עכשיו>}}")
@@ -431,4 +431,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     sys.exit(main(sys.argv[1:]))

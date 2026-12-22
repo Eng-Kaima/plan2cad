@@ -43,6 +43,7 @@ def prep(scratch, ui=UI):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     print(json.dumps(prep(sys.argv[1]), ensure_ascii=False))

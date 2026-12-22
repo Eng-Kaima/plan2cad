@@ -6,11 +6,14 @@ In test mode the session runs these commands in place of the worker (SKILL.md, "
 usage: python testmode.py sheet   <J> <cmd_id>                       the sheet: one plan, whatever file was uploaded
        python testmode.py outline <F> <cmd_id> [outline_stage write options: --prev= --answer= --chat-summary= --approve ...]
        python testmode.py stage   <F> <category> <cmd_id> [stage_run options: --chat-summary= --from-note --result= ...]
+       python testmode.py run     <F> <cmd_id> [--cat=<category>] [stage_run options]   one wake of the draw step: the stage, then
+                                  with the switch on every open category (one upload: the last work_dxf)
 Each prints the OUT line of the script it runs; the result file is the usual one and is written to the store the usual way.
 
 The canned run carries what the 1.2.3 acceptance needed and did not get: a question on stage 0 (T:0), a question on door_int
 (--clarify; with the switch on it is an assumption) and a note to check on stairs ("לבדיקה") — with the switch on none of
 them may stop the run."""
+import glob
 import json
 import os
 import sys
@@ -53,7 +56,7 @@ def _plan(F):
          "outline": [["o0", "bot_o"], ["o1", "bot_o"], ["o1", "top_o"], ["o0", "top_o"]], "anchors": [["x", "o0", 0], ["y", "bot_o", 0]]}
     corr = {"pairs": [[[0, 0], [0, 300]], [[1242, 0], [621, 300]], [[1242, 400], [621, 100]], [[0, 400], [0, 100]]]}
     json.dump(d, open(os.path.join(F, "chains.json"), "w", encoding="utf-8"), ensure_ascii=False)
-    json.dump(corr, open(os.path.join(F, "corr.json"), "w"))
+    json.dump(corr, open(os.path.join(F, "corr.json"), "w", encoding="utf-8"))
     if not os.path.exists(os.path.join(F, "work.jpg")):
         Image.new("RGB", (700, 400), "white").save(os.path.join(F, "work.jpg"))
 
@@ -88,7 +91,38 @@ def stage(F, cat, cmd_id, opts):
     return res
 
 
+def run(F, cmd_id, opts):
+    """the round of one wake in the draw step: the stage the command is about (its category from --cat=, else the first open
+    one) with the command's options, then — when the switch is on in the store — every category still open, each with its
+    own command id <cmd_id>-<category>. All the stages in <F>/out/<cmd_id>.json, with the last work_dxf (one upload)."""
+    import tool_state
+    order = [k for k, _ in tool_state.ROLES]
+    cat = next((o.split("=", 1)[1] for o in opts if o.startswith("--cat=")), None)
+    opts = [o for o in opts if not o.startswith("--cat=")]
+    done = {}
+    for p in sorted(glob.glob(os.path.join(F, "out", "*.json")), key=os.path.getmtime):
+        try:
+            done.update({k: v for k, v in (json.load(open(p, encoding="utf-8")).get("stages") or {}).items() if v.get("status")})
+        except (ValueError, AttributeError):
+            pass
+    cat = cat or next(k for k in order if done.get(k, {}).get("status") in (None, "pending", "ready", "clarify"))
+    res = stage(F, cat, cmd_id, opts); stages = dict(res.get("stages") or {}); last = res
+    if tool_state.store_autopilot(F):
+        jid = [o for o in opts if o.startswith("--job-id=")]
+        for k in order:
+            if k in stages or done.get(k, {}).get("status") in ("approved", "auto_done", "self_fixed", "skip"):
+                continue
+            last = stage(F, k, f"{cmd_id}-{k}", jid); stages.update(last.get("stages") or {})
+    out = {**res, "stages": stages, "work_dxf": last.get("work_dxf") or res.get("work_dxf"),
+           "result": f"מצב בדיקה: {len(stages)} שלבים" + (" (טייס)" if len(stages) > 1 else "")}
+    json.dump(out, open(os.path.join(F, "out", f"{cmd_id}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("OUT " + os.path.join(F, "out", f"{cmd_id}.json"))
+    return out
+
+
 def main(argv):
+    if len(argv) >= 3 and argv[0] == "run":
+        run(argv[1], argv[2], argv[3:]); return 0
     if len(argv) < 3 or argv[0] not in ("sheet", "outline", "stage"):
         print(__doc__); return 64
     if argv[0] == "sheet":
@@ -101,4 +135,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     sys.exit(main(sys.argv[1:]))

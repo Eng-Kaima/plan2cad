@@ -143,6 +143,7 @@ def run(spec, readings):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     spec = json.load(open(sys.argv[1], encoding="utf-8"))
     readings = json.load(open(sys.argv[2], encoding="utf-8"))
     od = Path(sys.argv[3])

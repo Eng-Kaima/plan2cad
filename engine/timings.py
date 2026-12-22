@@ -27,5 +27,6 @@ def rows(d):
 
 
 if __name__ == "__main__":
+    import winio; winio.utf8()  # noqa: E401,E702
     for r in rows(sys.argv[1]):
         print(f"| {r['date']} | `{r['cmd']}` | {r['floor']} | {r['min']} |")
